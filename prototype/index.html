@@ -258,22 +258,6 @@
       .mobile-menu {
         display: none;
       }
-      .chat-title {
-        display: flex;
-        align-items: center;
-        gap: 10px;
-        min-width: 0;
-        cursor: pointer;
-      }
-      .title-main {
-        font-size: 14px;
-        font-weight: 620;
-      }
-      .title-sub {
-        font-size: 11px;
-        color: #969da6;
-        margin-top: 3px;
-      }
       .top-spacer {
         flex: 1;
       }
@@ -959,9 +943,6 @@
         .topbar .icon-btn {
           width: 32px;
         }
-        .title-sub {
-          display: none;
-        }
         .detail {
           position: fixed;
           z-index: 16;
@@ -1052,38 +1033,6 @@
       }
       .topbar {
         border-bottom: none;
-      }
-      .chat-title {
-        position: absolute;
-        left: 50%;
-        transform: translateX(-50%);
-        border: 1px solid var(--line);
-        border-radius: 32px;
-        box-shadow: 0 2px 6px #14191e08;
-        padding: 4px 14px 4px 5px;
-        max-width: 60%;
-      }
-      .topbar {
-        position: relative;
-      }
-      .chat-title:after {
-        content: "⌄";
-        color: #888;
-      }
-      .title-sub {
-        display: none;
-      }
-      .title-main {
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-      }
-      .chat-title > div {
-        min-width: 0;
-      }
-      .chat-title .avatar {
-        width: 28px;
-        height: 28px;
       }
       .msg-body,
       .composer textarea {
@@ -1282,9 +1231,6 @@
         .question-card {
           padding-bottom: 0;
         }
-        .chat-title {
-          max-width: 48%;
-        }
         .modal-backdrop {
           padding: 12px;
         }
@@ -1356,13 +1302,6 @@
           >
             <i data-lucide="menu"></i>
           </button>
-          <div class="chat-title" data-action="profile">
-            <div class="avatar" id="headAvatar">岚</div>
-            <div>
-              <div class="title-main" id="headName">岚</div>
-              <div class="title-sub" id="headSub">个人助理</div>
-            </div>
-          </div>
           <div class="top-spacer"></div>
           <button class="icon-btn" data-action="find" title="搜索对话">
             <i data-lucide="search"></i></button
@@ -1662,10 +1601,6 @@
       function renderChat() {
         let b = bot(),
           items = chats[activeBot] || [];
-        el("headAvatar").dataset.id = b.id;
-        el("headAvatar").textContent = b.initial;
-        el("headName").textContent = b.name;
-        el("headSub").textContent = b.role;
         el("prompt").placeholder = `给${b.name}发消息`;
         el("transcript").innerHTML =
           (items.length
@@ -1852,10 +1787,6 @@
       }
       function action(name, target) {
         switch (name) {
-          case "profile":
-            detailOpen = !detailOpen;
-            renderDetail();
-            break;
           case "detail":
             detailOpen = !detailOpen;
             renderDetail();
