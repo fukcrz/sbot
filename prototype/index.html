@@ -1324,49 +1324,84 @@
         .composer-wrap {padding-bottom:max(12px,env(safe-area-inset-bottom))}
         .msg-body {font-size:15px}
       }
+      :root{--grok-sidebar:#151515;--grok-chat:#222;--grok-line:#383838;--grok-muted:#9a9a9a;color:#f1f1f1;background:var(--grok-chat)}
+      html,body,.app,.main,.view,.conversation{background:var(--grok-chat);color:#f1f1f1}
+      .sidebar{width:290px;background:var(--grok-sidebar);border:0;color:#eee;padding:10px 9px 0;gap:0}
+      .side-head{height:31px;padding:0 12px 0 9px}.brand,.brandmark{display:none}
+      .side-head {justify-content:space-between;padding:0 4px}.side-head .icon-btn{margin:0;color:#bbb}
+      .filter{display:flex;align-items:center;gap:6px;background:#262626;border:1px solid #404040;border-radius:10px;padding:6px 10px;color:#999}
+      .filter input{width:100%;min-width:0;background:none;border:none;font-size:14px;color:white;outline:none}.filter:focus-within{border-color:#888}
+      #account{position:fixed;inset:auto auto 58px 14px;margin:0;padding:6px;width:215px;border:1px solid #484848;border-radius:14px;background:#242424;box-shadow:0 6px 24px #0006}
+      #account .action-row:hover{background:#383838}.connection{width:100%}.conn-text{text-align:left}
+      .side-actions{padding:6px 7px 7px}.sidebar .action-row[data-action="new-bot"]{display:none}
+      .sidebar .action-row[data-action="search"]{height:34px;border:1px solid #3b3b3b;background:#242424;border-radius:18px;padding:0 11px;color:#a7a7a7}
+      .sidebar .action-row[data-action="search"]:hover{background:#292929;color:#eee}.sidebar .action-row[data-action="search"] small,.section-label{display:none}
+      .bot-list{padding:5px 6px 8px}.bot-row,.bot-row.selected{height:62px;padding:7px 9px;gap:9px;border-radius:8px;background:transparent}
+      .bot-row:hover{background:#222}.bot-row.selected{background:#242424}.bot-row.selected:before{display:none}
+      .bot-label{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:19px auto;align-content:center;gap:2px 8px}
+      .bot-name{font-size:14px;font-weight:520;color:#eee;grid-column:1;grid-row:1}.bot-preview{font-size:12px;grid-column:1/-1;grid-row:2;max-width:210px;margin:0;color:#999}
+      .bot-time{grid-column:2;grid-row:1;color:#999;font-size:11px}.avatar{width:31px;height:31px;border-radius:50%!important;font-size:13px;background:#50b9a8!important}
+      .bot-row[data-bot="mori"] .avatar,.avatar[data-id="mori"]{background:#f3a92f!important}.avatar[data-id="yu"]{background:#8b5cf6!important;clip-path:polygon(50% 0,100% 24%,83% 100%,16% 100%,0 35%)}.avatar[data-id="north"]{background:#357de8!important}.unread{display:none}
+      .side-foot{margin-top:auto;border:0;padding:5px 8px 7px}.connection{height:43px;padding:5px 7px;border-radius:7px;color:#dedede;font-size:12px}
+      .connection:before{content:"FS";width:27px;height:27px;border-radius:50%;background:#303030;display:grid;place-items:center;color:#ccc;font-size:10px}
+      .connection:hover{background:#222}.connection .conn-dot,.connection .conn-sub,.connection>i{display:none!important}.conn-text{font-size:12px}
+      .topbar{height:48px;padding:0 21px;border:0;background:#222;color:#eee}.topbar .top-spacer{display:none}
+      .chat-title{position:static;transform:none;border:0;box-shadow:none;padding:0;display:flex;align-items:center;gap:8px;font-size:14px;font-weight:550;color:#eee}.chat-title:after{display:none}
+      .topbar{border-bottom:1px solid #373737;padding-inline:14px;gap:6px}.topbar .top-spacer{display:block}.chat-title{min-width:0}.chat-title .avatar{width:19px;height:19px}#headName{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+      .icon-btn,.back,.routine-time,.list-tail{color:#b3b3b3}.icon-btn:hover,.list-row:hover{background:#303030;color:white}
+      .avatar[data-id]{position:relative;transform:rotate(-14deg);font-size:0}.avatar[data-id]:after{content:'';position:absolute;top:34%;left:44%;height:20%;width:9%;background:#19202a;border-radius:50%;box-shadow:0.23em 0 #19202a;font-size:30px}
+      .avatar[data-id=mori]{transform:rotate(17deg) scaleX(-1)}.avatar[data-id=yu]{border-radius:32%!important;transform:rotate(12deg);clip-path:none}.avatar[data-id=north]{transform:rotate(-28deg);border-radius:38%!important}
+      .chat-title .avatar:after{font-size:18px}.profile .avatar:after{font-size:55px}
+      .transcript{width:min(680px,calc(100% - 42px));padding:16px 0 28px}.day-divider{color:#a6a6a6;letter-spacing:0;text-transform:none;font-size:12px;margin:0 0 22px}
+      .message{margin:0 0 18px;gap:0}.message>.avatar,.msg-head,.msg-time{display:none!important}.msg-content{max-width:88%;width:max-content}
+      .message:not(.user) .msg-content{background:#343434;border-radius:17px;padding:10px 14px;color:#eee}.message:not(.user) .msg-body{color:#eee;font-size:14px;line-height:1.65}
+      .message:not(.user) .msg-body p{margin:0 0 8px}.message:not(.user) .msg-body p:last-child{margin:0}
+      .message.user .msg-content{max-width:78%;width:max-content;margin-left:auto}.user .msg-body{background:#f0f0ed;color:#252525;border:0;border-radius:18px;padding:10px 14px;font-size:14px;line-height:1.55}
+      .msg-content{position:relative}.msg-tools{background:#292929;z-index:1;top:-24px;right:0;pointer-events:none}.message:hover .msg-tools,.msg-tools:focus-within{pointer-events:auto}.msg-body:has(p:only-child:empty){display:none}.msg-content:has(.gallery),.message:not(.user) .msg-content:has(.question-card),.msg-content:has(.file-card){background:transparent!important;padding:0!important;color:inherit;width:min(480px,100%)}
+      .msg-content:has(.gallery) .msg-body,.msg-content:has(.question-card) .msg-body,.msg-content:has(.file-card) .msg-body{background:#343434;border-radius:16px;padding:10px 14px}
+      .gallery{border-radius:10px;margin-top:9px}.question-card{background:transparent;margin-top:9px;padding:10px 0 0}.question-title{color:#eee}
+      .choice{background:#303030;color:#eee;border-color:#494949;border-radius:18px}.choice:hover,.choice.selected{background:#3c3548;border-color:#a575e8}
+      .choice.selected .choice-mark:after{background:#a575e8;border-color:#a575e8}.question-submit,.primary-btn{background:#8052d6;color:#fff;border-radius:18px}
+      .question-submit:hover,.primary-btn:hover{background:#946ce2}
+      .composer-wrap{padding:5px 22px 13px;background:linear-gradient(transparent,#222 16%)}
+      .composer{width:min(660px,100%);background:#222;border:1px solid #444;border-radius:28px;box-shadow:none;padding:5px 7px 5px 13px}
+      .composer:focus-within{border-color:#707070;box-shadow:0 0 0 1px #666}.composer textarea{color:#f1f1f1;font-size:14px;min-height:35px;padding:7px 4px 4px}
+      .composer textarea::placeholder{color:#8c8c8c}.compose-bottom{gap:5px}.compose-bottom .icon-btn{color:#aaa;width:30px;height:30px;border-radius:50%}
+      .compose-bottom .icon-btn:hover{color:white;background:#3b3b3b}.send-btn{background:#eee;color:#202020;border-radius:50%;width:31px;height:31px}.send-btn:disabled{background:#ededeb;color:#888}
+      .detail{background:#1a1a1a;border-color:#383838;color:#eee}.detail-head{background:#1a1a1a;border-color:#383838;color:#eee}
+      .detail-label,.detail-value,.profile-desc{color:#aaa}.small-btn,.secondary-btn{border-color:#4a4a4a;color:#eee}.small-btn:hover,.secondary-btn:hover{background:#333}
+      .view,.page-content{background:#222;color:#eee}.page-description{color:#aaa}.list,.list-row{border-color:#3b3b3b}.list-name{color:#eee}.list-meta{color:#aaa}
+      .list-icon{background:#303030;color:#c5a6ff}.tabs{border-color:#444}.tab{color:#aaa}.tab.active{color:#fff;border-color:#a57bf0}
+      .settings-nav button{color:#bbb}.settings-nav button.selected{background:#393143;color:#d4bafa}
+      .field label{color:#bcbcbc}.field input,.field textarea,.field select,.input{background:#292929;color:#eee;border-color:#484848}
+      .modal{background:#252525;color:#eee;border:1px solid #404040}.modal-header{border-color:#444}.modal-backdrop{background:#000a}
+      .check-row{border-color:#414141;color:#eee}.check-row input{accent-color:#936be0}.tag{background:#383838;color:#d0d0d0}
+      .toast{background:#eee;color:#222}.gallery-modal{background:#101010f2}
+      @media(max-width:720px){.sidebar{width:min(290px,84vw);background:#151515}.topbar{height:48px;padding:0 10px;background:#222}
+      .transcript{width:calc(100% - 30px);padding-top:15px}.msg-content{max-width:92%}.message.user .msg-content{max-width:84%}
+      .composer-wrap{padding:4px 12px max(10px,env(safe-area-inset-bottom));background:#222}.composer{width:100%}}
+      :root{color-scheme:dark;--line:#3b3b3b;--surface:#222;--accent:#8052d6}
+      .sidebar.compact{padding:0}.bot-list{flex:1;min-height:0}.bot-row{height:54px}.bot-row .unread{display:block;background:#609bfd}.topbar .avatar{flex:none}
+      .transcript,.composer{width:min(100%,900px)}.transcript{padding:16px 22px 8px;max-width:944px}.message{margin-bottom:16px}.message:not(.user) .msg-content{max-width:84%}
+      .msg-content:has(.gallery) .msg-body{width:fit-content}.msg-content:has(.gallery){width:min(560px,100%)}.gallery{border-radius:16px;gap:3px}
+      .composer{display:flex;align-items:flex-end;gap:7px;padding:7px}.compose-bottom{display:contents}.composer [data-action=attach]{order:-1;background:#2d2d2d}.composer textarea{min-width:0;min-height:31px;padding:5px 0;line-height:21px}.send-btn{flex:none}.send-btn:hover:not(:disabled){background:white}.composer-wrap{padding-bottom:15px}
+      @media(max-width:720px){.transcript{padding-inline:12px}.message:not(.user) .msg-content{max-width:94%}.msg-tools{position:absolute;opacity:0}.composer-wrap{padding-bottom:max(10px,env(safe-area-inset-bottom))}.sidebar{padding:10px 9px 0}}
     </style>
   </head>
   <body>
     <div class="app">
       <aside class="sidebar" id="sidebar">
-        <div class="side-head">
-          <div class="brand"><span class="brandmark">s</span>sbot</div>
-          <button class="icon-btn" data-action="collapse" title="收起侧栏">
-            <i data-lucide="panel-left-close"></i>
-          </button>
-        </div>
+        <div class="side-head"><button class="icon-btn" data-action="collapse" title="收起侧栏"><i data-lucide="panel-left"></i></button><button class="icon-btn" data-action="new-bot" title="新建 Bot"><i data-lucide="plus"></i></button></div>
         <div class="side-actions">
-          <button class="action-row" data-action="new-bot">
-            <i data-lucide="square-pen"></i>新建 Bot
-          </button>
-          <button class="action-row" data-action="search">
-            <i data-lucide="search"></i><span>搜索对话</span
-            ><small style="margin-left: auto; color: #888">Ctrl K</small>
-          </button>
+          <label class="filter"><i data-lucide="search"></i><input type="search" id="filter" placeholder="搜索 Bot" aria-label="搜索 Bot"></label>
         </div>
-        <div class="section-label">我的 Bot</div>
         <div class="bot-list" id="botList"></div>
-        <div class="section-label" style="margin-top: 7px">管理</div>
-        <div class="side-actions" style="padding-top: 0">
-          <button class="action-row" data-view="memory">
-            <i data-lucide="brain"></i><span>记忆</span></button
-          ><button class="action-row" data-view="skills">
-            <i data-lucide="puzzle"></i><span>Skill</span></button
-          ><button class="action-row" data-view="routines">
-            <i data-lucide="calendar-clock"></i><span>Routine</span></button
-          ><button class="action-row" data-view="settings">
-            <i data-lucide="settings-2"></i><span>设置</span>
-          </button>
-        </div>
         <div class="side-foot">
-          <div class="connection" data-action="connections">
-            <span class="conn-dot"></span>
-            <div class="conn-text">
-              <div>本机服务</div>
-              <div class="conn-sub">已连接 · 127.0.0.1</div>
-            </div>
-            <i data-lucide="chevrons-up-down" style="width: 14px"></i>
-          </div>
+          <button class="connection" popovertarget="account"><span class="conn-text">本地账户</span><i data-lucide="chevron-up"></i></button>
+          <nav popover id="account">
+            <button class="action-row" data-view="settings"><i data-lucide="settings"></i>设置</button>
+            <button class="action-row" data-action="connections"><i data-lucide="server"></i>后端连接</button>
+          </nav>
         </div>
       </aside>
       <div class="mobile-scrim" id="scrim"></div>
@@ -1379,10 +1414,10 @@
           >
             <i data-lucide="menu"></i>
           </button>
+          <button class="chat-title" data-action="profile"><span class="avatar" id="headAvatar"></span><span id="headName"></span></button>
           <div class="top-spacer"></div>
-          <button class="icon-btn" data-action="find" title="搜索对话">
-            <i data-lucide="search"></i></button
-          ><button class="icon-btn" data-action="detail" title="对话详情">
+          <button class="icon-btn" data-action="find" title="搜索对话"><i data-lucide="search"></i></button>
+          <button class="icon-btn" data-action="detail" title="对话详情">
             <i data-lucide="panel-right"></i>
           </button>
         </header>
@@ -1399,7 +1434,7 @@
               ></textarea>
               <div class="compose-bottom">
                 <button class="icon-btn" data-action="attach" title="添加附件">
-                  <i data-lucide="paperclip"></i></button
+                  <i data-lucide="plus"></i></button
                 ><button class="icon-btn" data-action="image" title="添加图片">
                   <i data-lucide="image"></i></button
                 ><span class="compose-hint">Enter 发送 · Shift+Enter 换行</span
@@ -1643,13 +1678,16 @@
       function el(id) {
         return document.getElementById(id);
       }
+      el('filter').oninput=renderBots;
       function renderBots() {
-        el("botList").innerHTML = bots
+        const term=el('filter').value.trim().toLowerCase();
+        el("botList").innerHTML = bots.filter(b=>b.name.toLowerCase().includes(term))
           .map(
             (b) =>
-              `<button class="bot-row ${activeBot === b.id ? "selected" : ""}" data-bot="${b.id}"><span class="avatar">${b.initial}</span><span class="bot-label"><span class="bot-name">${b.name}</span><span class="bot-preview">${b.preview || b.role}</span></span>${b.unread ? '<span class="unread"></span>' : ""}</button>`,
+              `<button class="bot-row ${activeBot === b.id ? "selected" : ""}" data-bot="${b.id}"><span class="avatar" data-id="${b.id}"></span><span class="bot-label"><span class="bot-name">${b.name}</span><span class="bot-time">${chats[b.id].at(-1)?.time||''}</span><span class="bot-preview">${b.preview || b.role}</span></span>${b.unread ? '<span class="unread"></span>' : ""}</button>`,
           )
           .join("");
+        if(!el('botList').childElementCount)el('botList').innerHTML='<div class="empty">未找到 Bot，换个关键词</div>';
         document
           .querySelectorAll("[data-bot]")
           .forEach((x) => (x.onclick = () => selectBot(x.dataset.bot)));
@@ -1678,10 +1716,11 @@
       function renderChat() {
         let b = bot(),
           items = chats[activeBot] || [];
-        el("prompt").placeholder = `给${b.name}发消息`;
+        el('headName').textContent=b.name;el('headAvatar').dataset.id=b.id;
+        el("prompt").placeholder = `给 ${b.name} 发消息`;
         el("transcript").innerHTML =
           (items.length
-            ? '<div class="day-divider" style="margin:0 0 14px">今天</div>'
+            ? `<div class="day-divider">${items[0].time.includes(':')?'今天 ':''}${items[0].time||'刚刚'}</div>`
             : '<div class="empty">还没有消息，发条消息吧</div>') +
           items.map((m, i) => messageHTML(m, i)).join("");
         el("conversation").scrollTop = el("conversation").scrollHeight;
@@ -1723,10 +1762,11 @@
         let b = bot();
         el("detail").classList.toggle("open", detailOpen);
         el("detailContent").innerHTML =
-          `<div class="profile"><div class="avatar">${b.initial}</div><div class="profile-name">${b.name}</div>${b.origin ? `<small>继承自 ${b.origin}</small>` : ""}<div class="profile-desc">${b.desc}</div><div class="detail-action"><button class="small-btn" data-action="edit-bot">编辑 Bot</button><button class="small-btn" data-view="memory">查看记忆</button></div></div><div class="detail-sect"><div class="detail-label">基本信息</div><div class="detail-item"><span>身份</span><span class="detail-value">${b.role}</span></div><div class="detail-item"><span>模型</span><span class="detail-value">${b.model}</span></div><div class="detail-item"><span>后端</span><span class="detail-value">本机服务</span></div></div><div class="detail-sect"><div class="detail-label">配置</div><div class="detail-item" data-view="skills" style="cursor:pointer"><span>Skill</span><span class="detail-value">3 个 <i data-lucide="chevron-right" style="width:13px;vertical-align:middle"></i></span></div><div class="detail-item" data-view="routines" style="cursor:pointer"><span>Routine</span><span class="detail-value">2 个 <i data-lucide="chevron-right" style="width:13px;vertical-align:middle"></i></span></div></div>`;
+          `<div class="profile"><div class="avatar" data-id="${b.id}"></div><div class="profile-name">${b.name}</div>${b.origin ? `<small>继承自 ${b.origin}</small>` : ""}<div class="profile-desc">${b.desc}</div><div class="detail-action"><button class="small-btn" data-action="edit-bot">编辑 Bot</button><button class="small-btn" data-view="memory">查看记忆</button></div></div><div class="detail-sect"><div class="detail-label">基本信息</div><div class="detail-item"><span>身份</span><span class="detail-value">${b.role}</span></div><div class="detail-item"><span>模型</span><span class="detail-value">${b.model}</span></div><div class="detail-item"><span>后端</span><span class="detail-value">本机服务</span></div></div><div class="detail-sect"><div class="detail-label">配置</div><div class="detail-item" data-view="skills" style="cursor:pointer"><span>Skill</span><span class="detail-value">3 个 <i data-lucide="chevron-right" style="width:13px;vertical-align:middle"></i></span></div><div class="detail-item" data-view="routines" style="cursor:pointer"><span>Routine</span><span class="detail-value">2 个 <i data-lucide="chevron-right" style="width:13px;vertical-align:middle"></i></span></div></div>`;
         icon();
       }
       function navigate(v) {
+        el('account').hidePopover();
         view = v;
         detailOpen = false;
         el("detail").classList.remove("open");
@@ -1864,6 +1904,7 @@
       }
       function action(name, target) {
         switch (name) {
+          case 'profile':
           case "detail":
             detailOpen = !detailOpen;
             renderDetail();
@@ -1931,7 +1972,7 @@
             break;
           }
           case "new-bot":
-            newBotModal();
+            el('filter').value='';renderBots();newBotModal();
             break;
           case "mobile-menu":
             if (innerWidth > 720) {
