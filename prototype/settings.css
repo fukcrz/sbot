@@ -1,0 +1,341 @@
+#sidebar .filter input {
+  border: 0;
+  background: none;
+  padding: 2px 0;
+  outline: none;
+}
+.filter {
+  min-height: 36px;
+}
+.serverHeading {
+  color: var(--muted);
+}
+.serverHeading span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.serverStatus {
+  white-space: nowrap;
+}
+.serverHeading .serverStatus {
+  margin: 0 4px;
+}
+.serverStatus:before {
+  display: none;
+}
+.serverGroup:has(.serverEmpty) .serverStatus:before {
+  display: inline-block;
+}
+.selectMenu .face,
+.selectTrigger .face {
+  flex: none;
+  font-size: 21px;
+}
+.selectMenu [role="option"] .face {
+  flex: none;
+}
+.selectMenu [role="option"] .cut {
+  text-align: left;
+}
+.selectMenu input {
+  margin-bottom: 4px;
+}
+.themes [data-theme="light"] .mini {
+  background: #eee;
+}
+.themes [data-theme="light"] .mini i {
+  background: #fff;
+}
+.themes [data-theme="auto"] .mini {
+  background: linear-gradient(90deg, #eee 50%, #141414 50%);
+}
+.mini i:nth-child(2) {
+  background: linear-gradient(
+    160deg,
+    transparent 38%,
+    var(--accent) 39% 56%,
+    transparent 57%
+  );
+}
+#settingsContent h4 {
+  margin: 5px 0 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+#settingsContent > * {
+  flex-shrink: 0;
+}
+.noStamp .stamp {
+  display: none;
+}
+.dense article {
+  margin-bottom: 7px;
+}
+body[data-images="紧凑"] .gallery {
+  width: min(320px, 100%);
+  grid-auto-rows: 80px;
+}
+body[data-images="大图"] article:has(.gallery),
+body[data-images="大图"] .gallery {
+  width: min(660px, 100%);
+}
+body[data-images="大图"] .gallery {
+  grid-auto-rows: 165px;
+}
+.noWrap pre {
+  white-space: pre;
+  overflow: auto;
+}
+body {
+  zoom: var(--scale, 1);
+  height: calc(100dvh / var(--scale, 1));
+}
+#settingsModal[open] {
+  max-width: calc(100vw / var(--scale, 1));
+  max-height: calc(100dvh / var(--scale, 1));
+}
+@media (max-width: 720px) {
+  #settingsModal[open] {
+    width: calc(100vw / var(--scale, 1)) !important;
+    height: calc(100dvh / var(--scale, 1)) !important;
+  }
+  .serverRow > .grow {
+    flex-basis: 65%;
+  }
+  .serverRow small {
+    width: auto;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+.settingsNav button {
+  gap: 9px;
+}
+.settingsNav button svg {
+  width: 17px;
+  height: 17px;
+  color: var(--muted);
+}
+.settingsNav button.active svg {
+  color: var(--accent);
+}
+#settingsContent {
+  align-content: start;
+}
+#settingsContent h2 {
+  font-size: 18px;
+  margin: 0 0 3px;
+}
+.settingGroup {
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: var(--card);
+  overflow: hidden;
+}
+.settingGroup .settingRow {
+  padding: 12px 14px;
+  min-height: 56px;
+  border-bottom: 1px solid var(--line);
+}
+.settingGroup .settingRow:last-child {
+  border: 0;
+}
+.settingsNav button:before {
+  display: none;
+}
+.settingRow > .customSelect {
+  min-width: 155px;
+  width: min(240px, 48%);
+}
+.settingRow > .swatchRow {
+  margin-left: auto;
+}
+.settingsNav button.active {
+  background: var(--hover);
+}
+#settingsContent > button.secondary {
+  align-self: start;
+}
+.themes {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+}
+.themes > button {
+  padding: 9px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--card);
+  text-align: left;
+}
+.themes > button[aria-pressed="true"] {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.mini {
+  height: 60px;
+  display: flex;
+  gap: 4px;
+  padding: 6px;
+  background: #131313;
+  border-radius: 7px;
+}
+.mini i {
+  display: block;
+  border-radius: 4px;
+  background: #282828;
+}
+.mini i:first-child {
+  width: 25%;
+}
+.mini i:nth-child(2) {
+  width: 55%;
+}
+.mini i:last-child {
+  flex: 1;
+  background: #40305d;
+}
+.themes button span {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-top: 8px;
+}
+.themes button span svg {
+  width: 15px;
+  height: 15px;
+  color: var(--accent);
+}
+.preview {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--base);
+}
+.preview .face {
+  font-size: 26px;
+}
+.preview .bubble {
+  font-size: var(--text);
+}
+.serverRow {
+  padding: 10px !important;
+}
+.serverRow .ib {
+  width: 30px;
+  height: 30px;
+  min-height: 30px;
+}
+.serverRow small {
+  white-space: nowrap;
+}
+.serverRow .grow {
+  flex: 1;
+}
+.settingGroup kbd {
+  font-size: 12px;
+  padding: 4px 7px;
+  border-radius: 6px;
+  background: var(--base);
+  border: 1px solid var(--stroke);
+  color: var(--muted);
+}
+.aboutBrand {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  padding: 16px;
+}
+.aboutBrand .brandMark {
+  font-size: 24px;
+}
+.settingGroup .swatchRow {
+  display: flex;
+  gap: 9px;
+}
+.settingGroup .swatch {
+  padding: 0;
+  display: grid;
+  place-items: center;
+}
+.settingGroup .swatch svg {
+  width: 15px;
+  color: #17151d;
+}
+@media (max-width: 720px) {
+  #settingsModal[open] {
+    position: fixed;
+    width: 100vw;
+    max-width: 100vw;
+    height: 100dvh;
+    max-height: 100dvh;
+    margin: 0;
+    inset: 0;
+    border-radius: 0;
+    border: 0;
+  }
+  #settingsModal > .settingsLayout {
+    grid-template-columns: 58px minmax(0, 1fr);
+  }
+  .settingsNav {
+    padding: 12px 7px;
+  }
+  .settingsNav button {
+    justify-content: center;
+    font-size: 0;
+    padding: 0;
+  }
+  .settingsNav button svg {
+    width: 19px;
+    height: 19px;
+  }
+  .settingsNav button.active {
+    background: var(--hover);
+  }
+  #settingsContent {
+    padding: 17px 11px;
+    gap: 12px;
+  }
+  #settingsContent .settingRow {
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 11px;
+  }
+  .settingRow > .customSelect {
+    width: 100%;
+    min-width: 0;
+  }
+  .themes {
+    gap: 5px;
+  }
+  .themes > button {
+    padding: 6px;
+  }
+  .mini {
+    height: 48px;
+    padding: 4px;
+  }
+  .themes button span {
+    font-size: 11px;
+    gap: 2px;
+  }
+  .serverRow {
+    gap: 6px !important;
+  }
+  .serverRow .ib {
+    width: 25px;
+    height: 30px;
+  }
+  .serverRow .ib svg {
+    width: 15px;
+    height: 15px;
+  }
+  .serverRow small {
+    font-size: 10px;
+  }
+}

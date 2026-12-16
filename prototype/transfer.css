@@ -1,0 +1,281 @@
+@media (min-width: 721px) {
+  #dialog:has(.transferAvatarEditor) {
+    width: min(600px, 95vw);
+  }
+  #modalBody:has(.transferAvatarEditor) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px 16px;
+    padding: 18px 22px;
+  }
+  .transferAvatarEditor,
+  .transferAvatarFields,
+  #transferSource,
+  #transferImport {
+    grid-column: 1/-1;
+  }
+  .transferAvatarEditor .transferSwatches {
+    grid-column: 3;
+  }
+  .transferAvatarEditor #transferAvatarPreview {
+    display: flex;
+    justify-content: center;
+  }
+  .transferChoices .transferItem {
+    font-size: 13px;
+  }
+  .transferChoices .transferCategoryHead {
+    font-size: 13px;
+  }
+}
+.transferChoices .transferChoicesHead {
+  height: 32px;
+  border: 0;
+}
+.transferChoices {
+  margin-top: 0;
+}
+.transferAvatarEditor {
+  display: grid;
+  grid-template-columns: 54px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 11px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--card);
+}
+.transferAvatarEditor #transferAvatarPreview .face,
+.transferAvatarPreview .face {
+  font-size: 46px;
+}
+.transferAvatarEditor strong,
+.transferParentCard strong,
+.transferExportHero strong {
+  display: block;
+  font-size: 13px;
+}
+.transferAvatarEditor small,
+.transferParentCard small,
+.transferExportHero small {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 11px;
+}
+.transferSwatches {
+  grid-column: 1 / -1;
+  display: flex;
+  gap: 10px;
+  justify-content: flex-end;
+  padding: 2px 4px;
+}
+.transferSwatches .swatch {
+  width: 22px;
+  height: 22px;
+}
+.transferAvatarFields {
+  display: grid;
+  grid-template-columns: minmax(110px, 0.8fr) minmax(0, 1.4fr);
+  gap: 12px;
+}
+.transferChoices {
+  display: grid;
+  gap: 9px;
+  margin-top: 12px;
+}
+.transferChoicesHead,
+.transferCategoryHead,
+.transferLinkedTitle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.transferChoicesHead {
+  justify-content: space-between;
+  padding: 1px 2px;
+}
+.transferChoicesHead small {
+  color: var(--muted);
+  font-size: 11px;
+}
+.transferAll {
+  min-height: 28px;
+  padding: 3px 9px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font-size: 11px;
+}
+.transferChoiceGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.transferCategory {
+  min-width: 0;
+  padding: 9px 10px 7px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--card) 76%, transparent);
+}
+.transferCategoryHead {
+  min-height: 23px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.transferCategoryHead input,
+.transferItem input {
+  width: 14px;
+  height: 14px;
+}
+.transferCategoryHead small {
+  margin: 0 0 0 auto;
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+.transferItems {
+  display: grid;
+  max-height: 116px;
+  overflow: auto;
+  margin-top: 5px;
+  padding-left: 21px;
+}
+.transferItem {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  min-height: 27px;
+  color: var(--muted);
+  font-size: 11px;
+  cursor: pointer;
+}
+.transferItem span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.transferNone {
+  display: block;
+  padding: 4px 0;
+  color: var(--muted);
+  font-size: 11px;
+}
+#transferSource,
+#transferImport {
+  display: grid;
+  gap: 10px;
+}
+#transferSource[hidden],
+#transferImport[hidden] {
+  display: none;
+}
+.transferImportSummary {
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--line);
+  color: var(--muted);
+  font-size: 12px;
+}
+.transferParentCard,
+.transferExportHero {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 62px;
+  padding: 11px 12px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--card);
+}
+.transferParentCard .face {
+  font-size: 34px;
+}
+.transferIndependent {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.transferIndependent > svg {
+  color: var(--muted);
+}
+.transferHint {
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--card);
+  color: var(--muted);
+  font-size: 12px;
+}
+.transferLinked {
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--card);
+}
+.transferLinkedTitle {
+  justify-content: space-between;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--line);
+  font-size: 12px;
+}
+.transferLinkedTitle > span {
+  color: var(--muted);
+  font-size: 11px;
+}
+.transferLinkedItem {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 37px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--line);
+  font-size: 12px;
+}
+.transferLinkedItem:last-child {
+  border-bottom: 0;
+}
+.transferLinkedDot {
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.transferSyncState {
+  color: var(--muted);
+  font-size: 10px;
+}
+.transferExportIcon {
+  display: grid;
+  width: 36px;
+  height: 36px;
+  flex: none;
+  place-items: center;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  color: var(--accent);
+}
+.transferExportNote {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.transferImportRow {
+  margin-top: 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+@media (max-width: 720px) {
+  .transferChoiceGrid {
+    grid-template-columns: 1fr;
+  }
+  .transferAvatarFields {
+    grid-template-columns: 1fr;
+  }
+  .transferSwatches {
+    justify-content: flex-start;
+  }
+  .transferAvatarEditor {
+    grid-template-columns: 48px minmax(0, 1fr);
+  }
+}

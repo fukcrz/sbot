@@ -13,7 +13,7 @@ on('react',x=>{const m=message(x);m.liked=!m.liked;renderChat()});on('copy',asyn
 let photos=[],position=0;function step(n){position=(position+n+photos.length)%photos.length;$('#viewer img').src=$('#viewer a').href=photos[position];$('#counter').textContent=`${position+1} / ${photos.length}`;$('#viewer').querySelectorAll(':scope > button').forEach(x=>x.hidden=photos.length===1)}
 on('zoom',x=>{photos=message(x).images;position=+x.dataset.id;step(0);$('#viewer').showModal()});on('prev',()=>step(-1));on('next',()=>step(1));
 const promptBox=$('#prompt');function fit(){promptBox.style.height='auto';promptBox.style.height=promptBox.scrollHeight+'px';$('#send').disabled=!promptBox.value.trim()}
-promptBox.oninput=()=>{fit();bot().draft=promptBox.value};promptBox.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();send()}};
+promptBox.oninput=()=>{fit();bot().draft=promptBox.value};promptBox.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&(document.body.dataset.send!=='ctrl'||e.ctrlKey||e.metaKey)){e.preventDefault();send()}};
 function send(choice){const b=bot(),text=choice||promptBox.value.trim();if(!text)return;
  if(!choice){b.draft=promptBox.value='';fit()}
  b.messages.push({out:true,text,time:clock()});renderList();renderChat();$('#log').scrollTop=$('#log').scrollHeight;

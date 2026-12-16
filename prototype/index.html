@@ -1,12 +1,11 @@
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>sbot</title><link rel="icon" href="data:,"><link rel="stylesheet" href="style.css"><script src="lucide.min.js"></script></head>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>sbot</title><link rel="icon" href="data:,"><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="settings.css"><link rel="stylesheet" href="transfer.css"><script src="lucide.min.js"></script></head>
 <body>
 <aside id="sidebar">
 <header><button class="ib" data-act="toggle" title="收起侧栏"><i data-lucide="panel-left"></i></button><button class="ib" title="新建 Bot" data-act="new"><i data-lucide="plus"></i></button></header>
 <label class="filter"><i data-lucide="search"></i><input type="search" id="filter" placeholder="搜索 Bot" aria-label="搜索 Bot"></label>
 <nav id="roster"></nav>
-<button class="row account" popovertarget="account"><span class="initial">FS</span><span class="grow">本地账户<small id="serverName"></small></span><i data-lucide="chevrons-up-down"></i></button>
-<div id="account" popover></div>
+<button class="row account" data-act="settings" title="设置"><span class="initial">FS</span><span class="grow">本地账户</span><i data-lucide="settings"></i></button>
 </aside>
 <button id="scrim" data-act="toggle" aria-label="关闭导航"></button>
 <main>
@@ -17,7 +16,8 @@
 </main>
 <aside id="panel" hidden><header><button class="ib" data-act="back" title="返回"><i data-lucide="chevron-left"></i></button><strong class="grow" id="panelTitle"></strong><button class="ib" data-act="close-panel" title="关闭详情"><i data-lucide="x"></i></button></header><div id="panelBody"></div></aside>
 <dialog id="dialog"><form id="form"><header><strong class="grow" id="modalTitle"></strong><button class="ib" data-act="dismiss" type="button" title="关闭"><i data-lucide="x"></i></button></header><div id="modalBody"></div><footer id="modalFooter"></footer></form></dialog>
+<dialog id="settingsModal"><header><strong>设置</strong><span class="grow"></span><button type="button" class="ib" data-act="dismiss-settings" title="关闭"><i data-lucide="x"></i></button></header><div class="settingsLayout"><nav class="settingsNav"></nav><section id="settingsContent"></section></div></dialog>
 <dialog id="viewer"><header><a class="ib" download title="保存图片"><i data-lucide="download"></i></a><span class="grow"></span><span id="counter"></span><button title="关闭" class="ib" data-act="dismiss"><i data-lucide="x"></i></button></header><button class="ib" data-act="prev" title="上一张"><i data-lucide="chevron-left"></i></button><img alt="大图预览"><button class="ib" data-act="next" title="下一张"><i data-lucide="chevron-right"></i></button></dialog>
 <div id="toast" role="status" popover="manual"></div>
-<script src="ui.js"></script><script src="config.js"></script><script src="files.js"></script><script src="automation.js"></script><script src="transfer.js"></script><script src="chat.js"></script><script src="client.js"></script>
+<script src="ui.js"></script><script src="select.js"></script><script src="settings.js"></script><script src="config.js"></script><script src="files.js"></script><script src="automation.js"></script><script src="transfer.js"></script><script src="chat.js"></script><script src="client.js"></script>
 </body></html>
