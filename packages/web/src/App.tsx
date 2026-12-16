@@ -1,0 +1,129 @@
+import { useEffect } from "react";
+import { useAppStore, currentBot, defaultPrefs } from "./store/appStore";
+import { allBots } from "./lib/inherit";
+import { Sidebar } from "./features/sidebar/Sidebar";
+import { ChatView } from "./features/chat/ChatView";
+import { Panel } from "./features/panels/Panel";
+import { DialogHost } from "./features/DialogHost";
+import { SettingsModal } from "./features/settings/SettingsModal";
+import { Viewer } from "./features/viewer/Viewer";
+import { Toast } from "./components/Toast";
+import { ContextMenu } from "./features/sidebar/ContextMenu";
+
+export default function App() {
+  const theme = useAppStore((s) => s.theme);
+  const settings = useAppStore((s) => s.settings);
+  const mobile = useAppStore((s) => s.mobile);
+  const compact = useAppStore((s) => s.compact);
+  const bot = useAppStore(currentBot);
+
+  useEffect(() => {
+    const media = matchMedia("(prefers-color-scheme: light)");
+    const paint = () => {
+      document.documentElement.classList.toggle(
+        "light",
+        theme === "light" || (theme === "auto" && media.matches),
+      );
+    };
+    paint();
+    media.addEventListener("change", paint);
+    return () => media.removeEventListener("change", paint);
+  }, [theme]);
+
+  useEffect(() => {
+    const root = document.documentElement;
+    root.style.setProperty("--text", settings.size);
+    root.style.setProperty("--scale", String(Number(settings.zoom) / 100));
+    if (settings.accent !== defaultPrefs.accent)
+      root.style.setProperty("--accent", settings.accent);
+    else root.style.removeProperty("--accent");
+    document.body.dataset.send = settings.send;
+    document.body.dataset.images = settings.images;
+    document.body.classList.toggle("noStamp", !settings.timestamps);
+    document.body.classList.toggle("dense", !!settings.compact);
+    document.body.classList.toggle("noWrap", !settings.wrap);
+  }, [settings]);
+
+  useEffect(() => {
+    document.body.classList.toggle("mobile", mobile);
+    document.body.classList.toggle("compact", compact);
+  }, [mobile, compact]);
+
+  useEffect(() => {
+    document.body.classList.toggle("noBot", !bot);
+  }, [bot]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (
+        document.querySelector(
+          "#dialog[open], #settingsModal[open], .customSelect.open",
+        )
+      )
+        return;
+      const store = useAppStore.getState();
+      if (e.altKey && ["ArrowUp", "ArrowDown"].includes(e.key)) {
+        e.preventDefault();
+        const list = allBots(store);
+        if (list.length) {
+          const index = list.findIndex((b) => b.id === currentBot(store)?.id);
+          const next =
+            list[
+              (index + list.length + (e.key === "ArrowDown" ? 1 : -1)) %
+                list.length
+            ];
+          store.selectBot(next.id);
+        }
+        return;
+      }
+      if (store.viewer) {
+        if (e.key === "ArrowLeft") store.stepViewer(-1);
+        if (e.key === "ArrowRight") store.stepViewer(1);
+        return;
+      }
+      if (e.key === "Escape") {
+        if (document.body.classList.contains("mobile")) store.closeMobile();
+        else store.backPanel();
+      }
+      if (e.ctrlKey || e.metaKey) {
+        const key = e.key.toLowerCase();
+        if (["k", "b", ",", "i", "n"].includes(key)) {
+          e.preventDefault();
+          if (key === "k" && currentBot(store))
+            store.openModal({ kind: "search-chat" });
+          if (key === "b") store.toggleSidebar();
+          if (key === ",") store.openSettings();
+          if (key === "i")
+            document.querySelector<HTMLTextAreaElement>("#prompt")?.focus();
+          if (key === "n") {
+            const server = store.servers.find(
+              (s) => s.id === store.currentServerId,
+            );
+            store.openModal({
+              kind: "new-bot",
+              targetId: server?.id || store.servers[0].id,
+              mode: "blank",
+              sourceId: currentBot(store)?.id || "",
+            });
+          }
+        }
+      }
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, []);
+
+  return (
+    <>
+      <Sidebar />
+      <button id="scrim" aria-label="关闭导航" />
+      <ChatView />
+      <Panel />
+      <DialogHost />
+      <SettingsModal />
+      <Viewer />
+      <ContextMenu />
+      <Toast />
+    </>
+  );
+}
