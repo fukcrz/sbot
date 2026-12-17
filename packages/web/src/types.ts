@@ -76,13 +76,8 @@ export interface Routine {
   schedule: string;
   prompt: string;
   enabled: boolean;
-}
-
-export interface RunRecord {
-  id: string;
-  time: string;
-  title: string;
-  status: string;
+  lastRun?: string;
+  nextRun?: string;
 }
 
 export interface Heartbeat {
@@ -106,6 +101,7 @@ export interface MessageFile {
 
 export interface Message {
   time: string;
+  wake?: string;
   text?: string;
   out?: boolean;
   images?: string[];
@@ -127,7 +123,6 @@ export interface Bot {
   messages: Message[];
   memory: MemoryFile[];
   routines: Routine[];
-  history: RunRecord[];
   heartbeat: Heartbeat;
   modelRef: string;
   defs: BotDefs;

@@ -14,7 +14,6 @@ export function makeBot(name: string): Bot {
     messages: [],
     memory: [],
     routines: [],
-    history: [],
     heartbeat: { enabled: false, minutes: 30 },
     modelRef: "",
     defs: {
@@ -38,6 +37,8 @@ function seedAutomation(b: Bot) {
       schedule: "每天 08:00",
       prompt: "整理今天的天气、日程和需要我处理的事情。",
       enabled: true,
+      lastRun: "今天 08:00",
+      nextRun: "明天 08:00",
     },
     {
       id: uid(),
@@ -45,14 +46,11 @@ function seedAutomation(b: Bot) {
       schedule: "每周五 18:00",
       prompt: "根据天气推荐周末徒步路线。",
       enabled: false,
+      lastRun: "上周五 18:00",
+      nextRun: "周五 18:00",
     },
   ];
   b.heartbeat = { enabled: true, minutes: 30 };
-  b.history = [
-    { id: uid(), time: "今天 08:00", title: "早间简报", status: "完成" },
-    { id: uid(), time: "今天 09:30", title: "心跳", status: "无需处理" },
-    { id: uid(), time: "昨天 18:00", title: "周末出行", status: "失败" },
-  ];
 }
 
 function sample(
@@ -160,6 +158,11 @@ function sample(
 
 export function seedServers(): Server[] {
   const lan = sample("岚", "#50b9a8", "circle", "个人助理", [
+    {
+      time: "08:00",
+      wake: "定时唤醒 · 早间简报",
+      text: "早上好：今天多云转阵雨，18–26°C；上午 10 点有周会；出门带伞。",
+    },
     {
       time: "10:25",
       text: "如果想轻松一点，推荐去莫干山北线。上午气温 18°C，下午可能有阵雨，带件轻薄外套就够。",

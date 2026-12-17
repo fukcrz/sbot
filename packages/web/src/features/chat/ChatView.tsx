@@ -282,6 +282,7 @@ export function ChatView() {
                     className={m.out ? "out" : ""}
                     title={m.time}
                   >
+                    {m.wake && <div className="wake">{m.wake}</div>}
                     {m.text && (
                       <div className="bubbleRow">
                         <div className="bubble">{m.text}</div>

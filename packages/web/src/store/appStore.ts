@@ -39,7 +39,6 @@ export type PanelKey =
   | "skillFiles"
   | "routines"
   | "heartbeat"
-  | "runs"
   | "inherit"
   | "transfer"
   | "usage";
@@ -56,7 +55,6 @@ export const panelTitles: Record<PanelKey, string> = {
   skillFiles: "Skill 详情",
   routines: "Routine",
   heartbeat: "心跳",
-  runs: "运行记录",
   inherit: "继承关系",
   transfer: "导入与导出",
   usage: "用量统计",

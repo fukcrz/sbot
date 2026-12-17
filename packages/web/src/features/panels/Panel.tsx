@@ -10,7 +10,6 @@ import {
   SkillFilesPanel,
   RoutinesPanel,
   HeartbeatPanel,
-  RunsPanel,
 } from "./CorePanels";
 import { InheritPanel, TransferPanel } from "./TransferPanels";
 import { UsagePanel } from "./UsagePanel";
@@ -40,8 +39,6 @@ function PanelContent({ panelKey }: { panelKey: string }) {
       return <RoutinesPanel />;
     case "heartbeat":
       return <HeartbeatPanel />;
-    case "runs":
-      return <RunsPanel />;
     case "inherit":
       return <InheritPanel />;
     case "transfer":

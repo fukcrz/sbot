@@ -1530,6 +1530,13 @@ export function RoutinesPanel() {
               <span className="grow" style={{ overflowWrap: "anywhere" }}>
                 {r.name}
                 <small>{r.schedule}</small>
+                {(r.lastRun || r.nextRun) && (
+                  <small>
+                    {r.lastRun ? `上次 ${r.lastRun}` : ""}
+                    {r.lastRun && r.nextRun ? " · " : ""}
+                    {r.nextRun ? `下次 ${r.nextRun}` : ""}
+                  </small>
+                )}
               </span>
               {!r.enabled && <span className="tag">已暂停</span>}
             </div>
@@ -1541,14 +1548,6 @@ export function RoutinesPanel() {
       {addButton("添加 Routine", () =>
         askBotInChat(state, bot.id, bot.draft || "", "添加一个 Routine："),
       )}
-      <div className="group">
-        <Row
-          symbol="history"
-          title="运行记录"
-          value={b.history.length}
-          onClick={() => state.goPanel("runs")}
-        />
-      </div>
     </>
   );
 }
@@ -1597,36 +1596,5 @@ export function HeartbeatPanel() {
         保存
       </button>
     </>
-  );
-}
-
-export function RunsPanel() {
-  const state = useAppStore();
-  const bot = currentBot(state);
-  if (!bot) return null;
-  const list = bot.history;
-  return list.length ? (
-    <div className="group">
-      {list.map((h) => (
-        <div key={h.id} className="row">
-          <Icon
-            name={
-              h.status === "失败"
-                ? "circle-x"
-                : h.status === "运行中"
-                  ? "loader"
-                  : "circle-check"
-            }
-          />
-          <span className="grow">
-            {h.title}
-            <small>{h.time}</small>
-          </span>
-          <span className="tag">{h.status}</span>
-        </div>
-      ))}
-    </div>
-  ) : (
-    <div className="empty">暂无运行记录</div>
   );
 }
