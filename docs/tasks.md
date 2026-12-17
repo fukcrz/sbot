@@ -1,4 +1,4 @@
-# sbot 原型 UI
+# Sbot 原型 UI
 
 - [x] 聊天主界面与 Grok Bot 深色视觉
 - [x] 多服务器 Bot 分组、筛选与切换

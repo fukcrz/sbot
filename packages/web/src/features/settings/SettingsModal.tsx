@@ -147,7 +147,7 @@ function SettingsDialog() {
         <h4>窗口与启动</h4>
         {group(
           <>
-            {switchRow("开机时启动 sbot", "launch", prefs.launch)}
+            {switchRow("开机时启动 Sbot", "launch", prefs.launch)}
             {switchRow(
               "关闭窗口时最小化到托盘",
               "minimize",
@@ -369,7 +369,7 @@ function SettingsDialog() {
       <>
         <div className="aboutBrand">
           <img className="brandIcon" src="/icon.webp" alt="" />
-          <strong>sbot</strong>
+          <strong>Sbot</strong>
         </div>
         {group(
           <>

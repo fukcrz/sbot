@@ -181,7 +181,7 @@ export function TransferPanel() {
         </span>
         <span>
           <strong>Bot 定义与能力</strong>
-          <small>导出为可复用的 sbot JSON 文件</small>
+          <small>导出为可复用的 Sbot JSON 文件</small>
         </span>
       </div>
       <div className="transferExportNote">
@@ -275,7 +275,7 @@ export function NewBotDialog({ targetId, mode: initialMode, sourceId }: NewBotDi
   const [pendingImport, setPendingImport] = useState<any>(null);
   const [importFile, setImportFile] = useState<ImportFileState>({
     name: "未选择文件",
-    meta: "sbot JSON",
+    meta: "Sbot JSON",
     invalid: false,
   });
   const [importSelected, setImportSelected] = useState<string[]>([]);
@@ -361,7 +361,7 @@ export function NewBotDialog({ targetId, mode: initialMode, sourceId }: NewBotDi
       setPendingImport(null);
       setImportFile({
         name: file.name,
-        meta: "不是有效的 sbot JSON 文件",
+        meta: "不是有效的 Sbot JSON 文件",
         invalid: true,
       });
       setImportSelected([]);

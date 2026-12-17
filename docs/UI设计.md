@@ -1,8 +1,8 @@
-# sbot UI 设计
+# Sbot UI 设计
 
 ## 品牌
 
-产品名称：sbot。应用图标为深色圆角方底上的 3D 机器人形象，下方为白色 Sbot 字标，定义在 `packages/web/public/icon.webp`，同时用作页面 favicon 与「关于」面板的品牌图标。
+产品名称：Sbot。应用图标为深色圆角方底上的 3D 机器人形象，下方为白色 Sbot 字标，定义在 `packages/web/public/icon.webp`，同时用作页面 favicon 与「关于」面板的品牌图标。
 
 ## 设计基准
 
