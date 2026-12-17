@@ -33,7 +33,7 @@ src/
 │   ├── sidebar/           Bot 列表、服务器分组、右键/长按菜单
 │   ├── chat/              消息、流式回复、附件、拖拽与选择提问
 │   ├── viewer/            图片/视频/音频/PDF 预览器
-│   ├── panels/            Bot 资料、定义、模型、挡位、记忆、Skill、MCP、Routine、心跳、运行记录、继承、导入导出、用量统计
+│   ├── panels/            Bot 资料、定义、模型、挡位、记忆、Skill、Routine、心跳、继承、导入导出、用量统计
 │   └── settings/          设置弹窗
 └── styles/                样式文件
 ```
