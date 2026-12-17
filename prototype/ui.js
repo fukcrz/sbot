@@ -1,5 +1,7 @@
 const $ = (s) => document.querySelector(s),
-  uid = () => crypto.randomUUID();
+  uid = () =>
+    crypto.randomUUID?.() ??
+    (crypto.getRandomValues(new Uint32Array(4)).join("-") + Date.now());
 const esc = (v) =>
   String(v ?? "").replace(
     /[&<>"']/g,
@@ -35,7 +37,11 @@ function toast(msg) {
 const dialog = $("#dialog");
 let save;
 function modal(title, html, fn, label = "保存") {
-  Object.assign($('#modalBody'),{oninput:null,onclick:null,onchange:null});
+  Object.assign($("#modalBody"), {
+    oninput: null,
+    onclick: null,
+    onchange: null,
+  });
   save = fn;
   $("#modalTitle").textContent = title;
   $("#modalBody").innerHTML = html;
@@ -114,10 +120,7 @@ function row(id, symbol, title, value = "") {
   return `<button class="row" data-act="go" data-id="${id}">${icon(symbol)}<span class="grow">${esc(title)}</span><span class="muted">${esc(value)}</span>${icon("chevron-right")}</button>`;
 }
 function avatarHTML(b) {
-  const image = /^(https?:|blob:|data:image\/)/i.test(b.avatar)
-    ? `<img src="${esc(b.avatar)}" alt="" onerror="this.hidden=true">`
-    : "";
-  return `<span class="face ${esc(b.shape)}" style="--color:${esc(b.color)}">${image}</span>`;
+  return `<span class="face ${esc(b.shape)}" style="--color:${esc(b.color)}"></span>`;
 }
 function refresh() {
   syncInheritance();
@@ -136,7 +139,7 @@ function selectBot(id) {
   server.active = id;
   if (bot()) bot().unread = false;
   $("#prompt").value = bot()?.draft || "";
-  fit();
+  attach([]);
   refresh();
   $("#log").scrollTop = $("#log").scrollHeight;
 }

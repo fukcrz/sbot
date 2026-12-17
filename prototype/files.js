@@ -6,7 +6,7 @@
   const missing = '<div class="empty">内容已移除，请返回列表。</div>';
 
   Object.assign(window.panelTitles, {
-    memory: '记忆', skills: 'Skill', skillFiles: 'Skill 详情'
+    memory: '记忆', skills: 'Skill', skillFiles: 'Skill 详情', mcp: 'MCP'
   });
 
   function addButton(action, label) {
@@ -135,7 +135,7 @@
     const canDelete = exists && !(skill && fixed);
     modal(title, `
       ${fixed ? (skill ? '' : `<span class="muted">${esc(path)}</span>`) : `
-        <label class="field"><span>文件路径</span><input name="path" required value="${esc(path)}" placeholder="${skill ? 'scripts/main.js' : '项目/sbot.md'}"></label>`}
+        <label class="field"><span>文件路径</span><input name="path" required value="${esc(path)}" placeholder="${skill ? 'scripts/main.js' : '项目/运行记录.md'}"></label>`}
       <label class="field"><span>内容</span><textarea class="editor" name="content" spellcheck="false">${esc(content)}</textarea></label>
       ${canDelete ? '<button type="button" class="quiet danger" id="deleteBotFile">删除文件</button>' : ''}`,
     form => {
@@ -180,4 +180,18 @@
   on('memory-add', () => editFile(''));
   on('skill-file', button => editFile(button.dataset.path, selectedSkill()));
   on('skill-file-add', () => editFile('', selectedSkill()));
+
+  const mcpCommand = server => [server.command, ...(server.args || [])].join(' ');
+
+  window.panels.mcp = () => {
+    const rows = bot().defs.mcp.map(server => {
+      const key = `mcp:${server.id}`;
+      const status = bot().overrides.includes(key) ? '本地覆盖' : bot().links.includes(key) ? '继承' : '';
+      return `<div class="row">
+        ${icon('plug')}<span class="grow" style="overflow-wrap:anywhere">${esc(server.name)}
+        <small>${esc(mcpCommand(server))}</small></span>
+        ${server.enabled === false ? '<span class="tag">已停用</span>' : ''}${status ? `<span class="tag">${status}</span>` : ''}</div>`;
+    }).join('');
+    return rows ? `<div class="group">${rows}</div>` : '<div class="empty">这个 Bot 还没有 MCP</div>';
+  };
 })();

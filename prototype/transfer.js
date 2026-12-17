@@ -1,5 +1,5 @@
 (() => {
-  const keys = ["models", "workers", "skills"];
+  const keys = ["models", "tiers", "skills", "mcp"];
   const definitionKeys = ["soul", "rules"];
   const clone = (value) => structuredClone(value);
   const allById = (id) => allBots().find((item) => item.id === id);
@@ -12,6 +12,15 @@
   const nameFor = (key, source) => {
     if (key === "soul") return "身份 · SOUL.md";
     if (key === "rules") return "工作规则 · AGENTS.md";
+    if (key.startsWith('models:')) {
+      const m = source.defs.models.find(m => 'models:'+m.id === key);
+      return m ? modelLabel(m) : '已删除项目';
+    }
+    if (key.startsWith("tiers:"))
+      return (
+        source.defs.tiers?.find((item) => item.id === key.split(":")[1])
+          ?.name || "已删除项目"
+      );
     const [kind, id] = key.split(":");
     return (
       source.defs?.[kind]?.find((item) => item.id === id)?.name || "已删除项目"
@@ -22,29 +31,75 @@
       const owner = ownerOf(item.id);
       return [item.id, `${owner?.name || "服务器"} · ${item.name}`];
     });
+  const sameServerBots = (serverId) =>
+    servers.find((item) => item.id === serverId)?.bots || [];
+  const sameServerOptions = (serverId) =>
+    sameServerBots(serverId).map((item) => [item.id, item.name]);
   const importedDefinition = (data) => ({
     soul: typeof data?.defs?.soul === "string" ? data.defs.soul : "",
     rules: typeof data?.defs?.rules === "string" ? data.defs.rules : "",
     models: Array.isArray(data?.defs?.models) ? data.defs.models : [],
-    workers: Array.isArray(data?.defs?.workers) ? data.defs.workers : [],
+    tiers: Array.isArray(data?.defs?.tiers)
+      ? data.defs.tiers.map((tier) => ({
+          ...tier,
+          routes: Array.isArray(tier.routes) ? tier.routes : [],
+        }))
+      : [],
     skills: Array.isArray(data?.defs?.skills) ? data.defs.skills : [],
+    mcp: Array.isArray(data?.defs?.mcp) ? data.defs.mcp : [],
   });
-  const exportedDefinition = (source) => {
-    const data = clone({
+  const exportedDefinition = (source, selected, includeKey = false) => {
+    const set = new Set(selected);
+    const defs = {};
+    for (const key of definitionKeys)
+      if (set.has(key)) defs[key] = source.defs[key];
+    for (const kind of keys) {
+      defs[kind] = (source.defs[kind] || [])
+        .filter((item) => set.has(`${kind}:${item.id}`))
+        .map(clone);
+    }
+    const models = defs.models || [];
+    if (!includeKey)
+      for (const model of models) {
+        if ("key" in model) model.key = "";
+        if ("apiKey" in model) model.apiKey = "";
+        if ("credential" in model) model.credential = "";
+      }
+    const modelIds = new Set(models.map((model) => model.id));
+    for (const tier of defs.tiers || [])
+      tier.routes = (tier.routes || []).filter((id) => modelIds.has(id));
+    const tierIds = new Set((defs.tiers || []).map((tier) => tier.id));
+    const modelRef = source.modelRef || "";
+    const refValid =
+      [...modelIds].some((id) => `model:${id}` === modelRef) ||
+      [...tierIds].some((id) => `tier:${id}` === modelRef);
+    return {
       name: source.name,
       role: source.role || "",
       color: source.color,
       shape: source.shape,
-      avatar: source.avatar || "",
-      defs: source.defs,
-    });
-    for (const model of data.defs.models || []) {
-      if ("key" in model) model.key = "";
-      if ("apiKey" in model) model.apiKey = "";
-      if ("credential" in model) model.credential = "";
-    }
-    return data;
+      defs,
+      modelRef: refValid ? modelRef : "",
+    };
   };
+  const exportDrafts = new Map();
+  const exportDraft = (current) => {
+    let draft = exportDrafts.get(current.id);
+    if (!draft) {
+      draft = { deselected: new Set(), includeKey: false };
+      exportDrafts.set(current.id, draft);
+    }
+    return draft;
+  };
+  const drawPanelOriginal = window.drawPanel;
+  if (drawPanelOriginal) {
+    window.drawPanel = () => {
+      drawPanelOriginal();
+      if (path.at(-1) !== "transfer") return;
+      const root = $("#transferExportChoices");
+      if (root) initializeChoiceStates(root);
+    };
+  }
 
   Object.assign(panelTitles, { inherit: "继承关系", transfer: "导入与导出" });
   const stateTag = (text) => `<span class="tag">${esc(text)}</span>`;
@@ -145,6 +200,10 @@
       } else if (parent) visit(parent);
       active.delete(current.id);
       syncBot(current);
+      const {models,tiers}=current.defs;
+      const ids=new Set(models.map(m=>m.id));
+      for(const tier of tiers) tier.routes=tier.routes.filter(id=>ids.has(id));
+      if(!models.some(m=>'model:'+m.id===current.modelRef) && !tiers.some(t=>'tier:'+t.id===current.modelRef)) current.modelRef='';
       done.add(current.id);
     };
     for (const current of allBots()) visit(current);
@@ -152,8 +211,13 @@
 
   function initializeChoiceStates(container) {
     if (!container) return;
-    const action=container.querySelector('[data-transfer-all]');
-    if(action)action.textContent=container.querySelector('[name=inherit-items]:not(:checked)')?'全选':'取消全选';
+    const action = container.querySelector("[data-transfer-all]");
+    const boxes = [...container.querySelectorAll('[name="inherit-items"]')];
+    const checkedCount = boxes.filter((item) => item.checked).length;
+    const count = container.querySelector("[data-transfer-count]");
+    if (count) count.textContent = `已选 ${checkedCount}/${boxes.length}`;
+    if (action)
+      action.textContent = checkedCount < boxes.length ? "全选" : "取消全选";
     for (const category of container.querySelectorAll(".transferCategory")) {
       const parent = category.querySelector("[data-transfer-category]");
       const items = [...category.querySelectorAll('[name="inherit-items"]')];
@@ -171,21 +235,17 @@
     );
   }
 
-  function renderChoices(
-    source,
-    selected = keysFor(source),
-    heading = "继承内容",
-  ) {
+  function renderChoices(source, selected = keysFor(source)) {
     const selectedSet = new Set(selected);
     const groups = [
       ["identity", "身份与规则", definitionKeys],
       ...keys.map((kind) => [
         kind,
-        { models: "模型配置", workers: "Worker 配置", skills: "Skill" }[kind],
-        (source.defs?.[kind] || []).map((item) => `${kind}:${item.id}`),
+        { models: "模型列表", tiers: "模型挡位", skills: "Skill", mcp: "MCP" }[kind],
+        keysFor(source).filter((key) => key.startsWith(kind + ":")),
       ]),
     ];
-    return `<section class="transferChoices"><header class="transferChoicesHead"><strong>${esc(heading)}</strong><button type="button" class="quiet transferAll" data-transfer-all>全选</button></header><div class="transferChoiceGrid">${groups
+    return `<section class="transferChoices"><header class="transferChoicesHead"><small data-transfer-count></small><button type="button" class="quiet transferAll" data-transfer-all>全选</button></header><div class="transferChoiceGrid">${groups
       .map(([group, title, groupKeys]) => {
         const checked = groupKeys.filter((key) => selectedSet.has(key)).length;
         const state =
@@ -240,16 +300,20 @@
       }
       current.defs[kind] = result;
     }
+
     current.links = [...next];
     current.overrides = current.overrides.filter((key) => next.has(key));
   }
 
   let pendingImport = null;
   let initialMode = "blank";
-  window.newBotDialog = (targetId = server.id, mode = "blank") => {
+  window.newBotDialog = (
+    targetId = server.id,
+    mode = "blank",
+    sourceId = server.active,
+  ) => {
     pendingImport = null;
     initialMode = mode;
-    const sourceList = sourceOptions();
     const targetList = servers.map((item) => [item.id, item.name]);
     const modes = [
       ["blank", "空白 Bot"],
@@ -257,21 +321,12 @@
       ["inherit", "选择性继承"],
       ["import", "从文件导入"],
     ];
-    const body = `<div class="transferAvatarEditor"><div id="transferAvatarPreview">${avatarHTML({ color: "#50b9a8", shape: "circle" })}</div><div><strong>Bot 外观</strong></div><div class="transferSwatches">${["#50b9a8", "#ffa939", "#875cf6", "#397cea", "#f07198", "#e96635"].map((color) => `<button type="button" class="swatch ${color === "#50b9a8" ? "selected" : ""}" style="--color:${color}" data-avatar-color="${color}" aria-label="${color}"></button>`).join("")}</div></div>${input("名称", "name", "", "text", true)}${input("标签", "role", "")}<div class="transferAvatarFields">${select(
-      "头像形状",
-      "shape",
-      [
-        ["circle", "圆形"],
-        ["square", "圆角方形"],
-        ["diamond", "菱形"],
-        ["triangle", "三角形"],
-      ],
-      "circle",
-    )}${input("头像图片 URL", "avatar", "")}</div>${select("服务器", "target", targetList, targetId)}${select("创建方式", "mode", modes, mode)}<section id="transferSource" hidden>${select("来源 Bot", "source", sourceList, sourceList.find((item) => item[0] === server.active)?.[0] || sourceList[0]?.[0] || "")}<div id="transferChoices"></div></section><section id="transferImport" class="transferImport" hidden><label class="field"><span>Bot 文件</span><input id="transferFile" type="file" accept=".json,.sbot.json,application/json"></label><div id="transferImportSummary" class="transferImportSummary">选择 sbot JSON 文件</div><div id="transferImportChoices"></div></section><input type="hidden" name="avatarColor" value="#50b9a8">`;
+    const draft = { ...makeBot(""), name: "" };
+    const body = `${profileFields(draft)}${select("服务器", "target", targetList, targetId)}${select("创建方式", "mode", modes, mode)}<section id="transferSource" hidden><div id="transferSourceField"></div><div id="transferChoices"></div></section><section id="transferImport" class="transferImport" hidden><div class="field"><span>Bot 文件</span><label class="transferFileField" id="transferFileField"><input id="transferFile" type="file" accept=".json,.sbot.json,application/json"><span class="transferFileIcon">${icon("file-json")}</span><span class="transferFileText"><strong data-file-name>未选择文件</strong><small data-file-meta>sbot JSON</small></span><span class="transferFileAction" data-file-action>选择文件</span></label></div><div id="transferImportChoices"></div></section>`;
     modal(
       "新建 Bot",
       body,
-      (form) => {
+      async (form) => {
         const data = new FormData(form);
         const name = String(data.get("name") || "").trim();
         const target = servers.find((item) => item.id === data.get("target"));
@@ -291,31 +346,29 @@
         }
         const fresh = makeBot(name);
         fresh.role = String(data.get("role") || "").trim();
-        fresh.color = data.get("avatarColor") || "#50b9a8";
+        fresh.color = data.get("color") || "#50b9a8";
         fresh.shape = data.get("shape") || "circle";
-        fresh.avatar = String(data.get("avatar") || "").trim();
         if (selectedMode === "copy" && source)
           copySelected(fresh, source, selectedKeys(form));
         if (selectedMode === "inherit" && source) {
           fresh.parentId = source.id;
           fresh.links = selectedKeys(form);
-          fresh.defs.soul = "";
-          fresh.defs.rules = "";
-          fresh.defs.models = [];
-          fresh.defs.workers = [];
-          fresh.defs.skills = [];
           syncBot(fresh);
         }
         if (selectedMode === "import" && pendingImport) {
           const imported = pendingImport;
           const definitions = importedDefinition(imported);
-          copySelected(fresh, { defs: definitions }, selectedKeys(form));
+          copySelected(
+            fresh,
+            { defs: definitions, modelRef: imported.modelRef },
+            selectedKeys(form),
+          );
           if (!fresh.role && typeof imported.role === "string")
             fresh.role = imported.role;
           if (imported.color) fresh.color = imported.color;
           if (imported.shape) fresh.shape = imported.shape;
-          if (imported.avatar) fresh.avatar = imported.avatar;
         }
+        if(selectedMode !== 'blank') fresh.modelRef=(selectedMode==='import'?pendingImport:source)?.modelRef || '';
         target.bots.push(fresh);
         pendingImport = null;
         selectBot(fresh.id);
@@ -326,42 +379,96 @@
 
     const modalBody = $("#modalBody");
     const sourceSection = $("#transferSource");
+    const sourceField = $("#transferSourceField");
     const importSection = $("#transferImport");
+    const renderSourceField = (selectedMode, targetServerId) => {
+      const options =
+        selectedMode === "inherit"
+          ? sameServerOptions(targetServerId)
+          : sourceOptions();
+      const list = options.length
+        ? options
+        : [["", "当前服务器暂无 Bot"]];
+      const previous = sourceField.querySelector('[name="source"]')?.value;
+      const keep = list.some(([value]) => value === (previous || sourceId))
+        ? previous || sourceId
+        : list[0][0];
+      sourceField.innerHTML = select(
+        selectedMode === "copy" ? "复制自" : "继承自",
+        "source",
+        list,
+        keep,
+      );
+      icons();
+    };
     const renderMode = () => {
       const selectedMode =
         modalBody.querySelector('[name="mode"]')?.value || initialMode;
-      sourceSection.hidden =
-        !["copy", "inherit"].includes(selectedMode) || !sourceList.length;
+      const targetServerId =
+        modalBody.querySelector('[name="target"]')?.value || targetId;
+      sourceSection.hidden = !["copy", "inherit"].includes(selectedMode);
       importSection.hidden = selectedMode !== "import";
-      if (selectedMode === "copy" || selectedMode === "inherit")
+      if (!sourceSection.hidden) {
+        renderSourceField(selectedMode, targetServerId);
         updateSourceChoices();
+      }
       if (selectedMode === "import" && pendingImport) renderImportChoices();
-      if(sourceSection.hidden)$('#transferChoices').replaceChildren();else $('#transferImportChoices').replaceChildren();
+      if (sourceSection.hidden) $("#transferChoices").replaceChildren();
+      else $("#transferImportChoices").replaceChildren();
     };
     const updateSourceChoices = () => {
-      const source = allById(modalBody.querySelector('[name="source"]')?.value);
-      const sourceField = sourceSection.querySelector(".field");
-      const sourceLabel = sourceField?.querySelector(":scope > span");
-      if (sourceLabel)
-        sourceLabel.textContent =
-          modalBody.querySelector('[name="mode"]')?.value === "copy"
-            ? "复制自"
-            : "继承自";
-      const sourceTrigger = sourceField?.querySelector(".selectTrigger");
-      sourceTrigger?.setAttribute(
-        "aria-label",
-        sourceLabel?.textContent || "来源 Bot",
-      );
+      const source = allById(sourceField.querySelector('[name="source"]')?.value);
       $("#transferChoices").innerHTML = source
-        ? renderChoices(source, keysFor(source), sourceLabel.textContent==='复制自'?'复制内容':'继承内容')
+        ? renderChoices(source, keysFor(source))
         : "";
       initializeChoiceStates($("#transferChoices"));
       icons();
     };
+    const fileField = $("#transferFileField");
+    const setFileState = (name, meta, invalid = false) => {
+      fileField.classList.toggle("invalid", invalid);
+      fileField.querySelector("[data-file-name]").textContent = name;
+      fileField.querySelector("[data-file-meta]").textContent = meta;
+      fileField.querySelector("[data-file-action]").textContent =
+        name === "未选择文件" ? "选择文件" : "更换";
+    };
+    const readImportFile = async (file) => {
+      if (!file) return;
+      const meta = `${Math.max(file.size / 1024, 0.1).toFixed(1)} KB`;
+      try {
+        const data = JSON.parse(await file.text());
+        if (
+          !data ||
+          typeof data !== "object" ||
+          !data.defs ||
+          typeof data.defs !== "object"
+        )
+          throw Error("invalid");
+        pendingImport = data;
+        setFileState(file.name, meta);
+        renderImportChoices();
+      } catch {
+        pendingImport = null;
+        setFileState(file.name, "不是有效的 sbot JSON 文件", true);
+        $("#transferImportChoices").innerHTML = "";
+      }
+    };
+    for (const type of ["dragenter", "dragover"])
+      fileField.addEventListener(type, (event) => {
+        event.preventDefault();
+        fileField.classList.add("dragging");
+      });
+    fileField.addEventListener("dragleave", (event) => {
+      if (!fileField.contains(event.relatedTarget))
+        fileField.classList.remove("dragging");
+    });
+    fileField.addEventListener("drop", (event) => {
+      event.preventDefault();
+      fileField.classList.remove("dragging");
+      readImportFile(event.dataTransfer?.files?.[0]);
+    });
     const renderImportChoices = () => {
-      const summary = $("#transferImportSummary");
       if (!pendingImport) return;
-      summary.textContent = `${pendingImport.name || "未命名 Bot"} · 选择要导入的定义与能力`;
       const source = {
         name: pendingImport.name || "导入的 Bot",
         defs: importedDefinition(pendingImport),
@@ -369,20 +476,9 @@
       $("#transferImportChoices").innerHTML = renderChoices(
         source,
         keysFor(source),
-        "选择要导入的内容",
       );
       initializeChoiceStates($("#transferImportChoices"));
       icons();
-    };
-    const updateAvatar = () => {
-      const color = modalBody.querySelector('[name="avatarColor"]').value;
-      const shape = modalBody.querySelector('[name="shape"]').value;
-      const avatar = modalBody.querySelector('[name="avatar"]').value;
-      $("#transferAvatarPreview").innerHTML = avatarHTML({
-        color,
-        shape,
-        avatar,
-      });
     };
     modalBody.onchange = async (event) => {
       const target = event.target;
@@ -390,9 +486,8 @@
         target.name || target.closest("[data-name]")?.dataset.name;
       if (target.name === "inherit-items")
         initializeChoiceStates(target.closest(".transferChoices"));
-      if (fieldName === "mode") renderMode();
+      if (fieldName === "mode" || fieldName === "target") renderMode();
       if (fieldName === "source") updateSourceChoices();
-      if (fieldName === "shape" || fieldName === "avatar") updateAvatar();
       const category = target.dataset.transferCategory;
       if (category) {
         const group = target.closest(".transferCategory");
@@ -401,39 +496,9 @@
         });
         initializeChoiceStates(target.closest(".transferChoices"));
       }
-      if (target.id === "transferFile" && target.files?.[0]) {
-        try {
-          const data = JSON.parse(await target.files[0].text());
-          if (
-            !data ||
-            typeof data !== "object" ||
-            !data.defs ||
-            typeof data.defs !== "object"
-          )
-            throw Error("invalid");
-          pendingImport = data;
-          renderImportChoices();
-        } catch {
-          pendingImport = null;
-          $("#transferImportSummary").textContent =
-            "文件格式不正确，请选择 sbot JSON 文件";
-          $("#transferImportChoices").innerHTML = "";
-        }
-      }
-    };
-    modalBody.oninput = (event) => {
-      if (event.target.name === "avatar") updateAvatar();
+      if (target.id === "transferFile") readImportFile(target.files?.[0]);
     };
     modalBody.onclick = (event) => {
-      const color = event.target.closest("[data-avatar-color]");
-      if (color) {
-        modalBody.querySelector('[name="avatarColor"]').value =
-          color.dataset.avatarColor;
-        modalBody
-          .querySelectorAll("[data-avatar-color]")
-          .forEach((item) => item.classList.toggle("selected", item === color));
-        updateAvatar();
-      }
       const allButton = event.target.closest("[data-transfer-all]");
       if (allButton) {
         const boxes = [...modalBody.querySelectorAll('[name="inherit-items"]')];
@@ -449,6 +514,7 @@
         initializeChoiceStates(modalBody);
       }
     };
+    bindProfileFields(draft, draft);
     renderMode();
   };
 
@@ -467,10 +533,13 @@
   panels.inherit = () => {
     const current = bot();
     const draft = currentDraft(current);
-    const parent = allById(draft.parentId);
     const blocked = descendantIds(current.id);
-    const sources = allBots().filter((item) => !blocked.has(item.id));
-    return `<div class="transferParentCard">${parent ? `${avatarHTML(parent)}<span><strong>${esc(parent.name)}</strong><small>${esc(ownerOf(parent.id)?.name || "")}</small></span>` : `<span class="transferIndependent">${icon("git-branch")}<span><strong>独立 Bot</strong></span></span>`}</div>${select("继承来源", "inheritParent", [["", "独立 Bot"], ...sources.map((item) => [item.id, `${ownerOf(item.id)?.name || "服务器"} · ${item.name}`])], draft.parentId)}${parent ? `${renderSummary(current, parent, draft)}<button class="secondary full" data-act="edit-inherit-links">${icon("list-checks")}选择继承内容</button>` : ""}<button class="primary full" data-act="save-inherit">保存继承关系</button>`;
+    const sources = sameServerBots(ownerOf(current.id)?.id).filter(
+      (item) => !blocked.has(item.id),
+    );
+    const parent = sources.find((item) => item.id === draft.parentId);
+    if (draft.parentId && !parent) draft.parentId = "";
+    return `<div class="transferParentCard">${parent ? `${avatarHTML(parent)}<span><strong>${esc(parent.name)}</strong><small>${esc(ownerOf(parent.id)?.name || "")}</small></span>` : `<span class="transferIndependent">${icon("git-branch")}<span><strong>独立 Bot</strong></span></span>`}</div>${select("继承来源", "inheritParent", [["", "独立 Bot"], ...sources.map((item) => [item.id, item.name])], draft.parentId)}${parent ? `${renderSummary(current, parent, draft)}<button class="secondary full" data-act="edit-inherit-links">${icon("list-checks")}选择继承内容</button>` : ""}<button class="primary full" data-act="save-inherit">保存继承关系</button>`;
   };
   function renderSummary(current, parent, draft) {
     const linked = draft.links;
@@ -494,9 +563,24 @@
       },
       "应用",
     );
-    const root=$('#modalBody');initializeChoiceStates(root);
-    root.onchange=e=>{if(e.target.hasAttribute('data-transfer-category'))e.target.closest('.transferCategory').querySelectorAll('[name=inherit-items]').forEach(i=>i.checked=e.target.checked);initializeChoiceStates(root)};
-    root.onclick=e=>{if(e.target.closest('[data-transfer-all]')){const items=[...root.querySelectorAll('[name=inherit-items]')],checked=items.some(i=>!i.checked);items.forEach(i=>i.checked=checked);initializeChoiceStates(root)}};
+    const root = $("#modalBody");
+    initializeChoiceStates(root);
+    root.onchange = (e) => {
+      if (e.target.hasAttribute("data-transfer-category"))
+        e.target
+          .closest(".transferCategory")
+          .querySelectorAll("[name=inherit-items]")
+          .forEach((i) => (i.checked = e.target.checked));
+      initializeChoiceStates(root);
+    };
+    root.onclick = (e) => {
+      if (e.target.closest("[data-transfer-all]")) {
+        const items = [...root.querySelectorAll("[name=inherit-items]")],
+          checked = items.some((i) => !i.checked);
+        items.forEach((i) => (i.checked = checked));
+        initializeChoiceStates(root);
+      }
+    };
   });
   on("save-inherit", () => {
     const current = bot();
@@ -553,11 +637,60 @@
     drawPanel();
   });
 
-  panels.transfer = () =>
-    `<div class="transferExportHero"><span class="transferExportIcon">${icon("archive")}</span><span><strong>Bot 定义与能力</strong><small>导出为可复用的 sbot JSON 文件</small></span></div><div class="transferExportNote">模型 API Key 会在导出文件中清空；对话、记忆和 Routine 不会包含在导出中。</div><button class="secondary full" data-act="export-bot">${icon("download")}导出 ${esc(bot().name)}</button><button class="row transferImportRow" data-act="import-bot">${icon("upload")}<span class="grow">导入 Bot<small>选择 JSON 文件并按类别导入</small></span>${icon("chevron-right")}</button>`;
+  panels.transfer = () => {
+    const current = bot();
+    const draft = exportDraft(current);
+    const selected = keysFor(current).filter(
+      (key) => !draft.deselected.has(key),
+    );
+    return `<div class="transferExportHero"><span class="transferExportIcon">${icon("archive")}</span><span><strong>Bot 定义与能力</strong><small>导出为可复用的 sbot JSON 文件</small></span></div><div class="transferExportNote">对话、记忆和 Routine 不会包含在导出中。</div><div class="transferChoices" id="transferExportChoices">${renderChoices(current, selected)}<label class="transferChoiceKey"><input type="checkbox" data-export-key ${draft.includeKey ? "checked" : ""}><span>包含模型 API Key</span></label></div><button class="secondary full" data-act="export-bot">${icon("download")}导出 ${esc(current.name)}</button><button class="row transferImportRow" data-act="import-bot">${icon("upload")}<span class="grow">导入 Bot<small>选择 JSON 文件并按类别导入</small></span>${icon("chevron-right")}</button>`;
+  };
+  document.addEventListener("change", (event) => {
+    const target = event.target;
+    const root = target.closest?.("#transferExportChoices");
+    if (!root) return;
+    const draft = exportDraft(bot());
+    if (target.name === "inherit-items") {
+      if (target.checked) draft.deselected.delete(target.value);
+      else draft.deselected.add(target.value);
+    } else if (target.dataset.transferCategory) {
+      target
+        .closest(".transferCategory")
+        .querySelectorAll('[name="inherit-items"]')
+        .forEach((item) => {
+          item.checked = target.checked;
+          if (target.checked) draft.deselected.delete(item.value);
+          else draft.deselected.add(item.value);
+        });
+    } else if (target.hasAttribute("data-export-key")) {
+      draft.includeKey = target.checked;
+      return;
+    } else return;
+    initializeChoiceStates(root);
+  });
+  document.addEventListener("click", (event) => {
+    const allButton = event.target.closest?.(
+      "#transferExportChoices [data-transfer-all]",
+    );
+    if (!allButton) return;
+    const root = allButton.closest("#transferExportChoices");
+    const draft = exportDraft(bot());
+    const boxes = [...root.querySelectorAll('[name="inherit-items"]')];
+    const check = boxes.some((item) => !item.checked);
+    for (const item of boxes) {
+      item.checked = check;
+      if (check) draft.deselected.delete(item.value);
+      else draft.deselected.add(item.value);
+    }
+    initializeChoiceStates(root);
+  });
   on("export-bot", () => {
     const current = bot();
-    const payload = exportedDefinition(current);
+    const draft = exportDraft(current);
+    const selected = keysFor(current).filter(
+      (key) => !draft.deselected.has(key),
+    );
+    const payload = exportedDefinition(current, selected, draft.includeKey);
     const anchor = document.createElement("a");
     anchor.href = URL.createObjectURL(
       new Blob([JSON.stringify(payload, null, 2)], {
@@ -567,7 +700,7 @@
     anchor.download = `${current.name}.sbot.json`;
     anchor.click();
     setTimeout(() => URL.revokeObjectURL(anchor.href), 1000);
-    toast("已导出 Bot 定义（API Key 已清空）");
+    toast("已导出 Bot 定义");
   });
   on("import-bot", () => newBotDialog(server.id, "import"));
 
@@ -591,6 +724,7 @@
           owner.active =
             owner.bots[Math.min(index, owner.bots.length - 1)]?.id || "";
         drafts.delete(current.id);
+        exportDrafts.delete(current.id);
         selectBot(owner.active);
       },
     );

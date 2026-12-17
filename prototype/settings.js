@@ -36,6 +36,8 @@
   const toggle = (label, key) =>
     `<label class="settingRow"><span class="grow">${label}</span><input class="switch" type="checkbox" name="${key}" ${p[key] ? "checked" : ""}></label>`;
   const group = (html) => `<div class="settingGroup">${html}</div>`;
+  const miniScene = (kind) =>
+    `<div class="miniScene ${kind}"><span class="mSide"></span><span class="mChat"><i></i><i></i><i></i></span><span class="mPanel"></span></div>`;
   const pages = {
     general: () =>
       group(
@@ -62,7 +64,7 @@
       ]
         .map(
           ([v, label]) =>
-            `<button data-theme="${v}" aria-pressed="${theme === v}"><div class="mini"><i></i><i></i><i></i></div><span>${label}${theme === v ? icon("circle-check") : ""}</span></button>`,
+            `<button data-theme="${v}" aria-pressed="${theme === v}"><div class="mini">${v === "auto" ? miniScene("light") + miniScene("dark") : miniScene(v)}</div><span>${label}${theme === v ? icon("circle-check") : ""}</span></button>`,
         )
         .join("")}</div>` +
       group(
@@ -197,7 +199,7 @@
   content.onchange = ({ target: t }) => {
     p[t.name] = t.type === "checkbox" ? t.checked : t.value;
     document.documentElement.style.setProperty("--text", p.size);
-    document.documentElement.style.setProperty('--scale',p.zoom/100);
+    document.documentElement.style.setProperty("--scale", p.zoom / 100);
     document.body.dataset.send = p.send;
     document.body.dataset.images = p.images;
     document.body.classList.toggle("noStamp", !p.timestamps);

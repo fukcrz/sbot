@@ -283,9 +283,19 @@ small {
   background: #d8a354;
 }
 .addServerBot {
-  width: 28px;
-  height: 28px;
+  width: 24px;
+  height: 24px;
+  min-height: 24px;
+  border-radius: 50%;
+  color: var(--muted);
+  background: transparent;
+  border: 0;
 }
+.addServerBot:hover {
+  color: var(--ink);
+  background: var(--hover);
+}
+
 .serverEmpty {
   font-size: 12px;
   color: #777;
@@ -483,31 +493,38 @@ article.out {
 .out .bubble {
   margin-left: auto;
 }
+.bubbleRow {
+  position: relative;
+  width: fit-content;
+}
+.out .bubbleRow {
+  margin-left: auto;
+}
 .tools {
   position: absolute;
-  top: -20px;
-  right: 0;
-  opacity: 0;
+  bottom: 0;
+  left: 100%;
+  margin-left: 6px;
   display: flex;
+  gap: 2px;
+  opacity: 0;
   pointer-events: none;
-  z-index: 1;
-  border-radius: 18px;
-  background: var(--card);
-  box-shadow: 0 2px 12px #0002;
 }
-.out .tools {
-  left: 0;
-  right: auto;
+.bubbleRow .tools {
+  bottom: auto;
+  top: 50%;
+  transform: translateY(-50%);
 }
-article:hover .tools,
+article:hover > .tools,
+article:hover .bubbleRow .tools,
 .tools:focus-within {
   opacity: 1;
   pointer-events: auto;
 }
 .tools .ib {
-  width: 30px;
-  height: 30px;
-  min-height: 30px;
+  width: 28px;
+  height: 28px;
+  min-height: 28px;
 }
 .tools svg {
   width: 15px;
@@ -562,28 +579,242 @@ article:has(.gallery) {
 #composer {
   width: min(900px, calc(100% - 44px));
   margin: 6px auto max(15px, env(safe-area-inset-bottom));
-  align-items: flex-end;
-  padding: 7px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+  padding: 10px 12px 8px;
   border: 1px solid var(--stroke);
-  border-radius: 26px;
+  border-radius: 23px;
+  background: var(--panel);
+  box-shadow: 0 6px 26px #0002;
+  transition:
+    border-color 0.15s,
+    box-shadow 0.15s;
 }
+#dropOverlay {
+  position: fixed;
+  inset: 10px;
+  z-index: 20;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 8px;
+  border: 2px dashed color-mix(in srgb, var(--accent) 60%, transparent);
+  border-radius: 20px;
+  background: color-mix(in srgb, var(--panel) 82%, transparent);
+  backdrop-filter: blur(2px);
+  color: var(--ink);
+  font-size: 13px;
+  pointer-events: none;
+}
+#dropOverlay[hidden] {
+  display: none;
+}
+#dropOverlay svg {
+  width: 26px;
+  height: 26px;
+  color: var(--accent);
+}
+#composer:focus-within {
+  border-color: color-mix(in srgb, var(--accent) 65%, var(--stroke));
+  box-shadow:
+    0 0 0 3px color-mix(in srgb, var(--accent) 10%, transparent),
+    0 8px 30px #0003;
+}
+#attachmentTray {
+  display: flex;
+  gap: 7px;
+  overflow: auto;
+  padding: 2px 3px 7px;
+}
+#attachmentTray[hidden] {
+  display: none;
+}
+.composerTools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+}
+.composerTools .ib {
+  width: auto;
+  padding: 0 9px;
+}
+.composerTools #send {
+  width: 34px;
+  padding: 0;
+}
+.composerHint {
+  font-size: 11px;
+  color: var(--muted);
+  padding-left: 4px;
+}
+.attachmentChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 220px;
+  padding: 5px 7px 5px 9px;
+  border-radius: 9px;
+  background: var(--hover);
+  border: 1px solid var(--line);
+  font-size: 12px;
+}
+.attachmentChip > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.attachmentOpen {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 1 auto;
+  min-width: 0;
+  color: inherit;
+}
+.attachmentOpen > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+button.attachmentOpen:hover {
+  color: var(--ink);
+}
+.attachmentThumb {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--hover);
+}
+.attachmentThumb img,
+.attachmentThumb video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.attachmentThumb svg {
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  color: #fff;
+  filter: drop-shadow(0 1px 2px #0008);
+}
+.attachmentChip [data-remove-attachment] {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 21px;
+  height: 21px;
+  border-radius: 6px;
+  color: var(--muted);
+}
+.attachmentChip svg {
+  width: 15px;
+  height: 15px;
+}
+.modelChoiceList {
+  display: grid;
+  gap: 3px;
+}
+.modelChoice {
+  display: grid;
+  grid-template-columns: 1fr 20px;
+  gap: 2px 10px;
+  padding: 11px 12px;
+  text-align: left;
+  border-radius: 9px;
+}
+#dialog:has(.modelChoiceList){width:min(360px,calc(100vw - 20px))}
+.modelChoiceList small,.routeTitle{padding:5px 10px;color:var(--muted);font-size:12px}
+.routeRow{padding:6px 8px;border-bottom:1px solid var(--line);font-size:13px;gap:4px}
+.routeRow .ib{width:26px;height:28px;min-height:28px}
+#routes .customSelect{margin-top:10px}
+#sidebar [data-act=new]{width:24px;height:24px;min-height:24px;margin-right:2px;border-radius:50%}
+#sidebar :is([data-act=new],.addServerBot) svg{width:16px;height:16px}
+.modelChoice strong {
+  font-weight: 500;
+}
+.modelChoice > svg {
+  grid-column: 2;
+  grid-row: 1;
+  color: var(--accent);
+}
+.modelChoice.selected,
+.modelChoice:hover {
+  background: var(--hover);
+}
+
 #composer .ib {
-  min-height: 31px;
-  width: 31px;
+  min-height: 32px;
+  width: 32px;
+  border-radius: 10px;
+  color: var(--muted);
+}
+#composer .ib:hover {
+  color: var(--ink);
+  background: var(--hover);
 }
 #composer .ib:first-child {
-  background: var(--line);
+  background: transparent;
+  border-radius: 50%;
 }
 #prompt {
   resize: none;
-  line-height: 21px;
+  line-height: 1.6;
   font-size: var(--text);
-  height: 31px;
-  padding: 5px 0;
-  max-height: 150px;
+  height: 34px;
+  min-height: 34px;
+  padding: 7px 7px 3px;
+  max-height: 180px;
+  color: var(--ink);
 }
 #send:disabled {
   opacity: 0.78;
+}
+#dialog {
+  overflow-x: hidden;
+}
+#dialog #form {
+  min-width: 0;
+  width: 100%;
+  max-width: 100%;
+}
+#modalBody {
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: hidden;
+}
+.modelList .row > .grow {
+  min-width: 0;
+  overflow: hidden;
+  text-align: left;
+}
+.modelList .row small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ib.addServerBot {
+  border-radius: 50%;
+}
+#composer {
+  grid-template-columns: minmax(0, 1fr);
+}
+#composer .composerTools {
+  min-width: 0;
+}
+#composer .composerTools [data-act="attach"] {
+  border-radius: 50%;
+}
+#composer #send {
+  height:32px; color:var(--side);background:var(--ink);
+  border-radius: 50%;
 }
 #send svg {
   stroke-width: 2.5;
@@ -1009,12 +1240,90 @@ footer {
 #viewer header {
   position: absolute;
   inset: 0 0 auto;
+  z-index: 2;
+}
+#viewer .viewerStage {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 48px 56px 64px;
+  box-sizing: border-box;
+  overflow: hidden;
+  touch-action: none;
+  cursor: grab;
+}
+#viewer .viewerStage.dragging {
+  cursor: grabbing;
+}
+#viewer .viewerStage.media {
+  cursor: default;
+  touch-action: auto;
+}
+#viewer video {
+  max-width: 100%;
+  max-height: 100%;
+  border-radius: 8px;
+  background: #000;
+}
+#viewer audio {
+  width: min(460px, 100%);
+}
+#viewer iframe {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  border-radius: 8px;
+  background: #fff;
+}
+.msgMedia {
+  display: block;
+  max-width: 100%;
+  max-height: 320px;
+  margin-top: 8px;
+  border-radius: 14px;
 }
 #viewer img {
-  width: 0;
-  flex: 1;
-  max-height: 83dvh;
+  max-width: 100%;
+  max-height: 100%;
   object-fit: contain;
+  transform-origin: center;
+  transition: transform 0.12s ease-out;
+  user-select: none;
+  -webkit-user-drag: none;
+  will-change: transform;
+}
+#viewer .viewerStage.dragging img {
+  transition: none;
+}
+#viewer > button[data-act="prev"],
+#viewer > button[data-act="next"] {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 2;
+}
+#viewer > button[data-act="prev"] {
+  left: 8px;
+}
+#viewer > button[data-act="next"] {
+  right: 8px;
+}
+#viewer .viewerTools[hidden] {
+  display: none;
+}
+#viewer .viewerTools {
+  position: absolute;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 2px;
+  padding: 4px 6px;
+  border-radius: 999px;
+  background: #ffffff1a;
+  z-index: 2;
 }
 #viewer .ib {
   color: white;
@@ -1081,8 +1390,10 @@ footer {
     max-width: 94%;
   }
   #composer {
-    width: calc(100% - 24px);
+    width: calc(100% - 20px);
     margin-bottom: max(10px, env(safe-area-inset-bottom));
+    padding: 9px;
+    border-radius: 20px;
   }
   header {
     padding: 0 9px;
@@ -1090,6 +1401,20 @@ footer {
   .ib {
     min-height: 38px;
     width: 38px;
+  }
+  .composerTools .ib {
+    width: 34px;
+    min-height: 38px;
+    flex: none;
+  }
+  .composerTools [data-act="attach"] {
+    width: 38px;
+  }
+  .composerHint {
+    display: none;
+  }
+  .composerTools {
+    gap: 3px;
   }
   .gallery {
     grid-auto-rows: 90px;
@@ -1158,6 +1483,7 @@ footer {
     width: min(500px, calc(100vw - 20px));
     max-height: 94dvh;
   }
+
   #dialog[open] {
     position: fixed;
     inset: 3dvh 0 auto;

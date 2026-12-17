@@ -10,7 +10,15 @@ function makeBot(name) {
     routines: [],
     history: [],
     heartbeat: { enabled: false, minutes: 30 },
-    defs: { soul: "", rules: "", models: [], workers: [], skills: [] },
+    modelRef: "",
+    defs: {
+      soul: "",
+      rules: "",
+      models: [],
+      skills: [],
+      mcp: [],
+      tiers: [],
+    },
     parentId: "",
     links: [],
     overrides: [],
@@ -25,7 +33,7 @@ function sample(name, color, shape, role, messages) {
   d.models = [
     {
       id: uid(),
-      name: "日常对话",
+      name: "Claude Sonnet 4.5",
       provider: "Anthropic",
       model: "claude-sonnet-4-5",
       thinking: "low",
@@ -34,7 +42,7 @@ function sample(name, color, shape, role, messages) {
     },
     {
       id: uid(),
-      name: "深入分析",
+      name: "GPT-5",
       provider: "OpenAI",
       model: "gpt-5",
       thinking: "high",
@@ -42,26 +50,16 @@ function sample(name, color, shape, role, messages) {
       key: "",
     },
   ];
-  d.workers = [
+  d.tiers = [
+    { id: uid(), name: "日常对话", routes: [d.models[0].id], thinking: "low" },
     {
       id: uid(),
-      name: "通用",
-      description: "资料整理与日常任务",
-      modelId: d.models[0].id,
-      thinking: "medium",
-      tools: ["read", "write", "edit"],
-      isDefault: true,
-    },
-    {
-      id: uid(),
-      name: "开发",
-      description: "编写代码与执行测试",
-      modelId: d.models[1].id,
+      name: "深入分析",
+      routes: [d.models[1].id, d.models[0].id],
       thinking: "high",
-      tools: ["read", "write", "edit", "bash"],
-      isDefault: false,
     },
   ];
+  b.modelRef = "tier:" + d.tiers[0].id;
   d.skills = [
     {
       id: uid(),
@@ -80,6 +78,24 @@ function sample(name, color, shape, role, messages) {
       name: "中文润色",
       description: "保留原意并调整语气",
       files: { "SKILL.md": "核对事实与专有名词，精简重复表达。" },
+    },
+  ];
+  d.mcp = [
+    {
+      id: uid(),
+      name: "浏览器",
+      command: "npx",
+      args: ["-y", "@playwright/mcp@latest"],
+      env: {},
+      enabled: true,
+    },
+    {
+      id: uid(),
+      name: "GitHub",
+      command: "npx",
+      args: ["-y", "@modelcontextprotocol/server-github"],
+      env: { GITHUB_PERSONAL_ACCESS_TOKEN: "" },
+      enabled: false,
     },
   ];
   b.memory = ["USER.md", "MEMORY.md", "项目/sbot.md", "旅行/周末.md"].map(
@@ -185,9 +201,13 @@ function allBots() {
 function ownerOf(id) {
   return servers.find((s) => s.bots.some((b) => b.id === id));
 }
+window.allBots = allBots;
+window.modelLabel = (m) =>
+  `${m.name || m.model || "未命名模型"}（${m.provider || "未指定供应商"}）`;
 Object.assign(panelTitles, {
   home: "Bot 资料",
   settings: "设置",
+  usage: "用量统计",
   appearance: "外观",
   connections: "后端连接",
   general: "常规",
@@ -195,7 +215,16 @@ Object.assign(panelTitles, {
 panels.home = () => {
   const b = bot(),
     d = b.defs;
-  return `<div class="profile">${avatarHTML(b)}<strong>${esc(b.name)}</strong><small>${esc(b.role || server.name)}</small><button class="secondary" data-act="edit-profile">编辑资料</button></div><div class="group">${row("soul", "contact", "身份", "SOUL.md")}${row("rules", "scroll-text", "工作规则", "AGENTS.md")}${row("memory", "brain", "记忆", b.memory.length)}${row("skills", "puzzle", "Skill", d.skills.length)}</div><div class="group">${row("models", "cpu", "模型", d.models[0]?.name || "未配置")}${row("workers", "layers", "Worker 配置", d.workers.length)}</div><div class="group">${row("routines", "calendar-clock", "Routine", b.routines.length)}${row("heartbeat", "activity", "心跳", b.heartbeat.enabled ? "已开启" : "已关闭")}</div><div class="group">${row("inherit", "git-branch", "继承关系", allBots().find((x) => x.id === b.parentId)?.name || "独立")}${row("transfer", "arrow-left-right", "导入与导出")}</div><button class="quiet danger" data-act="delete-bot">删除 Bot</button>`;
+  const selectedModel = b.modelRef?.startsWith("model:")
+    ? d.models.find((m) => m.id === b.modelRef.slice(6))
+    : null;
+  const selectedTier = b.modelRef?.startsWith("tier:")
+    ? d.tiers.find((t) => t.id === b.modelRef.slice(5))
+    : null;
+  const modelLabel = selectedModel
+    ? window.modelLabel(selectedModel)
+    : selectedTier?.name;
+  return `<div class="profile">${avatarHTML(b)}<strong>${esc(b.name)}</strong><small>${esc(b.role || server.name)}</small><button class="secondary" data-act="edit-profile">编辑资料</button></div><div class="group"><button class="row" data-act="choose-bot-model">${icon("cpu")}<span class="grow">使用模型</span><span class="muted">${esc(modelLabel || "未设置")}</span>${icon("chevron-right")}</button>${row("soul", "contact", "身份", "SOUL.md")}${row("rules", "scroll-text", "工作规则", "AGENTS.md")}${row("memory", "brain", "记忆", b.memory.length)}${row("skills", "puzzle", "Skill", d.skills.length)}${row("mcp", "plug", "MCP", d.mcp.length)}</div><div class="group">${row("models", "cpu", "模型列表", d.models.length)}${row("tiers", "layers", "模型挡位", d.tiers.length)}${row("usage", "chart-no-axes-combined", "用量统计", "Token")}</div><div class="group">${row("routines", "calendar-clock", "Routine", b.routines.length)}${row("heartbeat", "activity", "心跳", b.heartbeat.enabled ? "已开启" : "已关闭")}</div><div class="group">${row("inherit", "git-branch", "继承关系", allBots().find((x) => x.id === b.parentId)?.name || "独立")}${row("transfer", "arrow-left-right", "导入与导出")}</div><button class="quiet danger" data-act="delete-bot">删除 Bot</button>`;
 };
 function input(label, name, value = "", type = "text", required = false) {
   return `<label class="field"><span>${label}</span><input name="${name}" type="${type}" value="${esc(value)}" ${required ? "required" : ""}></label>`;
@@ -203,41 +232,87 @@ function input(label, name, value = "", type = "text", required = false) {
 function select(label, name, values, current) {
   return `<div class="field"><span>${label}</span>${customSelect(label, name, values, current)}</div>`;
 }
+function profileFields(b) {
+  const colors = [
+    "#50b9a8",
+    "#ffa939",
+    "#875cf6",
+    "#397cea",
+    "#f07198",
+    "#e96635",
+  ];
+  const shapes = [
+    ["circle", "圆形"],
+    ["square", "圆角方形"],
+    ["diamond", "菱形"],
+    ["triangle", "三角形"],
+  ];
+  return `<div class="transferAvatarEditor"><button type="button" id="profilePreview" data-profile-preview title="更换头像样式" aria-label="更换头像样式" aria-expanded="false">${avatarHTML(b)}${icon("chevron-down")}</button><strong>Bot 外观</strong><div class="transferSwatches">${colors.map((c) => `<button type="button" aria-label="${c}" style="--color:${c}" class="swatch ${c === b.color ? "selected" : ""}" data-profile-color="${c}"></button>`).join("")}</div><div class="avatarStylePop" hidden>${shapes.map(([id, label]) => `<button type="button" class="avatarStyleOption ${id === b.shape ? "selected" : ""}" data-profile-shape="${id}" title="${label}" aria-label="${label}">${avatarHTML({ ...b, shape: id })}</button>`).join("")}</div><input type="hidden" name="shape" value="${esc(b.shape)}"><input type="hidden" name="color" value="${esc(b.color)}"></div><div class="profileFields">${input("名称", "name", b.name || "", "text", true)}${input("标签", "role", b.role || "")}</div>`;
+}
+function bindProfileFields(draft, target) {
+  const root = $("#modalBody");
+  const preview = () => {
+    draft.shape = root.querySelector('[name="shape"]').value;
+    draft.color = root.querySelector('[name="color"]').value;
+    root.querySelector("#profilePreview").innerHTML =
+      avatarHTML(draft) + icon("chevron-down");
+    icons();
+  };
+  const pop = root.querySelector(".avatarStylePop");
+  const previewButton = root.querySelector("[data-profile-preview]");
+  const toggle = (show) => {
+    pop.hidden = show === undefined ? !pop.hidden : !show;
+    previewButton.setAttribute("aria-expanded", String(!pop.hidden));
+  };
+  const click = root.onclick;
+  root.onclick = (e) => {
+    click?.(e);
+    if (e.target.closest("[data-profile-preview]")) {
+      toggle();
+      return;
+    }
+    const shape = e.target.closest("[data-profile-shape]");
+    if (shape) {
+      const value = shape.dataset.profileShape;
+      root.querySelector('[name="shape"]').value = value;
+      root
+        .querySelectorAll("[data-profile-shape]")
+        .forEach((x) => x.classList.toggle("selected", x === shape));
+      preview();
+      toggle(false);
+      previewButton.focus();
+      return;
+    }
+    const swatch = e.target.closest("[data-profile-color]");
+    if (!swatch) {
+      toggle(false);
+      return;
+    }
+    draft.color = swatch.dataset.profileColor;
+    root.querySelector('[name="color"]').value = draft.color;
+    root
+      .querySelectorAll("[data-profile-color]")
+      .forEach((x) => x.classList.toggle("selected", x === swatch));
+    preview();
+  };
+}
 on("edit-profile", () => {
   const b = bot(),
     draft = { ...b };
-  modal(
-    "编辑资料",
-    `<div class="profile" id="facePreview">${avatarHTML(b)}</div>${input("名称", "name", b.name, "text", true)}${input("标签", "role", b.role)}${select(
-      "头像形状",
-      "shape",
-      [
-        ["circle", "圆形"],
-        ["square", "圆角方形"],
-        ["diamond", "菱形"],
-        ["triangle", "三角形"],
-      ],
-      b.shape,
-    )}<div class="line wrap" style="justify-content:space-evenly">${["#50b9a8", "#ffa939", "#875cf6", "#397cea", "#f07198", "#e96635"].map((c) => `<button aria-label="${c}" style="--color:${c}" class="swatch ${c === b.color ? "selected" : ""}"></button>`).join("")}</div>${input("自定义头像 URL", "avatar", b.avatar)}`,
-    (form) =>
-      Object.assign(b, Object.fromEntries(new FormData(form)), {
-        color: draft.color,
-      }),
-  );
-  const preview = () => {
-    Object.assign(draft, Object.fromEntries(new FormData($("#form"))));
-    $("#facePreview").innerHTML = avatarHTML(draft);
-  };
-  $("#modalBody").oninput = preview;
-  document.querySelectorAll(".swatch").forEach(
-    (x) =>
-      (x.onclick = () => {
-        $(".swatch.selected")?.classList.remove("selected");
-        x.classList.add("selected");
-        draft.color = x.style.getPropertyValue("--color");
-        preview();
-      }),
-  );
+  modal("编辑资料", profileFields(b), (form) => {
+    draft.name = form.elements.name.value;
+    draft.role = form.elements.role.value;
+    draft.shape = form.elements.shape.value;
+    draft.color = form.elements.color.value;
+    Object.assign(b, {
+      name: form.elements.name.value,
+      role: form.elements.role.value,
+      shape: form.elements.shape.value,
+      avatar: b.avatar,
+      color: form.elements.color.value,
+    });
+  });
+  bindProfileFields(draft, b);
 });
 const serverIcon = (s) => (s.url === "127.0.0.1" ? "monitor" : "server");
 function renderList() {
@@ -248,10 +323,10 @@ function renderList() {
       .map((s) => {
         const groupId = "group-" + s.id,
           shown = s.bots.filter((b) =>
-            `${b.name} ${b.role || ""}`.toLowerCase().includes(q),
+            `${b.name} ${b.role || ""} ${s.name}`.toLowerCase().includes(q),
           );
         if (q && !shown.length) return "";
-        return `<section class="serverGroup"><header><button class="serverHeading" data-act="collapse-group" data-id="${s.id}">${icon(collapsed.has(s.id) ? "chevron-right" : "chevron-down")}<span>${esc(s.name)}</span><small class="serverStatus">${s.online === false ? "离线" : s.bots.length}</small></button><button class="ib addServerBot" data-act="new-server-bot" data-id="${s.id}" title="在${esc(s.name)}新建 Bot">${icon("plus")}</button></header><div id="${groupId}" ${collapsed.has(s.id) && !q ? "hidden" : ""}>${
+        return `<section class="serverGroup"><header><button class="serverHeading" data-act="collapse-group" data-id="${s.id}">${icon(collapsed.has(s.id) ? "chevron-right" : "chevron-down")}<span>${esc(s.name)}</span><small class="serverStatus">${s.online === false ? "离线" : s.bots.length}</small></button><button type="button" class="ib addServerBot" data-act="new-server-bot" data-id="${s.id}" title="在${esc(s.name)}新建 Bot">${icon("plus")}</button></header><div id="${groupId}" ${collapsed.has(s.id) && !q ? "hidden" : ""}>${
           shown.length
             ? shown
                 .map((b) => {
@@ -277,9 +352,70 @@ on("choose", (x) => {
   const s = ownerOf(x.dataset.id),
     b = s?.bots.find((b) => b.id === x.dataset.id);
   if (b) {
+    if (longPressed) {
+      longPressed = false;
+      return;
+    }
     b.unread = false;
     selectBot(b.id);
   }
+});
+let pressTimer,
+  longPressed = false;
+function showBotMenu(target, x, y) {
+  longPressed = true;
+  setTimeout(() => (longPressed = false), 700);
+  const id = target.dataset.id,
+    b = allBots().find((v) => v.id === id);
+  if (!b) return;
+  const menu = $("#contextMenu");
+  menu.innerHTML = `<button data-menu="open">${icon("messages-square")}打开对话</button><button data-menu="details">${icon("panel-right")}Bot 资料</button><button data-menu="copy">${icon("copy")}复制 Bot</button><hr><button class="danger" data-menu="delete">${icon("trash-2")}删除 Bot</button>`;
+  menu.hidden = false;
+  menu.style.left = Math.min(x, innerWidth - 190) + "px";
+  menu.style.top = Math.min(y, innerHeight - 190) + "px";
+  menu.onclick = (e) => {
+    const act = e.target.closest("[data-menu]")?.dataset.menu;
+    if (!act) return;
+    menu.hidden = true;
+    if (act === "open") selectBot(id);
+    if (act === "details") {
+      selectBot(id);
+      openPanel("home");
+    }
+    if (act === "copy") newBotDialog(ownerOf(id).id, "copy", id);
+    if (act === "delete") {
+      selectBot(id);
+      $("#panel").hidden = false;
+      openPanel("home");
+      $("#panelBody [data-act=delete-bot]").click();
+    }
+  };
+}
+$("#roster").addEventListener("contextmenu", (e) => {
+  const row = e.target.closest("[data-act=choose]");
+  if (!row) return;
+  e.preventDefault();
+  showBotMenu(row, e.clientX, e.clientY);
+});
+$("#roster").addEventListener(
+  "touchstart",
+  (e) => {
+    const row = e.target.closest("[data-act=choose]");
+    if (!row) return;
+    pressTimer = setTimeout(
+      () => showBotMenu(row, e.touches[0].clientX, e.touches[0].clientY),
+      500,
+    );
+  },
+  { passive: true },
+);
+["touchend", "touchmove", "touchcancel"].forEach((type) =>
+  $("#roster").addEventListener(type, () => clearTimeout(pressTimer), {
+    passive: true,
+  }),
+);
+document.addEventListener("click", (e) => {
+  if (!e.target.closest("#contextMenu")) $("#contextMenu").hidden = true;
 });
 on("settings", () => showSettings());
 const media = matchMedia("(prefers-color-scheme: light)");
@@ -297,6 +433,7 @@ on("edit-server", (x) => {
     s ? "编辑服务器" : "添加服务器",
     input("名称", "name", s?.name, "text", true) +
       input("地址", "url", s?.url, "text", true) +
+      `<label class="field"><span>密码或密钥</span><input name="secret" type="password" value="${esc(s?.secret || "")}" autocomplete="new-password"></label>` +
       (s && s !== local
         ? `<button class="quiet danger" data-act="remove-server" data-id="${s.id}">删除服务器</button>`
         : ""),
@@ -329,5 +466,193 @@ on("remove-server", (x) => {
       renderSettings();
     },
   );
+});
+panels.usage = () => {
+  const specs = {
+    today: {
+      label: "今天",
+      chartTitle: "每小时用量",
+      labels: ["00", "02", "04", "06", "08", "10", "12", "14", "16", "18", "20", "22"],
+      input: [0.1, 0.06, 0.08, 0.12, 0.25, 0.39, 0.44, 0.37, 0.31, 0.28, 0.25, 0.19],
+      output: [0.03, 0.02, 0.03, 0.05, 0.1, 0.15, 0.17, 0.14, 0.11, 0.1, 0.09, 0.07],
+      unknown: 1,
+    },
+    yesterday: {
+      label: "昨天",
+      chartTitle: "每小时用量",
+      labels: ["00", "02", "04", "06", "08", "10", "12", "14", "16", "18", "20", "22"],
+      input: [0.08, 0.05, 0.07, 0.14, 0.27, 0.43, 0.48, 0.4, 0.34, 0.3, 0.28, 0.28],
+      output: [0.03, 0.02, 0.03, 0.05, 0.1, 0.16, 0.18, 0.15, 0.12, 0.12, 0.12, 0.1],
+      unknown: 2,
+    },
+    week: {
+      label: "本周",
+      chartTitle: "每日用量",
+      labels: ["周一", "周二", "周三", "周四", "周五", "周六", "周日"],
+      input: [1.48, 1.72, 1.61, 1.54, 1.83, 1.52, 1.6],
+      output: [0.53, 0.62, 0.58, 0.57, 0.7, 0.64, 0.64],
+      unknown: 3,
+    },
+    lastWeek: {
+      label: "上周",
+      chartTitle: "每日用量",
+      labels: ["周一", "周二", "周三", "周四", "周五", "周六", "周日"],
+      input: [1.36, 1.55, 1.48, 1.62, 1.7, 1.52, 1.57],
+      output: [0.49, 0.56, 0.53, 0.59, 0.61, 0.57, 0.61],
+      unknown: 2,
+    },
+    month: {
+      label: "本月",
+      chartTitle: "每日用量",
+      labels: Array.from({ length: 30 }, (_, i) => `${i + 1}日`),
+      totalInput: 28.6e6,
+      totalOutput: 10.44e6,
+      phase: 0.4,
+      unknown: 5,
+    },
+    lastMonth: {
+      label: "上月",
+      chartTitle: "每日用量",
+      labels: Array.from({ length: 30 }, (_, i) => `${i + 1}日`),
+      totalInput: 33.4e6,
+      totalOutput: 12.18e6,
+      phase: 2.3,
+      unknown: 4,
+    },
+    all: {
+      label: "累计",
+      chartTitle: "每月用量",
+      labels: ["1月", "2月", "3月", "4月", "5月", "6月", "7月", "8月", "9月", "10月", "11月", "12月"],
+      totalInput: 146.8e6,
+      totalOutput: 53.7e6,
+      phase: 1.1,
+      unknown: 12,
+    },
+  };
+  const selected = specs[bot().usageRange] ? bot().usageRange : "week";
+  const spec = specs[selected];
+  let series;
+  if (spec.input) {
+    series = spec.labels.map((label, i) => ({
+      label,
+      input: Math.round(spec.input[i] * 1e6),
+      output: Math.round(spec.output[i] * 1e6),
+    }));
+  } else {
+    const rawInput = spec.labels.map(
+      (_, i) =>
+        1 + 0.26 * Math.sin(i * 1.37 + spec.phase) + 0.1 * Math.cos(i * 0.61 + spec.phase),
+    );
+    const rawOutput = spec.labels.map(
+      (_, i) => 0.82 + 0.22 * Math.sin(i * 1.71 + spec.phase + 0.8),
+    );
+    const sum = (list) => list.reduce((total, value) => total + value, 0);
+    const sumInput = sum(rawInput);
+    const sumOutput = sum(rawOutput);
+    series = spec.labels.map((label, i) => ({
+      label,
+      input: Math.round((rawInput[i] / sumInput) * spec.totalInput),
+      output: Math.round((rawOutput[i] / sumOutput) * spec.totalOutput),
+    }));
+  }
+  const totals = {
+    input: series.reduce((total, item) => total + item.input, 0),
+    output: series.reduce((total, item) => total + item.output, 0),
+    unknown: spec.unknown,
+  };
+  const models = [
+    {
+      name: "claude-sonnet-4-5",
+      input: Math.round(totals.input * 0.64),
+      output: Math.round(totals.output * 0.64),
+    },
+    {
+      name: "gpt-5",
+      input: totals.input - Math.round(totals.input * 0.64),
+      output: totals.output - Math.round(totals.output * 0.64),
+    },
+  ];
+  const formatToken = (value) => {
+    if (value >= 1e9)
+      return `${(value / 1e9).toFixed(2).replace(/\.?0+$/, "")}B`;
+    if (value >= 1e6)
+      return `${(value / 1e6).toFixed(2).replace(/\.?0+$/, "")}M`;
+    if (value >= 1e3)
+      return `${(value / 1e3).toFixed(1).replace(/\.?0+$/, "")}K`;
+    return String(value);
+  };
+  const niceMax = (value) => {
+    const magnitude = 10 ** Math.floor(Math.log10(value));
+    const normalized = value / magnitude;
+    const step = [1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10].find(
+      (candidate) => normalized <= candidate,
+    ) || 10;
+    return step * magnitude;
+  };
+  const chart = (() => {
+    const width = 340;
+    const height = 168;
+    const left = 38;
+    const right = 6;
+    const top = 10;
+    const bottom = 28;
+    const plotWidth = width - left - right;
+    const plotHeight = height - top - bottom;
+    const max = Math.max(...series.map((item) => item.input + item.output), 1);
+    const yMax = niceMax(max);
+    const slot = plotWidth / series.length;
+    const barWidth = Math.max(2.5, Math.min(18, slot * 0.56));
+    const labelEvery = series.length <= 8 ? 1 : series.length <= 12 ? 2 : Math.ceil(series.length / 7);
+    const grid = [0, 0.25, 0.5, 0.75, 1]
+      .map((ratio) => {
+        const y = top + plotHeight * (1 - ratio);
+        return `<line x1="${left}" y1="${y}" x2="${width - right}" y2="${y}" class="usageGridLine" />`;
+      })
+      .join("");
+    const yLabels = [0, 0.5, 1]
+      .map((ratio) => {
+        const y = top + plotHeight * (1 - ratio) + 3;
+        return `<text x="${left - 7}" y="${y}" text-anchor="end" class="usageAxisLabel">${ratio ? formatToken(yMax * ratio) : "0"}</text>`;
+      })
+      .join("");
+    const bars = series
+      .map((item, index) => {
+        const x = left + slot * index + (slot - barWidth) / 2;
+        const total = item.input + item.output;
+        const totalHeight = (total / yMax) * plotHeight;
+        const inputHeight = total ? (item.input / total) * totalHeight : 0;
+        const outputHeight = totalHeight - inputHeight;
+        const baseY = top + plotHeight;
+        const inputY = baseY - inputHeight;
+        const outputY = inputY - outputHeight;
+        const showLabel = index % labelEvery === 0 || index === series.length - 1;
+        const label = showLabel
+          ? `<text x="${x + barWidth / 2}" y="${height - 8}" text-anchor="middle" class="usageAxisLabel">${esc(item.label)}</text>`
+          : "";
+        return `<g><title>${esc(item.label)} · 输入 ${formatToken(item.input)} · 输出 ${formatToken(item.output)}</title>${total ? `<rect x="${x}" y="${inputY}" width="${barWidth}" height="${Math.max(1, inputHeight)}" rx="${Math.min(3, barWidth / 2)}" fill="url(#usageInput)"/><rect x="${x}" y="${outputY}" width="${barWidth}" height="${Math.max(1, outputHeight)}" rx="${Math.min(2, barWidth / 2)}" fill="url(#usageOutput)"/>` : ""}${label}</g>`;
+      })
+      .join("");
+    return `<svg class="usageChart" viewBox="0 0 ${width} ${height}" role="img" aria-label="${esc(spec.chartTitle)}"><defs><linearGradient id="usageInput" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#58d1b5"/><stop offset="1" stop-color="#2b9d86"/></linearGradient><linearGradient id="usageOutput" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffc86d"/><stop offset="1" stop-color="#dc8d27"/></linearGradient></defs>${grid}${bars}${yLabels}</svg>`;
+  })();
+  return `<div class="usageToolbar"><label class="field"><span>时间范围</span>${customSelect(
+    "时间范围",
+    "usageRange",
+    [
+      ["today", "今天"],
+      ["yesterday", "昨天"],
+      ["week", "本周"],
+      ["lastWeek", "上周"],
+      ["month", "本月"],
+      ["lastMonth", "上月"],
+      ["all", "累计"],
+    ],
+    selected,
+    false,
+  )}</label></div><div class="usageTotals"><div><small>输入 Token</small><strong>${formatToken(totals.input)}</strong></div><div><small>输出 Token</small><strong>${formatToken(totals.output)}</strong></div><div><small>用量未知</small><strong>${totals.unknown} 次</strong></div></div><section class="usageSection"><div class="usageSectionHead"><h3>${esc(spec.chartTitle)}</h3><div class="usageLegend"><span><i></i>输入</span><span><i></i>输出</span></div></div>${chart}</section><section class="usageSection"><h3>按模型</h3>${models.map((m) => `<div class="usageRow"><span class="grow">${esc(m.name)}<small>输入 ${formatToken(m.input)} · 输出 ${formatToken(m.output)}</small></span><strong>${formatToken(m.input + m.output)}</strong></div>`).join("")}</section>`;
+};
+document.addEventListener("change", (event) => {
+  if (event.target.name !== "usageRange") return;
+  bot().usageRange = event.target.value;
+  openPanel("usage");
 });
 selectBot(lan.id);

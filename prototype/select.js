@@ -12,20 +12,21 @@
     const b = allBots().find((b) => b.id === id);
     return (b ? avatarHTML(b) : "") + `<span class="cut">${esc(text)}</span>`;
   }
-  window.customSelect = (label, name, options, current) => {
+  window.customSelect = (label, name, options, current, searchable = true) => {
     const selected = options.find(([v]) => String(v) === String(current)) ||
       options[0] || ["", ""];
-    return `<div class="customSelect" data-name="${esc(name)}" data-options="${esc(JSON.stringify(options))}"><input type="hidden" name="${esc(name)}" value="${esc(selected[0])}"><button type="button" class="selectTrigger" aria-haspopup="listbox" aria-expanded="false" aria-label="${esc(label)}" ${options.length ? "" : "disabled"}><span class="selectedLabel line">${labelFor(selected)}</span>${icon("chevron-down")}</button></div>`;
+    return `<div class="customSelect" data-name="${esc(name)}" data-searchable="${searchable}" data-options="${esc(JSON.stringify(options))}"><input type="hidden" name="${esc(name)}" value="${esc(selected[0])}"><button type="button" class="selectTrigger" aria-haspopup="listbox" aria-expanded="false" aria-label="${esc(label)}" ${options.length ? "" : "disabled"}><span class="selectedLabel line">${labelFor(selected)}</span>${icon("chevron-down")}</button></div>`;
   };
   function open(button) {
     const root = button.parentElement,
       field = root.querySelector("input"),
       options = JSON.parse(root.dataset.options),
+      searchable = root.dataset.searchable === "true",
       menu = document.createElement("div");
     menu.className = "selectMenu";
     menu.setAttribute("role", "listbox");
     menu.innerHTML =
-      (options.length >= 5
+      (searchable && options.length >= 5
         ? '<input type="search" placeholder="搜索" aria-label="搜索选项">'
         : "") +
       options
@@ -37,7 +38,7 @@
     root.append(menu);
     root.classList.add("open");
     button.ariaExpanded = "true";
-    active = { root, menu, button, y:button.getBoundingClientRect().top };
+    active = { root, menu, button, y: button.getBoundingClientRect().top };
     icons();
     const r = button.getBoundingClientRect(),
       z = button.currentCSSZoom || 1,
@@ -118,7 +119,11 @@
   document.addEventListener(
     "scroll",
     (e) => {
-      if (active && Math.abs(active.button.getBoundingClientRect().top-active.y)>1) close();
+      if (
+        active &&
+        Math.abs(active.button.getBoundingClientRect().top - active.y) > 1
+      )
+        close();
     },
     true,
   );

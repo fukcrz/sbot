@@ -1,0 +1,127 @@
+#panelBody:has(.usageTotals) {
+  padding: 12px 16px 24px;
+}
+.usageToolbar {
+  display: flex;
+  align-items: end;
+  gap: 12px;
+  padding: 0 2px 14px;
+}
+.usageToolbar .field {
+  width: 190px;
+  margin: 0;
+}
+.usageTotals {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border-block: 1px solid var(--line);
+}
+.usageTotals > div {
+  min-width: 0;
+  padding: 14px 10px 14px 2px;
+}
+.usageTotals > div + div {
+  padding-left: 12px;
+  border-left: 1px solid var(--line);
+}
+.usageTotals small {
+  margin: 0 0 5px;
+}
+.usageTotals strong {
+  display: block;
+  overflow-wrap: anywhere;
+  font-size: 19px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.usageSection {
+  padding: 17px 0 5px;
+  border-bottom: 1px solid var(--line);
+}
+.usageSection h3 {
+  margin: 0 0 12px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.usageSectionHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+.usageSectionHead h3 {
+  margin: 0;
+}
+.usageChart {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+.usageGridLine {
+  stroke: var(--line);
+  stroke-width: 1;
+  stroke-dasharray: 2 4;
+}
+.usageAxisLabel {
+  fill: var(--muted);
+  font-size: 9px;
+  font-family: inherit;
+  font-variant-numeric: tabular-nums;
+}
+.usageLegend {
+  display: flex;
+  justify-content: flex-end;
+  gap: 12px;
+  color: var(--muted);
+  font-size: 11px;
+}
+.usageLegend span {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.usageLegend i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #45b59a;
+}
+.usageLegend span + span i {
+  background: #e5a142;
+}
+.usageRow {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+  padding: 7px 2px;
+  border-top: 1px solid var(--line);
+}
+.usageRow > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.usageRow strong {
+  flex: none;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.usageRow small {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 720px) {
+  #panelBody:has(.usageTotals) {
+    padding: 10px 12px 22px;
+  }
+  .usageTotals > div {
+    padding-right: 6px;
+  }
+  .usageTotals > div + div {
+    padding-left: 8px;
+  }
+  .usageTotals strong {
+    font-size: 16px;
+  }
+}

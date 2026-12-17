@@ -1,43 +1,77 @@
 @media (min-width: 721px) {
   #dialog:has(.transferAvatarEditor) {
-    width: min(600px, 95vw);
+    width: min(620px, calc(100vw - 32px));
+    overflow: hidden;
   }
   #modalBody:has(.transferAvatarEditor) {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 12px 16px;
     padding: 18px 22px;
+    overflow-x: hidden;
   }
-  .transferAvatarEditor,
-  .transferAvatarFields,
+  #modalBody:has(.transferAvatarEditor) > .transferAvatarEditor,
+  #modalBody:has(.transferAvatarEditor) > #transferSource,
+  #modalBody:has(.transferAvatarEditor) > #transferImport {
+    grid-column: 1/-1;
+  }
+  #modalBody:has(.transferAvatarEditor) > .field {
+    min-width: 0;
+    width: 100%;
+  }
+  .transferAvatarEditor {
+    grid-template-columns: 52px minmax(100px, 1fr) auto;
+  }
+  .transferAvatarEditor > .field {
+    grid-column: auto;
+  }
+  .transferAvatarEditor .transferSwatches .swatch {
+    flex: none;
+  }
+  .profileFields {
+    display: contents;
+  }
+  #modalBody:has(.transferAvatarEditor) > .profileFields .field {
+    min-width: 0;
+    width: 100%;
+  }
+  #modalBody:has(.transferAvatarEditor) > .profileFields {
+    display: contents;
+  }
+  #modalBody > *,
   #transferSource,
   #transferImport {
-    grid-column: 1/-1;
+    min-width: 0;
+    max-width: 100%;
   }
   .transferAvatarEditor .transferSwatches {
     grid-column: 3;
+    grid-row: 1;
+    flex-wrap: nowrap;
+    gap: 7px;
+    justify-content: end;
   }
-  .transferAvatarEditor #transferAvatarPreview {
+  .transferAvatarEditor .swatch {
+    width: 22px;
+    height: 22px;
+    flex: none;
+  }
+  #profilePreview {
     display: flex;
     justify-content: center;
   }
-  .transferChoices .transferItem {
-    font-size: 13px;
+  .avatarStylePop {
+    left: 8px;
+    top: 68px;
   }
-  .transferChoices .transferCategoryHead {
-    font-size: 13px;
+  #dialog:has(.transferChoices) {
+    width: min(580px, calc(100vw - 32px));
   }
-}
-.transferChoices .transferChoicesHead {
-  height: 32px;
-  border: 0;
-}
-.transferChoices {
-  margin-top: 0;
 }
 .transferAvatarEditor {
+  position: relative;
   display: grid;
-  grid-template-columns: 54px minmax(0, 1fr) auto;
+  grid-template-columns: 52px minmax(0, 1fr) auto;
   align-items: center;
   gap: 11px;
   padding: 12px;
@@ -46,7 +80,66 @@
   background: var(--card);
 }
 .transferAvatarEditor #transferAvatarPreview .face,
-.transferAvatarPreview .face {
+#profilePreview {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 50px;
+  border-radius: 14px;
+  transition: background 0.15s;
+}
+#profilePreview:hover,
+#profilePreview[aria-expanded="true"] {
+  background: var(--hover);
+}
+#profilePreview > svg {
+  position: absolute;
+  right: -2px;
+  bottom: -1px;
+  width: 15px;
+  height: 15px;
+  padding: 2px;
+  border-radius: 50%;
+  background: var(--card);
+  color: var(--muted);
+  stroke-width: 2.2;
+}
+.avatarStylePop {
+  position: absolute;
+  z-index: 5;
+  left: 8px;
+  top: 64px;
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 3px;
+  width: 142px;
+  padding: 5px;
+  border: 1px solid var(--stroke);
+  border-radius: 12px;
+  background: var(--card);
+  box-shadow: 0 12px 34px #0006;
+}
+.avatarStylePop[hidden] {
+  display: none;
+}
+.avatarStyleOption {
+  display: grid;
+  place-items: center;
+  height: 52px;
+  border-radius: 9px;
+}
+.avatarStyleOption .face {
+  font-size: 28px;
+}
+.avatarStyleOption:hover {
+  background: var(--hover);
+}
+.avatarStyleOption.selected {
+  background: var(--hover);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.transferAvatarEditor #profilePreview .face {
   font-size: 46px;
 }
 .transferAvatarEditor strong,
@@ -79,10 +172,42 @@
   grid-template-columns: minmax(110px, 0.8fr) minmax(0, 1.4fr);
   gap: 12px;
 }
+#modalBody:has(.transferAvatarEditor) > .profileFields {
+  min-width: 0;
+  width: 100%;
+}
+.profileFields .field {
+  min-width: 0;
+}
+.transferAvatarEditor > .field {
+  margin: 0;
+}
+.transferAvatarEditor {
+  min-width: 0;
+}
+.transferAvatarEditor > strong {
+  white-space: nowrap;
+}
+.transferAvatarEditor .transferSwatches {
+  grid-column: 4;
+  grid-row: 1;
+  flex-wrap: nowrap;
+  justify-content: end;
+}
+@media (max-width: 720px) {
+  .transferAvatarEditor .transferSwatches {
+    grid-column: 1/-1;
+    grid-row: auto;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+  }
+}
 .transferChoices {
+  --check: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path d='M20 6 9 17l-5-5' fill='none' stroke='black' stroke-width='3.4' stroke-linecap='round' stroke-linejoin='round'/></svg>");
+  --dash: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path d='M5 12h14' fill='none' stroke='black' stroke-width='3.4' stroke-linecap='round'/></svg>");
   display: grid;
-  gap: 9px;
-  margin-top: 12px;
+  gap: 10px;
+  margin-top: 0;
 }
 .transferChoicesHead,
 .transferCategoryHead,
@@ -93,71 +218,171 @@
 }
 .transferChoicesHead {
   justify-content: space-between;
-  padding: 1px 2px;
+  padding: 0 2px;
 }
 .transferChoicesHead small {
   color: var(--muted);
   font-size: 11px;
+  font-variant-numeric: tabular-nums;
 }
 .transferAll {
-  min-height: 28px;
+  min-height: 26px;
   padding: 3px 9px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: 7px;
+  color: var(--muted);
   font-size: 11px;
+  transition:
+    background 0.12s,
+    color 0.12s;
+}
+.transferAll:hover {
+  background: var(--hover);
+  color: var(--ink);
 }
 .transferChoiceGrid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
+  align-items: start;
 }
 .transferCategory {
   min-width: 0;
-  padding: 9px 10px 7px;
+  padding: 9px 8px 8px;
   border: 1px solid var(--line);
-  border-radius: 10px;
-  background: color-mix(in srgb, var(--card) 76%, transparent);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--card) 78%, transparent);
+  transition:
+    border-color 0.15s,
+    background 0.15s;
+}
+.transferCategory:has([data-transfer-category]:checked) {
+  border-color: color-mix(in srgb, var(--accent) 28%, var(--line));
+  background: color-mix(in srgb, var(--accent) 6%, var(--card));
 }
 .transferCategoryHead {
-  min-height: 23px;
-  font-size: 12px;
+  min-height: 22px;
+  padding: 0 4px 7px;
+  margin-bottom: 5px;
+  border-bottom: 1px solid var(--line);
+  color: var(--ink);
+  font-size: 12.5px;
   font-weight: 600;
+  cursor: pointer;
 }
-.transferCategoryHead input,
-.transferItem input {
-  width: 14px;
-  height: 14px;
+.transferCategoryHead > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .transferCategoryHead small {
   margin: 0 0 0 auto;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--line);
+  color: var(--muted);
   font-size: 10px;
+  font-weight: 500;
   font-variant-numeric: tabular-nums;
+  transition:
+    background 0.15s,
+    color 0.15s;
+}
+.transferCategory:has([data-transfer-category]:checked) .transferCategoryHead small {
+  background: color-mix(in srgb, var(--accent) 20%, transparent);
+  color: var(--accent);
 }
 .transferItems {
   display: grid;
-  max-height: 116px;
+  gap: 1px;
+  max-height: 126px;
   overflow: auto;
-  margin-top: 5px;
-  padding-left: 21px;
+  margin-left: 11px;
+  padding-left: 11px;
+  border-left: 1px solid var(--line);
 }
 .transferItem {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
   min-width: 0;
-  min-height: 27px;
+  min-height: 26px;
+  padding: 2px 6px 2px 5px;
+  border-radius: 7px;
   color: var(--muted);
-  font-size: 11px;
+  font-size: 12px;
   cursor: pointer;
+  transition:
+    background 0.12s,
+    color 0.12s;
+}
+.transferItem:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+.transferItem:has(input:checked) {
+  color: var(--ink);
 }
 .transferItem span {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.transferChoices input[type="checkbox"] {
+  appearance: none;
+  position: relative;
+  width: 16px;
+  height: 16px;
+  flex: none;
+  margin: 0;
+  border: 1.5px solid var(--stroke);
+  border-radius: 5px;
+  background: transparent;
+  cursor: pointer;
+  transition:
+    border-color 0.12s,
+    background 0.12s;
+}
+.transferItem input[type="checkbox"] {
+  width: 15px;
+  height: 15px;
+  border-radius: 4.5px;
+}
+.transferChoices input[type="checkbox"]:hover {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--stroke));
+}
+.transferChoices input[type="checkbox"]:checked,
+.transferChoices input[type="checkbox"]:indeterminate {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+.transferChoices input[type="checkbox"]:after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  background: var(--base);
+}
+.transferChoices input[type="checkbox"]:checked:after {
+  opacity: 1;
+  -webkit-mask: var(--check) center/11px no-repeat;
+  mask: var(--check) center/11px no-repeat;
+}
+.transferChoices input[type="checkbox"]:indeterminate:after {
+  opacity: 1;
+  -webkit-mask: var(--dash) center/11px no-repeat;
+  mask: var(--dash) center/11px no-repeat;
+}
+.transferChoices input[type="checkbox"]:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.transferChoices input[type="checkbox"]:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent) 70%, transparent);
+  outline-offset: 2px;
+}
 .transferNone {
   display: block;
-  padding: 4px 0;
+  padding: 3px 5px;
   color: var(--muted);
   font-size: 11px;
 }
@@ -170,12 +395,99 @@
 #transferImport[hidden] {
   display: none;
 }
-.transferImportSummary {
-  padding: 8px 10px;
+.transferFileField {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-width: 0;
+  min-height: 56px;
+  padding: 9px 10px 9px 12px;
+  border: 1px solid var(--stroke);
+  border-radius: 12px;
+  background: var(--base);
+  cursor: pointer;
+  transition:
+    border-color 0.14s,
+    background 0.14s;
+}
+.transferFileField:hover,
+.transferFileField:focus-within,
+.transferFileField.dragging {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--stroke));
+}
+.transferFileField.dragging {
+  background: color-mix(in srgb, var(--accent) 9%, var(--base));
+}
+.transferFileField:focus-within {
+  outline: 2px solid color-mix(in srgb, var(--accent) 60%, transparent);
+  outline-offset: 1px;
+}
+.transferFileField input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+.transferFileIcon {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  flex: none;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: var(--accent);
+}
+.transferFileIcon svg {
+  width: 17px;
+  height: 17px;
+}
+.transferFileText {
+  display: grid;
+  min-width: 0;
+  gap: 1px;
+}
+.transferFileText strong {
+  overflow: hidden;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.transferFileText small {
+  color: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.transferFileField.invalid {
+  border-color: color-mix(in srgb, var(--red) 55%, var(--stroke));
+}
+.transferFileField.invalid .transferFileIcon {
+  background: color-mix(in srgb, var(--red) 16%, transparent);
+  color: var(--red);
+}
+.transferFileField.invalid .transferFileText small {
+  color: var(--red);
+}
+.transferFileAction {
+  flex: none;
+  margin-left: auto;
+  padding: 5px 10px;
   border-radius: 8px;
   background: var(--line);
   color: var(--muted);
-  font-size: 12px;
+  font-size: 11px;
+  transition:
+    background 0.14s,
+    color 0.14s;
+}
+.transferFileField:hover .transferFileAction,
+.transferFileField.dragging .transferFileAction {
+  background: var(--hover);
+  color: var(--ink);
 }
 .transferParentCard,
 .transferExportHero {
@@ -266,11 +578,53 @@
   border-radius: 10px;
 }
 @media (max-width: 720px) {
+  .transferAvatarEditor {
+    grid-template-columns: 48px minmax(0, 1fr) auto;
+  }
+  .transferAvatarEditor > .field {
+    grid-column: 2 / -1;
+  }
+  #modalBody:has(.transferAvatarEditor) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  #modalBody:has(.transferAvatarEditor) > .transferAvatarEditor,
+  #modalBody:has(.transferAvatarEditor) > #transferSource,
+  #modalBody:has(.transferAvatarEditor) > #transferImport {
+    grid-column: 1/-1;
+  }
+  #modalBody:has(.transferAvatarEditor) > .field {
+    grid-column: 1/-1;
+  }
+  .profileFields {
+    display: contents;
+  }
+  .transferAvatarEditor .transferSwatches {
+    grid-column: 1 / -1;
+    flex-wrap: wrap;
+    justify-content: start;
+  }
+  .profileFields {
+    grid-template-columns: minmax(0, 1fr);
+  }
   .transferChoiceGrid {
     grid-template-columns: 1fr;
   }
   .transferAvatarFields {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 9px;
+  }
+  #transferSource > .field,
+  #transferImport > .field {
+    min-width: 0;
+  }
+  .transferChoiceGrid {
     grid-template-columns: 1fr;
+  }
+  .transferCategory {
+    padding: 8px 8px 7px;
+  }
+  .transferItems {
+    max-height: 110px;
   }
   .transferSwatches {
     justify-content: flex-start;
@@ -278,4 +632,19 @@
   .transferAvatarEditor {
     grid-template-columns: 48px minmax(0, 1fr);
   }
+}
+.transferChoiceKey {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 38px;
+  padding: 7px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--card) 78%, transparent);
+  font-size: 12px;
+  cursor: pointer;
+}
+#transferExportChoices .transferChoiceGrid {
+  grid-template-columns: 1fr;
 }
