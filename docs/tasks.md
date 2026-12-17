@@ -16,11 +16,11 @@
 - [x] 接口契约 `docs/接口契约.md` 与 `packages/protocol` 类型
 - [x] 运行时契约 `packages/runtime/src/types.ts`
 - [x] 服务契约 `packages/bot-core/src/service.ts`
-- [ ] `packages/runtime`：Harness 生命周期、provider/model 接线、用量采集、消息投影与流式、Worker anchor 与删除
-- [ ] `packages/backend`：HTTP 路由、watch、上传与文件、静态资源
-- [ ] `packages/bot-core`：Bot 定义/文件/继承/工具/Routine/心跳/服务
-- [ ] `packages/web`：接入真实 API + watch、清除原型数据
-- [ ] 端到端联调：真实模型 Bot 对话、流式、Worker、提问、重启恢复、删除、继承、Routine、附件、用量
-- [ ] 视觉验收：桌面 1440×900 与移动 390×844 截图
-- [ ] `packages/desktop`：Electron 客户端（低优先级）
-- [ ] 文档同步（README、技术方案、运行验证记录、验收记录、未确认业务规则）
+- [x] `packages/runtime`：Harness 生命周期、provider/model 接线、用量采集、消息投影与流式、Worker anchor 与删除
+- [x] `packages/backend`：HTTP 路由、watch、上传与文件、静态资源
+- [x] `packages/bot-core`：Bot 定义/文件/继承/工具/Routine/心跳/服务
+- [x] `packages/web`：接入真实 API + watch、清除原型数据
+- [x] 端到端联调：真实模型 Bot 对话、流式、Worker、提问、重启恢复、删除、继承、Routine、附件、用量
+- [x] 视觉验收：桌面 1440×900 与移动 390×844 截图（结论见 `docs/验收记录.md`）
+- [ ] `packages/desktop`：Electron 客户端（未实现，低优先级）
+- [x] 文档同步（README、技术方案、接口契约、运行验证记录、验收记录、未确认业务规则）

@@ -1619,7 +1619,7 @@ export class BotCoreService implements SbotService, CoreHost, TaskHost {
       }
       const heartbeatBefore = `${bot.heartbeat.enabled}:${bot.heartbeat.minutes}`;
       if (patch.heartbeat) {
-        if (typeof patch.heartbeat.enabled !== "boolean" || !Number.isInteger(patch.heartbeat.minutes) || patch.heartbeat.minutes < 1) {
+        if (typeof patch.heartbeat.enabled !== "boolean" || !Number.isInteger(patch.heartbeat.minutes) || patch.heartbeat.minutes < 1 || patch.heartbeat.minutes > 10080) {
           throw badRequest("heartbeat 参数不合法");
         }
         bot.heartbeat = { enabled: patch.heartbeat.enabled, minutes: patch.heartbeat.minutes };
@@ -2082,6 +2082,10 @@ export class BotCoreService implements SbotService, CoreHost, TaskHost {
 
   serverIdentity(): { serverId: string; hostname: string; version: string } {
     return { serverId: this.serverId, hostname: os.hostname(), version: this.version };
+  }
+
+  getServerId(): string {
+    return this.serverId;
   }
 }
 

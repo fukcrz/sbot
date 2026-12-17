@@ -1,0 +1,14 @@
+# Sbot bot-core
+
+Bot 领域层：定义文件、继承、供应商/模型配置、工具扩展、Routine/心跳调度与对 backend 的 `SbotService` 编排。对外契约在 `src/service.ts`，导出 `createSbotService(options)`。
+
+- `src/serviceImpl.ts`：`SbotService` 实现（Bot CRUD、定义/记忆/Skill、供应商与模型、继承同步、导出/导入、Routine/心跳、消息与附件、用量、事件总线）。
+- `src/botData.ts`：`bot.json` 结构与默认内容（默认 SOUL/AGENTS/USER/MEMORY、thinking、heartbeat、ID 前缀等）。
+- `src/inherit.ts`：继承项 key 与标签（`soul`、`rules`、`providers:<id>`、`skills:<id>`）。
+- `src/botTools.ts`：Bot 扩展 `sbot-bot` 的 22 个工具与动态 sections（`sbot-knowledge`、`sbot-soul`、`sbot-rules`、`sbot-memory`）；`src/workerTools.ts`：Worker 扩展 `sbot-worker` 的 `ask_bot`。
+- `src/tasks.ts`、`src/schedule.ts`：Durable 任务 `sbot.routine`、`sbot.heartbeat` 与定时表达式解析。
+- `src/eventBus.ts`：watch 事件序号与 2000 条环形缓冲（`eventsSince` 返回 null 表示需 `resync`）。
+- `src/util.ts`：`HttpError`、原子写、realpath 路径限定、文件名清理与类型归类、结构化日志。
+- `knowledge/`：面向模型的内置只读说明文档（overview/tools/worker/routine），由 `src/knowledge.ts` 装载并只暴露索引。
+
+实现约定见 [docs/技术方案.md](../../docs/技术方案.md)、[docs/接口契约.md](../../docs/接口契约.md) 与 [docs/未确认业务规则.md](../../docs/未确认业务规则.md)。

@@ -54,6 +54,8 @@ export interface RegisterFileRequest {
 export interface SbotService {
   start(): Promise<void>;
   stop(): Promise<void>;
+  /** 持久化在 dataDir/server.json 的后端标识 */
+  getServerId?(): string;
 
   // ---- Bot ----
   listBots(): BotSummary[];

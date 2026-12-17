@@ -143,7 +143,7 @@ export async function createApp(service: SbotService, options: BackendOptions = 
       name: "sbot-backend",
       version: VERSION,
       hostname: hostname(),
-      serverId: serverId(opts.dataDir, opts.host, opts.port),
+      serverId: service.getServerId?.() ?? serverId(opts.dataDir, opts.host, opts.port),
       time: new Date().toISOString(),
     };
     return health;
