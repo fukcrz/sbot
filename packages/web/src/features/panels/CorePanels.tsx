@@ -5,7 +5,6 @@ import type {
   ProviderAuthMethod,
   ProviderConfig,
   ProviderHeader,
-  TierRoute,
 } from "../../types";
 import { Icon } from "../../components/Icon";
 import { Avatar } from "../../components/Avatar";
@@ -159,12 +158,9 @@ export function HomePanel() {
   const selectedModel = bot.modelRef?.startsWith("model:")
     ? findModel(bot, bot.modelRef.slice(6))
     : undefined;
-  const selectedTier = bot.modelRef?.startsWith("tier:")
-    ? d.tiers.find((t) => t.id === bot.modelRef.slice(5))
-    : null;
   const selectedLabel = selectedModel
     ? modelLabel(selectedModel.model, selectedModel.provider.name)
-    : selectedTier?.name;
+    : undefined;
 
   const removeBot = () => {
     const children = allBots(state).filter((item) => item.parentId === bot.id);
@@ -204,6 +200,16 @@ export function HomePanel() {
           <span className="muted">{selectedLabel || "未设置"}</span>
           <Icon name="chevron-right" />
         </button>
+        <button
+          type="button"
+          className="row"
+          onClick={() => state.openModal({ kind: "choose-thinking" })}
+        >
+          <Icon name="brain" />
+          <span className="grow">思考等级</span>
+          <span className="muted">{levelLabel(bot.thinking || "low")}</span>
+          <Icon name="chevron-right" />
+        </button>
         <Row
           symbol="contact"
           title="身份"
@@ -235,12 +241,6 @@ export function HomePanel() {
           title="模型列表"
           value={allModels(bot).length}
           onClick={() => state.goPanel("models")}
-        />
-        <Row
-          symbol="layers"
-          title="模型挡位"
-          value={d.tiers.length}
-          onClick={() => state.goPanel("tiers")}
         />
         <Row
           symbol="chart-no-axes-combined"
@@ -850,7 +850,7 @@ export function ProviderPanel() {
         onClick={() =>
           state.confirmDelete(
             "删除供应商？",
-            `将删除「${provider.name}」及其 ${provider.models.length} 个模型，并从关联挡位移除。`,
+            `将删除「${provider.name}」及其 ${provider.models.length} 个模型。`,
             () => state.deleteProvider(provider.id),
           )
         }
@@ -983,7 +983,7 @@ export function EditModelDialog({
           onClick={() =>
             state.confirmDelete(
               "删除模型？",
-              `将从「${provider.name}」移除「${modelLabel(item, provider.name)}」并从关联挡位移除。`,
+              `将从「${provider.name}」移除「${modelLabel(item, provider.name)}」。`,
               () => state.deleteProviderModel(provider.id, item.id),
             )
           }
@@ -995,200 +995,11 @@ export function EditModelDialog({
   );
 }
 
-export function TiersPanel() {
-  const state = useAppStore();
-  const bot = currentBot(state);
-  if (!bot) return null;
-  const list = bot.defs.tiers;
-  const modelOf = (id: string) => findModel(bot, id);
-  return (
-    <>
-      {list.length ? (
-        <div className="group modelList">
-          {list.map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              className="row"
-              onClick={() => state.openModal({ kind: "edit-tier", tierId: t.id })}
-            >
-              <span className="modelGlyph">
-                <Icon name="layers" />
-              </span>
-              <span className="grow">
-                {t.name}
-                <small>
-                  {t.routes
-                    .map((r) => {
-                      const m = modelOf(r.modelId);
-                      return m
-                        ? `${modelLabel(m.model, m.provider.name)} · ${levelLabel(r.thinking)}`
-                        : "未关联模型";
-                    })
-                    .join(" → ") || "未关联模型"}
-                </small>
-              </span>
-              <span className="tag">{t.routes.length} 个模型</span>
-              <Icon name="chevron-right" />
-            </button>
-          ))}
-        </div>
-      ) : (
-        <div className="empty">暂无模型挡位</div>
-      )}
-      <button
-        type="button"
-        className="secondary"
-        onClick={() => state.openModal({ kind: "edit-tier" })}
-      >
-        <Icon name="plus" />
-        添加模型挡位
-      </button>
-    </>
-  );
-}
-
-export function EditTierDialog({ tierId }: { tierId?: string }) {
-  const state = useAppStore();
-  const bot = currentBot(state);
-  const item = bot?.defs.tiers.find((t) => t.id === tierId);
-  const [name, setName] = useState(item?.name || "");
-  const [routes, setRoutes] = useState<TierRoute[]>(
-    (item?.routes || []).map((r) => ({ ...r })),
-  );
-  if (!bot) return null;
-  const modelOf = (id: string) => findModel(bot, id);
-  const available = usableModels(bot).filter(
-    ({ model }) => !routes.some((r) => r.modelId === model.id),
-  );
-
-  const move = (i: number, kind: "up" | "down" | "remove") => {
-    const next = [...routes];
-    const [route] = next.splice(i, 1);
-    if (kind !== "remove")
-      next.splice(i + (kind === "up" ? -1 : 1), 0, route);
-    setRoutes(next);
-  };
-  const setThinking = (modelId: string, thinking: string) =>
-    setRoutes((prev) =>
-      prev.map((r) => (r.modelId === modelId ? { ...r, thinking } : r)),
-    );
-
-  return (
-    <DialogShell
-      title={item ? "编辑模型挡位" : "添加模型挡位"}
-      onSave={() => {
-        state.saveTier(tierId, { name, routes });
-      }}
-    >
-      <label className="field">
-        <span>挡位名称</span>
-        <input
-          name="name"
-          type="text"
-          required
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-        />
-      </label>
-      <div id="routes">
-        <div className="routeTitle">候选模型顺序</div>
-        {routes.map((route, i) => {
-          const found = modelOf(route.modelId);
-          const label = found
-            ? modelLabel(found.model, found.provider.name)
-            : "未关联模型";
-          return (
-            <div key={route.modelId} className="routeRow">
-              <div className="line">
-                <small>{i + 1}</small>
-                <span className="grow cut">{label}</span>
-                <button
-                  type="button"
-                  className="ib"
-                  title="上移"
-                  disabled={!i}
-                  onClick={() => move(i, "up")}
-                >
-                  <Icon name="arrow-up" />
-                </button>
-                <button
-                  type="button"
-                  className="ib"
-                  title="下移"
-                  disabled={i === routes.length - 1}
-                  onClick={() => move(i, "down")}
-                >
-                  <Icon name="arrow-down" />
-                </button>
-                <button
-                  type="button"
-                  className="ib"
-                  title="移除"
-                  onClick={() => move(i, "remove")}
-                >
-                  <Icon name="x" />
-                </button>
-              </div>
-              <CustomSelect
-                label={`${label} 思考等级`}
-                options={levels}
-                value={route.thinking}
-                onChange={(thinking) => setThinking(route.modelId, thinking)}
-                searchable={false}
-              />
-            </div>
-          );
-        })}
-        {available.length ? (
-          <CustomSelect
-            label="添加模型"
-            options={[
-              ["", "添加模型"],
-              ...available.map(
-                ({ provider, model }) =>
-                  [model.id, modelLabel(model, provider.name)] as [
-                    string,
-                    string,
-                  ],
-              ),
-            ]}
-            value=""
-            onChange={(value) => {
-              if (value)
-                setRoutes([...routes, { modelId: value, thinking: "medium" }]);
-            }}
-          />
-        ) : !routes.length ? (
-          <div className="empty">暂无可用模型</div>
-        ) : null}
-      </div>
-      {item && (
-        <button
-          type="button"
-          className="quiet danger"
-          id="removeConfig"
-          onClick={() =>
-            state.confirmDelete("删除挡位？", `将删除「${item.name}」。`, () =>
-              state.deleteTier(item.id),
-            )
-          }
-        >
-          删除挡位
-        </button>
-      )}
-    </DialogShell>
-  );
-}
-
 export function ChooseModelDialog() {
   const state = useAppStore();
   const bot = currentBot(state);
   if (!bot) return null;
   const selected = bot.modelRef;
-  const tiers = bot.defs.tiers.map(
-    (t) => ["tier:" + t.id, t.name] as [string, string],
-  );
   const models = usableModels(bot).map(
     ({ provider, model }) =>
       ["model:" + model.id, modelLabel(model, provider.name)] as [
@@ -1198,22 +1009,8 @@ export function ChooseModelDialog() {
   );
   return (
     <DialogShell title="使用模型" hideFooter>
-      {tiers.length || models.length ? (
+      {models.length ? (
         <div className="modelChoiceList">
-          {tiers.length > 0 && <small>模型挡位</small>}
-          {tiers.map(([id, name]) => (
-            <button
-              key={id}
-              type="button"
-              className={`modelChoice${selected === id ? " selected" : ""}`}
-              data-model-ref={id}
-              onClick={() => state.setBotModelRef(id)}
-            >
-              <strong>{name}</strong>
-              {selected === id && <Icon name="check" />}
-            </button>
-          ))}
-          {models.length > 0 && <small>模型列表</small>}
           {models.map(([id, name]) => (
             <button
               key={id}
@@ -1228,8 +1025,32 @@ export function ChooseModelDialog() {
           ))}
         </div>
       ) : (
-        <div className="empty">请先添加模型或模型挡位</div>
+        <div className="empty">请先添加模型</div>
       )}
+    </DialogShell>
+  );
+}
+
+export function ChooseThinkingDialog() {
+  const state = useAppStore();
+  const bot = currentBot(state);
+  if (!bot) return null;
+  const selected = bot.thinking || "low";
+  return (
+    <DialogShell title="思考等级" hideFooter>
+      <div className="modelChoiceList">
+        {levels.map(([id, name]) => (
+          <button
+            key={id}
+            type="button"
+            className={`modelChoice${selected === id ? " selected" : ""}`}
+            onClick={() => state.setBotThinking(id)}
+          >
+            <strong>{name}</strong>
+            {selected === id && <Icon name="check" />}
+          </button>
+        ))}
+      </div>
     </DialogShell>
   );
 }

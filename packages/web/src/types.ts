@@ -69,17 +69,6 @@ export interface ProviderPreset {
   }[];
 }
 
-export interface TierRoute {
-  modelId: string;
-  thinking: string;
-}
-
-export interface Tier {
-  id: string;
-  name: string;
-  routes: TierRoute[];
-}
-
 export interface Skill {
   id: string;
   name: string;
@@ -112,7 +101,6 @@ export interface BotDefs {
   soul: string;
   rules: string;
   providers: ProviderConfig[];
-  tiers: Tier[];
   skills: Skill[];
 }
 
@@ -151,6 +139,7 @@ export interface Bot {
   routines: Routine[];
   heartbeat: Heartbeat;
   modelRef: string;
+  thinking: string;
   defs: BotDefs;
   parentId: string;
   links: string[];
@@ -195,6 +184,7 @@ export interface SettingsPrefs {
   quiet?: boolean;
   path: string;
   ask: boolean;
+  copyFiles: boolean;
   cache: string;
   updates: boolean;
 }

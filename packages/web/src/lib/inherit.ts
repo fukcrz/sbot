@@ -10,7 +10,7 @@ const providerSnapshot = (provider: any) => ({
 });
 
 export const definitionKeys = ["soul", "rules"];
-export const kinds = ["providers", "tiers", "skills"] as const;
+export const kinds = ["providers", "skills"] as const;
 
 export const allBots = (state: { servers: Server[] }) =>
   state.servers.flatMap((s) => s.bots);
@@ -39,11 +39,6 @@ export function nameFor(
     );
     return provider?.name || "已删除项目";
   }
-  if (key.startsWith("tiers:"))
-    return (
-      source.defs?.tiers?.find((item) => item.id === key.split(":")[1])?.name ||
-      "已删除项目"
-    );
   const [kind, id] = key.split(":");
   const list = (source.defs as any)?.[kind] as
     | { id: string; name: string }[]
@@ -177,17 +172,11 @@ export function syncAllBots(state: AppState) {
     } else if (parent) visit(parent);
     active.delete(current.id);
     syncBot(state, current);
-    const { providers, tiers } = current.defs;
-    const ids = new Set(
-      providers.flatMap((provider) => provider.models.map((m) => m.id)),
-    );
-    for (const tier of tiers)
-      tier.routes = tier.routes.filter((r) => ids.has(r.modelId));
+    const { providers } = current.defs;
     if (
-      !current.defs.providers.some((provider) =>
+      !providers.some((provider) =>
         provider.models.some((m) => "model:" + m.id === current.modelRef),
-      ) &&
-      !tiers.some((t) => "tier:" + t.id === current.modelRef)
+      )
     )
       current.modelRef = "";
     done.add(current.id);
@@ -204,12 +193,6 @@ export function importedDefinition(data: any): BotDefs {
           headers: [],
           ...provider,
           loginState: "idle",
-        }))
-      : [],
-    tiers: Array.isArray(data?.defs?.tiers)
-      ? data.defs.tiers.map((tier: any) => ({
-          ...tier,
-          routes: Array.isArray(tier.routes) ? tier.routes : [],
         }))
       : [],
     skills: Array.isArray(data?.defs?.skills) ? data.defs.skills : [],
@@ -245,13 +228,8 @@ export function exportedDefinition(
       (provider.models || []).map((model: any) => model.id),
     ),
   );
-  for (const tier of defs.tiers || [])
-    tier.routes = (tier.routes || []).filter((r) => modelIds.has(r.modelId));
-  const tierIds = new Set((defs.tiers || []).map((tier) => tier.id));
   const modelRef = source.modelRef || "";
-  const refValid =
-    [...modelIds].some((id) => `model:${id}` === modelRef) ||
-    [...tierIds].some((id) => `tier:${id}` === modelRef);
+  const refValid = [...modelIds].some((id) => `model:${id}` === modelRef);
   return {
     name: source.name,
     role: source.role || "",
@@ -259,6 +237,7 @@ export function exportedDefinition(
     shape: source.shape,
     defs,
     modelRef: refValid ? modelRef : "",
+    thinking: source.thinking || "low",
   };
 }
 

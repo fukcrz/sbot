@@ -33,7 +33,6 @@ export type PanelKey =
   | "rules"
   | "models"
   | "provider"
-  | "tiers"
   | "memory"
   | "skills"
   | "skillFiles"
@@ -49,7 +48,6 @@ export const panelTitles: Record<PanelKey, string> = {
   rules: "工作规则",
   models: "模型列表",
   provider: "供应商",
-  tiers: "模型挡位",
   memory: "记忆",
   skills: "Skill",
   skillFiles: "Skill 详情",
@@ -73,8 +71,8 @@ export type ModalState =
   | { kind: "add-provider" }
   | { kind: "edit-provider"; providerId: string }
   | { kind: "edit-model"; providerId: string; modelId?: string }
-  | { kind: "edit-tier"; tierId?: string }
   | { kind: "choose-model" }
+  | { kind: "choose-thinking" }
   | { kind: "edit-server"; serverId?: string }
   | { kind: "confirm"; title: string; text: string; action: () => void }
   | { kind: "memory-file"; path: string }
@@ -98,6 +96,7 @@ export const defaultPrefs: SettingsPrefs = {
   desktop: true,
   path: "下载",
   ask: true,
+  copyFiles: false,
   cache: "248 MB",
   updates: true,
 };
@@ -194,12 +193,8 @@ export interface AppState {
     fields: Omit<ProviderModel, "id">,
   ) => void;
   deleteProviderModel: (providerId: string, modelId: string) => void;
-  saveTier: (
-    tierId: string | undefined,
-    fields: { name: string; routes: import("../types").TierRoute[] },
-  ) => void;
-  deleteTier: (tierId: string) => void;
   setBotModelRef: (ref: string) => void;
+  setBotThinking: (level: string) => void;
 
   // memory & skills
   setSkillId: (id: string | null) => void;
@@ -500,11 +495,6 @@ export const useAppStore = create<AppState>()(
         markOverrideOn(bot, "providers:" + item.id);
         d.providers.splice(d.providers.indexOf(item), 1);
         const ids = new Set(item.models.map((m) => m.id));
-        for (const tier of d.tiers) {
-          if (!tier.routes.some((r) => ids.has(r.modelId))) continue;
-          markOverrideOn(bot, "tiers:" + tier.id);
-          tier.routes = tier.routes.filter((r) => !ids.has(r.modelId));
-        }
         if (
           bot.modelRef.startsWith("model:") &&
           ids.has(bot.modelRef.slice(6))
@@ -591,42 +581,7 @@ export const useAppStore = create<AppState>()(
         if (!item) return;
         markOverrideOn(bot, "providers:" + provider.id);
         provider.models.splice(provider.models.indexOf(item), 1);
-        for (const tier of d.tiers)
-          if (tier.routes.some((r) => r.modelId === item.id)) {
-            markOverrideOn(bot, "tiers:" + tier.id);
-            tier.routes = tier.routes.filter((r) => r.modelId !== item.id);
-          }
         if (bot.modelRef === "model:" + item.id) bot.modelRef = "";
-        s.modal = null;
-      }),
-    saveTier: (tierId, fields) =>
-      set((s) => {
-        const bot = currentBot(s);
-        if (!bot) return;
-        const d = bot.defs;
-        if (!tierId) {
-          d.tiers.push({ id: uid(), ...fields });
-          return;
-        }
-        const item = d.tiers.find((t) => t.id === tierId);
-        if (!item) return;
-        if (
-          item.name !== fields.name ||
-          JSON.stringify(item.routes) !== JSON.stringify(fields.routes)
-        ) {
-          markOverrideOn(bot, "tiers:" + item.id);
-          Object.assign(item, fields);
-        }
-      }),
-    deleteTier: (tierId) =>
-      set((s) => {
-        const bot = currentBot(s);
-        if (!bot) return;
-        const d = bot.defs;
-        const item = d.tiers.find((t) => t.id === tierId);
-        if (!item) return;
-        markOverrideOn(bot, "tiers:" + item.id);
-        d.tiers.splice(d.tiers.indexOf(item), 1);
         s.modal = null;
       }),
     setBotModelRef: (ref) =>
@@ -634,6 +589,13 @@ export const useAppStore = create<AppState>()(
         const bot = currentBot(s);
         if (!bot) return;
         bot.modelRef = ref;
+        s.modal = null;
+      }),
+    setBotThinking: (level) =>
+      set((s) => {
+        const bot = currentBot(s);
+        if (!bot) return;
+        bot.thinking = level;
         s.modal = null;
       }),
 

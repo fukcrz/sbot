@@ -4,8 +4,8 @@ import {
   AddProviderDialog,
   EditModelDialog,
   EditProviderDialog,
-  EditTierDialog,
   ChooseModelDialog,
+  ChooseThinkingDialog,
   MemoryFileDialog,
   SkillFileDialog,
 } from "./panels/CorePanels";
@@ -61,8 +61,10 @@ function SearchChatDialog() {
       `article[data-index="${index}"]`,
     );
     if (!a) return;
-    a.scrollIntoView({ block: "center" });
-    a.animate([{ background: "#afa1ff52" }, { background: "transparent" }], 1500);
+    a.scrollIntoView({ block: "center", behavior: "smooth" });
+    delete a.dataset.flash;
+    void a.offsetWidth;
+    a.dataset.flash = "";
   };
 
   return (
@@ -145,10 +147,10 @@ export function DialogHost() {
           modelId={modal.modelId}
         />
       );
-    case "edit-tier":
-      return <EditTierDialog tierId={modal.tierId} />;
     case "choose-model":
       return <ChooseModelDialog />;
+    case "choose-thinking":
+      return <ChooseThinkingDialog />;
     case "edit-server":
       return <EditServerDialog serverId={modal.serverId} />;
     case "confirm":

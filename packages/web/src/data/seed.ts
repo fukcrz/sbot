@@ -17,12 +17,12 @@ export function makeBot(name: string): Bot {
     routines: [],
     heartbeat: { enabled: false, minutes: 30 },
     modelRef: "",
+    thinking: "low",
     defs: {
       soul: "",
       rules: "",
       providers: [],
       skills: [],
-      tiers: [],
     },
     parentId: "",
     links: [],
@@ -108,22 +108,8 @@ function sample(
       models: [gptModel],
     },
   ];
-  d.tiers = [
-    {
-      id: uid(),
-      name: "日常对话",
-      routes: [{ modelId: claudeModel.id, thinking: "low" }],
-    },
-    {
-      id: uid(),
-      name: "深入分析",
-      routes: [
-        { modelId: gptModel.id, thinking: "high" },
-        { modelId: claudeModel.id, thinking: "low" },
-      ],
-    },
-  ];
-  b.modelRef = "tier:" + d.tiers[0].id;
+  b.modelRef = "model:" + claudeModel.id;
+  b.thinking = "low";
   d.skills = [
     {
       id: uid(),

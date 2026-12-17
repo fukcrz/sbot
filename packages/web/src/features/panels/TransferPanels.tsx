@@ -11,8 +11,9 @@ import {
   ownerOf,
 } from "../../lib/inherit";
 import { makeBot } from "../../data/seed";
+import { usableModels } from "../../lib/utils";
 import { Icon } from "../../components/Icon";
-import { Avatar } from "../../components/Avatar";
+import { Avatar, randomAppearance } from "../../components/Avatar";
 import { CustomSelect } from "../../components/CustomSelect";
 import { DialogShell } from "../../components/DialogShell";
 import { ProfileEditor } from "../../components/ProfileEditor";
@@ -263,7 +264,11 @@ export function NewBotDialog({ targetId, mode: initialMode, sourceId }: NewBotDi
     role: string;
     color: string;
     shape: Shape;
-  }>({ name: "", role: "", color: "#50b9a8", shape: "circle" });
+  }>(() => ({
+    name: "",
+    role: "",
+    ...randomAppearance(allBots(store)),
+  }));
   const [target, setTarget] = useState(targetId);
   const [mode, setMode] = useState<NewBotMode>(initialMode);
   const [source, setSource] = useState(sourceId);
@@ -406,8 +411,8 @@ export function NewBotDialog({ targetId, mode: initialMode, sourceId }: NewBotDi
     }
     const fresh = makeBot(name);
     fresh.role = draft.role.trim();
-    fresh.color = draft.color || "#50b9a8";
-    fresh.shape = draft.shape || "circle";
+    fresh.color = draft.color;
+    fresh.shape = draft.shape;
     if (mode === "copy" && sourceBot) {
       copySelected(fresh, sourceBot, selected);
     }
@@ -426,11 +431,13 @@ export function NewBotDialog({ targetId, mode: initialMode, sourceId }: NewBotDi
       if (imported.shape) fresh.shape = imported.shape;
     }
     if (mode !== "blank") {
-      fresh.modelRef =
-        (mode === "import" ? pendingImport : sourceBot)?.modelRef || "";
+      const source = mode === "import" ? pendingImport : sourceBot;
+      fresh.modelRef = source?.modelRef || "";
+      fresh.thinking = source?.thinking || "low";
     }
     store.addBot(target, fresh);
     store.showToast("已创建 " + name);
+    if (!usableModels(fresh).length) store.setPanel("models");
     return true;
   };
 

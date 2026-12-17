@@ -93,4 +93,36 @@ export const PROFILE_COLORS = [
   "#e96635",
 ];
 
+const shuffle = <T,>(list: T[]): T[] => {
+  const out = [...list];
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
+};
+
+/**
+ * 随机挑一个外观组合，尽量避开已有 Bot 用过的组合。
+ * 先按组合（颜色 + 形状）去重，其次避开已用颜色、已用形状，最后才接受重复。
+ */
+export function randomAppearance(
+  used: Pick<Bot, "color" | "shape">[],
+): { color: string; shape: Bot["shape"] } {
+  const combos = shuffle(
+    PROFILE_COLORS.flatMap((color) =>
+      AVATAR_SHAPES.map(([shape]) => ({ color, shape })),
+    ),
+  );
+  const usedCombos = new Set(used.map((b) => `${b.color}|${b.shape}`));
+  const usedColors = new Set(used.map((b) => b.color));
+  const usedShapes = new Set(used.map((b) => b.shape));
+  return (
+    combos.find((c) => !usedCombos.has(`${c.color}|${c.shape}`)) ??
+    combos.find((c) => !usedColors.has(c.color)) ??
+    combos.find((c) => !usedShapes.has(c.shape)) ??
+    combos[0]
+  );
+}
+
 export { AVATAR_SHAPES };

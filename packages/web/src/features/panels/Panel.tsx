@@ -4,7 +4,6 @@ import {
   DefinitionPanel,
   ModelsPanel,
   ProviderPanel,
-  TiersPanel,
   MemoryPanel,
   SkillsPanel,
   SkillFilesPanel,
@@ -27,8 +26,6 @@ function PanelContent({ panelKey }: { panelKey: string }) {
       return <ModelsPanel />;
     case "provider":
       return <ProviderPanel />;
-    case "tiers":
-      return <TiersPanel />;
     case "memory":
       return <MemoryPanel />;
     case "skills":
