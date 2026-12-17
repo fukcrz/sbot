@@ -1,0 +1,25 @@
+/* 文本选择：正文内容可选中复制，界面控件与提示不可选中 */
+body,
+dialog,
+[popover] {
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+input,
+textarea,
+[contenteditable="true"],
+.fileView,
+#messages {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+#messages .stamp,
+#messages .wake,
+#messages .empty,
+#messages .file,
+#messages button {
+  -webkit-user-select: none;
+  user-select: none;
+}
