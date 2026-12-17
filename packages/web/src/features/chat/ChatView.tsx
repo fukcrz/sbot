@@ -12,27 +12,12 @@ import { Icon, type IconName } from "../../components/Icon";
 import { Markdown } from "./Markdown";
 import type { Message, PreviewItem } from "../../types";
 
-function MessageTools({
-  message,
-  onCopy,
-  onLike,
-}: {
-  message: Message;
-  onCopy: () => void;
-  onLike: () => void;
-}) {
+function MessageTools({ onCopy }: { onCopy: () => void }) {
   return (
     <div className="tools">
-      {message.text && (
-        <button className="ib" title="复制" onClick={onCopy}>
-          <Icon name="copy" />
-        </button>
-      )}
-      {!message.out && (
-        <button className="ib" title="赞" onClick={onLike}>
-          <Icon name="thumbs-up" />
-        </button>
-      )}
+      <button className="ib" title="复制" onClick={onCopy}>
+        <Icon name="copy" />
+      </button>
     </div>
   );
 }
@@ -53,7 +38,6 @@ export function ChatView() {
   const sendMessage = useAppStore((s) => s.sendMessage);
   const sendWithFiles = useAppStore((s) => s.sendWithFiles);
   const chooseAnswer = useAppStore((s) => s.chooseAnswer);
-  const toggleLike = useAppStore((s) => s.toggleLike);
 
   const logRef = useRef<HTMLDivElement>(null);
   const promptRef = useRef<HTMLTextAreaElement>(null);
@@ -268,14 +252,7 @@ export function ChatView() {
                 {bot.messages[0].time}
               </div>
               {bot.messages.map((m, i) => {
-                const tools = (
-                  <MessageTools
-                    message={m}
-                    onCopy={() => copyMessage(m)}
-                    onLike={() => toggleLike(bot.id, i)}
-                  />
-                );
-                const hasTools = !!m.text || !m.out;
+                const tools = <MessageTools onCopy={() => copyMessage(m)} />;
                 return (
                   <article
                     key={i}
@@ -289,7 +266,7 @@ export function ChatView() {
                         <div className="bubble">
                           {m.out ? m.text : <Markdown text={m.text} />}
                         </div>
-                        {hasTools && tools}
+                        {tools}
                       </div>
                     )}
                     {m.images && (
@@ -366,15 +343,6 @@ export function ChatView() {
                         )}
                       </div>
                     )}
-                    {m.liked && (
-                      <button
-                        className="tag"
-                        onClick={() => toggleLike(bot.id, i)}
-                      >
-                        👍
-                      </button>
-                    )}
-                    {!m.text && hasTools && tools}
                   </article>
                 );
               })}

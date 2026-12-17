@@ -236,7 +236,6 @@ export interface AppState {
   sendMessage: (choice?: string) => void;
   sendWithFiles: () => void;
   chooseAnswer: (botId: string, messageIndex: number, choice: string) => void;
-  toggleLike: (botId: string, messageIndex: number) => void;
 }
 
 export const currentBot = (state: {
@@ -920,12 +919,6 @@ export const useAppStore = create<AppState>()(
       });
       get().sendMessage(choice);
     },
-    toggleLike: (botId, messageIndex) =>
-      set((s) => {
-        const bot = allBots(s).find((b) => b.id === botId);
-        const m = bot?.messages[messageIndex];
-        if (m) m.liked = !m.liked;
-      }),
   })),
 );
 

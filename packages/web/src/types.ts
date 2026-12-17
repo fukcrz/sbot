@@ -109,7 +109,6 @@ export interface Message {
   question?: string;
   choices?: string[];
   answered?: boolean;
-  liked?: boolean;
   id?: string;
 }
 

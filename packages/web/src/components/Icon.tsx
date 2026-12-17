@@ -51,7 +51,6 @@ import {
   Server,
   Settings,
   SlidersHorizontal,
-  ThumbsUp,
   Trash2,
   Upload,
   UserRound,
@@ -70,7 +69,7 @@ export type IconName =
   | "messages-square" | "monitor" | "music" | "palette" | "panel-left"
   | "panel-right" | "pencil" | "play" | "plug" | "plus" | "puzzle"
   | "refresh-cw" | "rotate-ccw" | "rotate-cw" | "scroll-text" | "search"
-  | "server" | "settings" | "sliders-horizontal" | "thumbs-up" | "trash-2"
+  | "server" | "settings" | "sliders-horizontal" | "trash-2"
   | "upload" | "user-round" | "x" | "zoom-in" | "zoom-out";
 
 const map = {
@@ -125,7 +124,6 @@ const map = {
   server: Server,
   settings: Settings,
   "sliders-horizontal": SlidersHorizontal,
-  "thumbs-up": ThumbsUp,
   "trash-2": Trash2,
   upload: Upload,
   "user-round": UserRound,
