@@ -10,7 +10,6 @@ export interface ProviderModel {
   id: string;
   name: string;
   model: string;
-  thinking: string;
   contextWindow: number;
   inputModalities: InputModality[];
 }

@@ -787,9 +787,7 @@ export function ProviderPanel() {
               <span className="grow">
                 {modelLabel(model, provider.name)}
                 <small>
-                  {model.model || "未设置模型 ID"} · {
-                    levelLabel(model.thinking)
-                  }
+                  {model.model || "未设置模型 ID"}
                   {model.contextWindow
                     ? ` · ${formatContext(model.contextWindow)}`
                     : ""}
@@ -824,7 +822,6 @@ export function ProviderPanel() {
                     state.saveProviderModel(provider.id, undefined, {
                       name: m.name,
                       model: m.model,
-                      thinking: "medium",
                       contextWindow: m.contextWindow,
                       inputModalities: m.inputModalities,
                     });
@@ -890,7 +887,6 @@ export function EditModelDialog({
   const [fields, setFields] = useState({
     name: item?.name || "",
     model: item?.model || "",
-    thinking: item?.thinking || "medium",
     contextWindow: item?.contextWindow ? String(item.contextWindow) : "",
     image: !!item?.inputModalities?.includes("image"),
   });
@@ -921,7 +917,6 @@ export function EditModelDialog({
         state.saveProviderModel(provider.id, modelId, {
           name: fields.name.trim(),
           model: fields.model.trim(),
-          thinking: fields.thinking,
           contextWindow: fixed
             ? item!.contextWindow
             : Math.round(contextWindow),
@@ -957,16 +952,6 @@ export function EditModelDialog({
           onChange={(e) => set({ model: e.target.value })}
         />
       </label>
-      <div className="field">
-        <span>思考等级</span>
-        <CustomSelect
-          label="思考等级"
-          options={levels}
-          value={fields.thinking}
-          onChange={(thinking) => set({ thinking })}
-          searchable={false}
-        />
-      </div>
       {fixed ? (
         <>
           <div className="field">
