@@ -934,6 +934,21 @@ textarea {
     monospace;
   height: clamp(180px, 40dvh, 390px);
 }
+.fileView {
+  border: 1px solid var(--stroke);
+  background: var(--base);
+  border-radius: 10px;
+  padding: 9px 10px;
+  color: var(--ink);
+  font:
+    13px/1.65 Consolas,
+    monospace;
+  height: clamp(180px, 40dvh, 390px);
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
 .check {
   display: flex;
   align-items: center;

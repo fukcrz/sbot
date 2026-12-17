@@ -1517,13 +1517,7 @@ export function SkillFileDialog({
       title={path === SKILL_ENTRY ? SKILL_ENTRY : path}
       hideFooter
     >
-      <textarea
-        className="editor"
-        name="content"
-        readOnly
-        spellCheck={false}
-        value={skill.files[path] || ""}
-      />
+      <div className="fileView">{skill.files[path] || ""}</div>
     </DialogShell>
   );
 }
