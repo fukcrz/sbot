@@ -368,7 +368,7 @@ function SettingsDialog() {
     about: () => (
       <>
         <div className="aboutBrand">
-          <img className="brandIcon" src="/icon.svg" alt="" />
+          <img className="brandIcon" src="/icon.webp" alt="" />
           <strong>Nestor</strong>
         </div>
         {group(

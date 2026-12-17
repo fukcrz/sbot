@@ -2,7 +2,7 @@
 
 ## 品牌
 
-产品名称：Nestor。应用图标为纯几何字母标：深色圆角方底上以青蓝渐变圆头等宽笔画构成的 N，定义在 `packages/web/public/icon.svg`，同时用作页面 favicon 与「关于」面板的品牌图标。
+产品名称：Nestor。应用图标为纯几何字母标：深色圆角方底上以青色等宽笔画构成的 N，笔画在中部折叠错层，定义在 `packages/web/public/icon.webp`，同时用作页面 favicon 与「关于」面板的品牌图标。
 
 ## 设计基准
 
