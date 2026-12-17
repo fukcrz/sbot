@@ -49,4 +49,4 @@
 - 不额外显示状态圆点；不同 Bot 按预设颜色及列表位置错开动画相位，避免整列同时眨眼。
 - 系统开启“减少动态效果”时关闭全部动效，改用常亮同色光晕、常亮琥珀光、半睁眼、残影层数静态区分状态。
 
-Bot 数据模型（`types.ts`）中新增可选字段 `activity?: { task: TaskKind; workers: number }`，由后端下发当前任务类型与并行 Worker 数；`status`、未回答的 `question`、`unread` 沿用现有字段。头像形象选择器在资料编辑中以内嵌网格展示全部 16 个形象。
+Bot 数据模型（`types.ts`）中新增可选字段 `activity?: { task: TaskKind; workers: number }`，由后端下发当前任务类型与并行 Worker 数；`status`、未回答的 `question`、`unread` 沿用现有字段。头像形象选择器在资料编辑中以内嵌网格展示全部 16 个形象。新建 Bot 弹窗打开时即带一套随机外观（`Avatar.tsx` 的 `randomAppearance`），按“避开已有组合 → 避开已有颜色 → 避开已有形象”逐级回退。
