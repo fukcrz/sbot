@@ -147,7 +147,7 @@ function SettingsDialog() {
         <h4>窗口与启动</h4>
         {group(
           <>
-            {switchRow("开机时启动 sbot", "launch", prefs.launch)}
+            {switchRow("开机时启动 Nestor", "launch", prefs.launch)}
             {switchRow(
               "关闭窗口时最小化到托盘",
               "minimize",
@@ -368,8 +368,8 @@ function SettingsDialog() {
     about: () => (
       <>
         <div className="aboutBrand">
-          <span className="brandMark">s</span>
-          <strong>sbot</strong>
+          <img className="brandIcon" src="/icon.svg" alt="" />
+          <strong>Nestor</strong>
         </div>
         {group(
           <>

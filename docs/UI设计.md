@@ -1,4 +1,8 @@
-# sbot UI 设计
+# Nestor UI 设计
+
+## 品牌
+
+产品名称：Nestor。应用图标为纯几何符号（深色圆角方底 + 蓝色弧形巢与白色蛋），定义在 `packages/web/public/icon.svg`，同时用作页面 favicon 与「关于」面板的品牌图标。
 
 ## 设计基准
 
