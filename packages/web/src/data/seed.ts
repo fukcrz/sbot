@@ -87,10 +87,10 @@ function sample(
       preset: "anthropic",
       api: "anthropic-messages",
       baseUrl: "https://api.anthropic.com",
+      headers: [],
       authMethod: "oauth",
       apiKey: "",
       loginState: "connected",
-      loginAccount: "demo@anthropic.com",
       models: [claudeModel],
     },
     {
@@ -99,10 +99,10 @@ function sample(
       preset: "openai",
       api: "openai-completions",
       baseUrl: "https://api.openai.com/v1",
+      headers: [],
       authMethod: "api_key",
       apiKey: "sk-demo",
       loginState: "idle",
-      loginAccount: "",
       models: [gptModel],
     },
   ];

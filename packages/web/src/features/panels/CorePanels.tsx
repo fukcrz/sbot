@@ -3,6 +3,7 @@ import type { IconName } from "../../components/Icon";
 import type {
   ProviderAuthMethod,
   ProviderConfig,
+  ProviderHeader,
   Routine,
   TierRoute,
 } from "../../types";
@@ -12,8 +13,13 @@ import { CustomSelect } from "../../components/CustomSelect";
 import { DialogShell } from "../../components/DialogShell";
 import { currentBot, useAppStore, type AppState } from "../../store/appStore";
 import { allBots, ownerOf } from "../../lib/inherit";
-import { allModels, findModel, modelLabel } from "../../lib/utils";
-import { customPreset, presetOf, providerPresets } from "../../data/providers";
+import { allModels, findModel, modelLabel, usableModels } from "../../lib/utils";
+import {
+  apiProtocols,
+  customPreset,
+  presetOf,
+  providerPresets,
+} from "../../data/providers";
 
 const coreMemory: Record<string, string> = {
   "USER.md": "用户画像",
@@ -308,13 +314,17 @@ export function DefinitionPanel({ field }: { field: "soul" | "rules" }) {
 }
 
 const authLabel = (provider: ProviderConfig) =>
-  provider.authMethod === "oauth"
-    ? provider.loginState === "connected"
-      ? `已登录 · ${provider.loginAccount}`
-      : "未登录"
-    : provider.apiKey
-      ? "API Key 已配置"
-      : "API Key 未配置";
+  provider.authMethod === "none"
+    ? "无需认证"
+    : provider.authMethod === "oauth"
+      ? provider.loginState === "connected"
+        ? "已登录"
+        : provider.loginState === "waiting"
+          ? "等待授权"
+          : "未登录"
+      : provider.apiKey
+        ? "API Key 已配置"
+        : "API Key 未配置";
 
 export function ModelsPanel() {
   const state = useAppStore();
@@ -329,12 +339,7 @@ export function ModelsPanel() {
             <button
               type="button"
               className="row"
-              onClick={() =>
-                state.openModal({
-                  kind: "edit-provider",
-                  providerId: provider.id,
-                })
-              }
+              onClick={() => state.openProvider(provider.id)}
             >
               <span className="modelGlyph">
                 <Icon name="plug" />
@@ -378,55 +383,102 @@ export function ModelsPanel() {
       <button
         type="button"
         className="secondary full"
-        onClick={() => state.openModal({ kind: "edit-provider" })}
+        onClick={() => state.openModal({ kind: "add-provider" })}
       >
         <Icon name="plus" />
         添加供应商
       </button>
-      {providers.length > 0 && (
-        <button
-          type="button"
-          className="secondary full"
-          onClick={() =>
-            state.openModal({
-              kind: "edit-model",
-              providerId: providers[0].id,
-            })
-          }
-        >
-          <Icon name="plus" />
-          添加模型
-        </button>
-      )}
     </>
   );
 }
 
 const presetOptions = [
-  [customPreset.id, customPreset.name],
-  ...providerPresets.map((p) => [p.id, p.name]),
-] as [string, string][];
+  ...providerPresets.map((p) => [p.id, p.name] as [string, string]),
+  [customPreset.id, customPreset.name] as [string, string],
+];
 
-const authOptions = (
-  auth: ProviderAuthMethod[],
-): [string, string][] =>
-  auth.map((method) => [method, method === "oauth" ? "账号登录" : "API Key"]);
+const authName = (method: ProviderAuthMethod) =>
+  method === "oauth" ? "账号登录" : method === "none" ? "无需认证" : "API Key";
 
-export function EditProviderDialog({ providerId }: { providerId?: string }) {
+const authOptions = (auth: ProviderAuthMethod[]): [string, string][] =>
+  auth.map((method) => [method, authName(method)]);
+
+function HeadersEditor({
+  headers,
+  onChange,
+}: {
+  headers: ProviderHeader[];
+  onChange: (headers: ProviderHeader[]) => void;
+}) {
+  return (
+    <div className="field">
+      <span>请求头</span>
+      {headers.map((header, index) => (
+        <div key={index} className="line headerRow">
+          <input
+            aria-label="请求头名称"
+            type="text"
+            placeholder="名称"
+            value={header.name}
+            onChange={(e) =>
+              onChange(
+                headers.map((h, i) =>
+                  i === index ? { ...h, name: e.target.value } : h,
+                ),
+              )
+            }
+          />
+          <input
+            aria-label="请求头值"
+            type="text"
+            placeholder="值"
+            value={header.value}
+            onChange={(e) =>
+              onChange(
+                headers.map((h, i) =>
+                  i === index ? { ...h, value: e.target.value } : h,
+                ),
+              )
+            }
+          />
+          <button
+            type="button"
+            className="ib"
+            title="移除"
+            onClick={() =>
+              onChange(headers.filter((_, i) => i !== index))
+            }
+          >
+            <Icon name="x" />
+          </button>
+        </div>
+      ))}
+      <button
+        type="button"
+        className="secondary full"
+        onClick={() => onChange([...headers, { name: "", value: "" }])}
+      >
+        <Icon name="plus" />
+        添加请求头
+      </button>
+    </div>
+  );
+}
+
+export function AddProviderDialog() {
   const state = useAppStore();
   const bot = currentBot(state);
-  const item = bot?.defs.providers.find((p) => p.id === providerId);
-  const [presetId, setPresetId] = useState(item?.preset || customPreset.id);
-  const [fields, setFields] = useState({
-    name: item?.name || "",
-    baseUrl: item?.baseUrl || "",
-    authMethod: (item?.authMethod || "api_key") as ProviderAuthMethod,
-    apiKey: item?.apiKey || "",
-    loginState: item?.loginState || ("idle" as ProviderConfig["loginState"]),
-    loginAccount: item?.loginAccount || "",
-  });
-  if (!bot) return null;
+  const [presetId, setPresetId] = useState(providerPresets[0].id);
   const preset = presetOf(presetId);
+  const custom = presetId === customPreset.id;
+  const [fields, setFields] = useState({
+    name: preset.name,
+    api: preset.api,
+    baseUrl: preset.baseUrl,
+    authMethod: preset.auth[0] as ProviderAuthMethod,
+  });
+  const [headers, setHeaders] = useState<ProviderHeader[]>([]);
+  if (!bot) return null;
   const set = (patch: Partial<typeof fields>) =>
     setFields((prev) => ({ ...prev, ...patch }));
 
@@ -435,37 +487,40 @@ export function EditProviderDialog({ providerId }: { providerId?: string }) {
     setPresetId(id);
     setFields({
       name: id === customPreset.id ? "" : next.name,
+      api: next.api,
       baseUrl: next.baseUrl,
       authMethod: next.auth[0],
-      apiKey: "",
-      loginState: "idle",
-      loginAccount: "",
     });
+    setHeaders([]);
   };
 
   return (
     <DialogShell
-      title={item ? "编辑供应商" : "添加供应商"}
+      title="添加供应商"
+      saveLabel="添加"
       onSave={() => {
-        state.saveProvider(providerId, {
-          ...fields,
+        const id = state.saveProvider({
           preset: presetId,
-          api: preset.api,
+          name: fields.name.trim(),
+          api: fields.api,
+          baseUrl: fields.baseUrl.trim(),
+          headers: custom ? headers.filter((h) => h.name.trim()) : [],
+          authMethod: fields.authMethod,
         });
+        if (!id) return false;
+        state.openProvider(id);
       }}
     >
-      {!item && (
-        <div className="field">
-          <span>供应商</span>
-          <CustomSelect
-            label="供应商"
-            options={presetOptions}
-            value={presetId}
-            onChange={choosePreset}
-            searchable={false}
-          />
-        </div>
-      )}
+      <div className="field">
+        <span>供应商</span>
+        <CustomSelect
+          label="供应商"
+          options={presetOptions}
+          value={presetId}
+          onChange={choosePreset}
+          searchable={false}
+        />
+      </div>
       <label className="field">
         <span>名称</span>
         <input
@@ -476,6 +531,18 @@ export function EditProviderDialog({ providerId }: { providerId?: string }) {
           onChange={(e) => set({ name: e.target.value })}
         />
       </label>
+      {custom && (
+        <div className="field">
+          <span>协议</span>
+          <CustomSelect
+            label="协议"
+            options={apiProtocols}
+            value={fields.api}
+            onChange={(api) => set({ api })}
+            searchable={false}
+          />
+        </div>
+      )}
       <label className="field">
         <span>API 地址</span>
         <input
@@ -485,6 +552,7 @@ export function EditProviderDialog({ providerId }: { providerId?: string }) {
           onChange={(e) => set({ baseUrl: e.target.value })}
         />
       </label>
+      {custom && <HeadersEditor headers={headers} onChange={setHeaders} />}
       <div className="field">
         <span>认证方式</span>
         <CustomSelect
@@ -495,65 +563,295 @@ export function EditProviderDialog({ providerId }: { providerId?: string }) {
           searchable={false}
         />
       </div>
-      {fields.authMethod === "api_key" ? (
-        <label className="field">
-          <span>API Key</span>
-          <input
-            name="apiKey"
-            type="password"
-            autoComplete="new-password"
-            value={fields.apiKey}
-            onChange={(e) => set({ apiKey: e.target.value })}
-          />
-        </label>
-      ) : (
+    </DialogShell>
+  );
+}
+
+export function EditProviderDialog({ providerId }: { providerId: string }) {
+  const state = useAppStore();
+  const bot = currentBot(state);
+  const item = bot?.defs.providers.find((p) => p.id === providerId);
+  const custom = item?.preset === customPreset.id;
+  const [fields, setFields] = useState({
+    name: item?.name || "",
+    api: item?.api || "",
+    baseUrl: item?.baseUrl || "",
+  });
+  const [headers, setHeaders] = useState<ProviderHeader[]>(item?.headers || []);
+  if (!bot || !item) return null;
+
+  return (
+    <DialogShell
+      title="编辑供应商"
+      onSave={() => {
+        state.updateProvider(item.id, {
+          name: fields.name.trim(),
+          api: fields.api,
+          baseUrl: fields.baseUrl.trim(),
+          headers: custom ? headers.filter((h) => h.name.trim()) : [],
+        });
+      }}
+    >
+      <label className="field">
+        <span>名称</span>
+        <input
+          name="name"
+          type="text"
+          required
+          value={fields.name}
+          onChange={(e) => setFields((f) => ({ ...f, name: e.target.value }))}
+        />
+      </label>
+      {custom && (
         <div className="field">
-          <span>账号</span>
-          {fields.loginState === "connected" ? (
-            <div className="line providerLogin">
-              <span className="grow cut">{fields.loginAccount}</span>
+          <span>协议</span>
+          <CustomSelect
+            label="协议"
+            options={apiProtocols}
+            value={fields.api}
+            onChange={(api) => setFields((f) => ({ ...f, api }))}
+            searchable={false}
+          />
+        </div>
+      )}
+      <label className="field">
+        <span>API 地址</span>
+        <input
+          name="baseUrl"
+          type="text"
+          value={fields.baseUrl}
+          onChange={(e) => setFields((f) => ({ ...f, baseUrl: e.target.value }))}
+        />
+      </label>
+      {custom && <HeadersEditor headers={headers} onChange={setHeaders} />}
+    </DialogShell>
+  );
+}
+
+export function ProviderPanel() {
+  const state = useAppStore();
+  const bot = currentBot(state);
+  const provider = bot?.defs.providers.find((p) => p.id === state.providerId);
+  const [apiKey, setApiKey] = useState("");
+  const [catalog, setCatalog] = useState<
+    { name: string; model: string }[] | null
+  >(null);
+  if (!bot || !provider)
+    return <div className="empty">内容已移除，请返回列表。</div>;
+  const preset = presetOf(provider.preset);
+  const custom = provider.preset === customPreset.id;
+  const remaining = catalog
+    ? catalog.filter(
+        (m) => !provider.models.some((x) => x.model === m.model),
+      )
+    : [];
+
+  return (
+    <>
+      <div className="line">
+        <div className="grow" style={{ overflowWrap: "anywhere" }}>
+          <strong>{provider.name}</strong>
+          <small>{custom ? customPreset.name : preset.name}</small>
+        </div>
+        <button
+          type="button"
+          className="secondary"
+          onClick={() =>
+            state.openModal({ kind: "edit-provider", providerId: provider.id })
+          }
+        >
+          编辑
+        </button>
+      </div>
+
+      <div className="section">认证</div>
+      <div className="group providerAuth">
+        <div className="field">
+          <span>认证方式</span>
+          <CustomSelect
+            label="认证方式"
+            options={authOptions(preset.auth)}
+            value={provider.authMethod}
+            onChange={(value) =>
+              state.setProviderAuth(provider.id, value as ProviderAuthMethod)
+            }
+            searchable={false}
+          />
+        </div>
+        {provider.authMethod === "api_key" && (
+          <div className="field">
+            <span>API Key · {authLabel(provider)}</span>
+            <div className="line headerRow">
+              <input
+                type="password"
+                autoComplete="new-password"
+                value={apiKey}
+                onChange={(e) => setApiKey(e.target.value)}
+              />
               <button
                 type="button"
-                className="quiet"
-                onClick={() => set({ loginState: "idle", loginAccount: "" })}
+                className="secondary"
+                onClick={() => {
+                  state.setProviderApiKey(provider.id, apiKey.trim());
+                  setApiKey("");
+                  state.showToast("API Key 已保存");
+                }}
+              >
+                保存
+              </button>
+            </div>
+          </div>
+        )}
+        {provider.authMethod === "oauth" &&
+          (provider.loginState === "connected" ? (
+            <div className="field">
+              <span>账号 · 已登录</span>
+              <button
+                type="button"
+                className="secondary full"
+                onClick={() => state.logoutProvider(provider.id)}
               >
                 退出登录
               </button>
             </div>
+          ) : provider.loginState === "waiting" ? (
+            <div className="field">
+              <span>账号 · 等待授权</span>
+              <div className="line headerRow">
+                <button
+                  type="button"
+                  className="quiet grow"
+                  onClick={() => state.cancelProviderLogin(provider.id)}
+                >
+                  取消
+                </button>
+                <button
+                  type="button"
+                  className="secondary grow"
+                  onClick={() => state.finishProviderLogin(provider.id)}
+                >
+                  完成授权
+                </button>
+              </div>
+            </div>
           ) : (
+            <div className="field">
+              <span>账号 · 未登录</span>
+              <button
+                type="button"
+                className="secondary full"
+                onClick={() => state.startProviderLogin(provider.id)}
+              >
+                <Icon name="user-round" />
+                账号登录
+              </button>
+            </div>
+          ))}
+      </div>
+
+      <div className="section">模型</div>
+      {provider.models.length ? (
+        <div className="group modelList">
+          {provider.models.map((model) => (
             <button
+              key={model.id}
               type="button"
-              className="secondary full"
+              className="row"
               onClick={() =>
-                set({
-                  loginState: "connected",
-                  loginAccount: `account@${fields.name.toLowerCase() || "provider"}`,
+                state.openModal({
+                  kind: "edit-model",
+                  providerId: provider.id,
+                  modelId: model.id,
                 })
               }
             >
-              <Icon name="user-round" />
-              账号登录
+              <span className="modelGlyph">
+                <Icon name="cpu" />
+              </span>
+              <span className="grow">
+                {modelLabel(model, provider.name)}
+                <small>
+                  {model.model || "未设置模型 ID"} · {
+                    levelLabel(model.thinking)
+                  }
+                </small>
+              </span>
+              <Icon name="chevron-right" />
             </button>
-          )}
+          ))}
         </div>
+      ) : (
+        <div className="empty">暂无模型</div>
       )}
-      {item && (
-        <button
-          type="button"
-          className="quiet danger"
-          id="removeConfig"
-          onClick={() =>
-            state.confirmDelete(
-              "删除供应商？",
-              `将删除「${item.name}」及其 ${item.models.length} 个模型，并从关联挡位移除。`,
-              () => state.deleteProvider(item.id),
-            )
-          }
-        >
-          删除供应商
-        </button>
+      <button
+        type="button"
+        className="secondary full"
+        onClick={() => setCatalog(preset.models)}
+      >
+        <Icon name="refresh-cw" />
+        获取可用模型列表
+      </button>
+      {catalog !== null && (
+        <>
+          <div className="section">可用模型</div>
+          {remaining.length ? (
+            <div className="group modelList">
+              {remaining.map((m) => (
+                <button
+                  key={m.model}
+                  type="button"
+                  className="row"
+                  onClick={() => {
+                    state.saveProviderModel(provider.id, undefined, {
+                      name: m.name,
+                      model: m.model,
+                      thinking: "medium",
+                    });
+                    state.showToast("已添加 " + m.name);
+                  }}
+                >
+                  <span className="modelGlyph">
+                    <Icon name="plus" />
+                  </span>
+                  <span className="grow">
+                    {m.name}
+                    <small>{m.model}</small>
+                  </span>
+                  <Icon name="chevron-right" />
+                </button>
+              ))}
+            </div>
+          ) : (
+            <div className="empty">
+              {catalog.length ? "没有更多模型" : "没有获取到模型"}
+            </div>
+          )}
+        </>
       )}
-    </DialogShell>
+      <button
+        type="button"
+        className="secondary full"
+        onClick={() =>
+          state.openModal({ kind: "edit-model", providerId: provider.id })
+        }
+      >
+        <Icon name="plus" />
+        手动添加模型
+      </button>
+      <button
+        type="button"
+        className="quiet danger"
+        onClick={() =>
+          state.confirmDelete(
+            "删除供应商？",
+            `将删除「${provider.name}」及其 ${provider.models.length} 个模型，并从关联挡位移除。`,
+            () => state.deleteProvider(provider.id),
+          )
+        }
+      >
+        删除供应商
+      </button>
+    </>
   );
 }
 
@@ -561,68 +859,41 @@ export function EditModelDialog({
   providerId,
   modelId,
 }: {
-  providerId?: string;
+  providerId: string;
   modelId?: string;
 }) {
   const state = useAppStore();
   const bot = currentBot(state);
-  const providers = bot?.defs.providers || [];
-  const owner = providers.find((p) => p.id === providerId) || providers[0];
-  const item = owner?.models.find((m) => m.id === modelId);
-  const [targetProvider, setTargetProvider] = useState(owner?.id || "");
+  const provider = bot?.defs.providers.find((p) => p.id === providerId);
+  const item = provider?.models.find((m) => m.id === modelId);
   const [fields, setFields] = useState({
     name: item?.name || "",
     model: item?.model || "",
     thinking: item?.thinking || "medium",
   });
-  if (!bot) return null;
-  const provider = providers.find((p) => p.id === targetProvider) || owner;
-  if (!provider) return null;
+  if (!bot || !provider) return null;
   const set = (patch: Partial<typeof fields>) =>
     setFields((prev) => ({ ...prev, ...patch }));
 
   return (
     <DialogShell
-      title={item ? "编辑模型" : "添加模型"}
+      title={item ? "编辑模型" : "手动添加模型"}
       onSave={() => {
-        state.saveProviderModel(provider.id, modelId, fields);
+        if (!fields.name.trim() || !fields.model.trim()) {
+          state.showToast("请填写模型名和模型 ID");
+          return false;
+        }
+        state.saveProviderModel(provider.id, modelId, {
+          name: fields.name.trim(),
+          model: fields.model.trim(),
+          thinking: fields.thinking,
+        });
       }}
     >
       <div className="field">
         <span>供应商</span>
-        <CustomSelect
-          label="供应商"
-          options={providers.map((p) => [p.id, p.name] as [string, string])}
-          value={provider.id}
-          onChange={(id) => setTargetProvider(id)}
-          searchable={false}
-        />
+        <strong>{provider.name}</strong>
       </div>
-      {!item &&
-        (() => {
-          const catalog = presetOf(provider.preset).models.filter(
-            (m) =>
-              !provider.models.some((existing) => existing.model === m.model),
-          );
-          if (!catalog.length) return null;
-          return (
-            <div className="field">
-              <span>预设模型</span>
-              <CustomSelect
-                label="预设模型"
-                options={[
-                  ["", "选择模型"],
-                  ...catalog.map((m) => [m.model, m.name] as [string, string]),
-                ]}
-                value=""
-                onChange={(modelIdValue) => {
-                  const picked = catalog.find((m) => m.model === modelIdValue);
-                  if (picked) set({ name: picked.name, model: picked.model });
-                }}
-              />
-            </div>
-          );
-        })()}
       <label className="field">
         <span>模型名</span>
         <input
@@ -736,7 +1007,7 @@ export function EditTierDialog({ tierId }: { tierId?: string }) {
   );
   if (!bot) return null;
   const modelOf = (id: string) => findModel(bot, id);
-  const available = allModels(bot).filter(
+  const available = usableModels(bot).filter(
     ({ model }) => !routes.some((r) => r.modelId === model.id),
   );
 
@@ -867,7 +1138,7 @@ export function ChooseModelDialog() {
   const tiers = bot.defs.tiers.map(
     (t) => ["tier:" + t.id, t.name] as [string, string],
   );
-  const models = allModels(bot).map(
+  const models = usableModels(bot).map(
     ({ provider, model }) =>
       ["model:" + model.id, modelLabel(model, provider.name)] as [
         string,

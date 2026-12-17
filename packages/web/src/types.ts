@@ -1,8 +1,8 @@
 export type Shape = "circle" | "square" | "diamond" | "triangle";
 
-export type ProviderAuthMethod = "api_key" | "oauth";
+export type ProviderAuthMethod = "api_key" | "oauth" | "none";
 
-export type ProviderLoginState = "idle" | "connected";
+export type ProviderLoginState = "idle" | "waiting" | "connected";
 
 export interface ProviderModel {
   id: string;
@@ -11,16 +11,21 @@ export interface ProviderModel {
   thinking: string;
 }
 
+export interface ProviderHeader {
+  name: string;
+  value: string;
+}
+
 export interface ProviderConfig {
   id: string;
   name: string;
   preset: string;
   api: string;
   baseUrl: string;
+  headers: ProviderHeader[];
   authMethod: ProviderAuthMethod;
   apiKey: string;
   loginState: ProviderLoginState;
-  loginAccount: string;
   models: ProviderModel[];
 }
 

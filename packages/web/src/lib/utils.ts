@@ -1,4 +1,4 @@
-import type { Bot, ProviderModel } from "../types";
+import type { Bot, ProviderConfig, ProviderModel } from "../types";
 
 export function uid(): string {
   if (crypto.randomUUID) return crypto.randomUUID();
@@ -17,6 +17,16 @@ export const allModels = (bot: Bot) =>
   bot.defs.providers.flatMap((provider) =>
     provider.models.map((model) => ({ provider, model })),
   );
+
+export const providerReady = (provider: ProviderConfig) =>
+  provider.authMethod === "none"
+    ? true
+    : provider.authMethod === "api_key"
+      ? !!provider.apiKey
+      : provider.loginState === "connected";
+
+export const usableModels = (bot: Bot) =>
+  allModels(bot).filter(({ provider }) => providerReady(provider));
 
 export const findModel = (bot: Bot, id: string) =>
   allModels(bot).find((item) => item.model.id === id);

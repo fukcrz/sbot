@@ -208,7 +208,7 @@ export function TransferPanel() {
               store.setExportIncludeKey(current.id, e.target.checked)
             }
           />
-          <span>包含供应商凭据</span>
+          <span>包含供应商 API Key</span>
         </label>
       </div>
       <button

@@ -780,6 +780,26 @@ button.attachmentOpen:hover {
   border-radius: 9px;
   min-height: 40px;
 }
+.providerAuth {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px;
+}
+.providerAuth .field + .field {
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+.headerRow {
+  gap: 6px;
+}
+.headerRow input {
+  flex: 1;
+  min-width: 0;
+}
+.headerRow .secondary {
+  flex: none;
+}
 .ib.addServerBot {
   border-radius: 50%;
 }

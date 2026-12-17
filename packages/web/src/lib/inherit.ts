@@ -4,6 +4,11 @@ import { allModels } from "./utils";
 
 const cloneValue = <T>(value: T): T => JSON.parse(JSON.stringify(value));
 
+const providerSnapshot = (provider: any) => ({
+  ...cloneValue(provider),
+  loginState: "idle",
+});
+
 export const definitionKeys = ["soul", "rules"];
 export const kinds = ["providers", "tiers", "skills", "mcp"] as const;
 
@@ -96,7 +101,7 @@ export function reconcileLinks(
       if (!next.has(key) || overridden.has(key) || seen.has(item.id))
         continue;
       if (prior.has(key) && !byId.has(item.id)) continue;
-      result.push(cloneValue(item));
+      result.push(kind === "providers" ? providerSnapshot(item) : cloneValue(item));
       seen.add(item.id);
     }
     current.defs[kind] = result;
@@ -131,14 +136,18 @@ function syncBot(state: AppState, current: Bot) {
       }
       const upstream = parentById.get(item.id);
       if (upstream) {
-        result.push(cloneValue(upstream));
+        result.push(
+          kind === "providers" ? providerSnapshot(upstream) : cloneValue(upstream),
+        );
         seen.add(item.id);
       }
     }
     for (const item of parentItems) {
       const key = `${kind}:${item.id}`;
       if (links.has(key) && !seen.has(item.id) && !overrides.has(key)) {
-        result.push(cloneValue(item));
+        result.push(
+          kind === "providers" ? providerSnapshot(item) : cloneValue(item),
+        );
         seen.add(item.id);
       }
     }
@@ -190,7 +199,13 @@ export function importedDefinition(data: any): BotDefs {
   return {
     soul: typeof data?.defs?.soul === "string" ? data.defs.soul : "",
     rules: typeof data?.defs?.rules === "string" ? data.defs.rules : "",
-    providers: Array.isArray(data?.defs?.providers) ? data.defs.providers : [],
+    providers: Array.isArray(data?.defs?.providers)
+      ? data.defs.providers.map((provider: any) => ({
+          headers: [],
+          ...provider,
+          loginState: "idle",
+        }))
+      : [],
     tiers: Array.isArray(data?.defs?.tiers)
       ? data.defs.tiers.map((tier: any) => ({
           ...tier,
@@ -222,11 +237,10 @@ export function exportedDefinition(
       if ("apiKey" in provider) provider.apiKey = "";
       if ("key" in provider) provider.key = "";
       if ("credential" in provider) provider.credential = "";
-      if (provider.loginState === "connected") {
-        provider.loginState = "idle";
-        provider.loginAccount = "";
-      }
     }
+  for (const provider of providers) {
+    if (provider.loginState) provider.loginState = "idle";
+  }
   const modelIds = new Set(
     providers.flatMap((provider) =>
       (provider.models || []).map((model: any) => model.id),
@@ -263,6 +277,13 @@ export function copySelected(
     const items = (source.defs?.[kind] || []) as any[];
     (target.defs as any)[kind] = items
       .filter((item) => set.has(`${kind}:${item.id}`))
-      .map((item) => cloneValue(item));
+      .map((item) => {
+        const copy = cloneValue(item);
+        if (kind === "providers") {
+          copy.loginState = "idle";
+          copy.apiKey = "";
+        }
+        return copy;
+      });
   }
 }

@@ -8,6 +8,10 @@ import type {
   InheritDraft,
   Message,
   PreviewItem,
+  ProviderAuthMethod,
+  ProviderConfig,
+  ProviderHeader,
+  ProviderModel,
   Server,
   SettingsPrefs,
   ThemeMode,
@@ -28,6 +32,7 @@ export type PanelKey =
   | "soul"
   | "rules"
   | "models"
+  | "provider"
   | "tiers"
   | "memory"
   | "skills"
@@ -45,6 +50,7 @@ export const panelTitles: Record<PanelKey, string> = {
   soul: "身份",
   rules: "工作规则",
   models: "模型列表",
+  provider: "供应商",
   tiers: "模型挡位",
   memory: "记忆",
   skills: "Skill",
@@ -68,8 +74,9 @@ export type ModalState =
       sourceId: string;
     }
   | { kind: "edit-profile" }
-  | { kind: "edit-provider"; providerId?: string }
-  | { kind: "edit-model"; providerId?: string; modelId?: string }
+  | { kind: "add-provider" }
+  | { kind: "edit-provider"; providerId: string }
+  | { kind: "edit-model"; providerId: string; modelId?: string }
   | { kind: "edit-tier"; tierId?: string }
   | { kind: "choose-model" }
   | { kind: "edit-server"; serverId?: string }
@@ -112,6 +119,7 @@ export interface AppState {
   inheritDrafts: Record<string, InheritDraft>;
   exportDrafts: Record<string, ExportDraft>;
   skillId: string | null;
+  providerId: string | null;
   mobile: boolean;
   compact: boolean;
   settingsOpen: boolean;
@@ -147,6 +155,7 @@ export interface AppState {
   backPanel: () => void;
   closePanel: () => void;
   setPanel: (key: PanelKey, keepHistory?: boolean) => void;
+  openProvider: (providerId: string) => void;
 
   // bots
   addBot: (serverId: string, bot: Bot) => void;
@@ -160,14 +169,35 @@ export interface AppState {
   // definitions
   saveDefinition: (key: "soul" | "rules", value: string) => void;
   saveProvider: (
-    providerId: string | undefined,
-    fields: Omit<import("../types").ProviderConfig, "id" | "models">,
+    fields: {
+      preset: string;
+      name: string;
+      api: string;
+      baseUrl: string;
+      headers: ProviderHeader[];
+      authMethod: ProviderAuthMethod;
+    },
+  ) => string | undefined;
+  updateProvider: (
+    providerId: string,
+    fields: {
+      name: string;
+      api: string;
+      baseUrl: string;
+      headers: ProviderHeader[];
+    },
   ) => void;
   deleteProvider: (providerId: string) => void;
+  setProviderAuth: (providerId: string, method: ProviderAuthMethod) => void;
+  setProviderApiKey: (providerId: string, apiKey: string) => void;
+  startProviderLogin: (providerId: string) => void;
+  finishProviderLogin: (providerId: string) => void;
+  cancelProviderLogin: (providerId: string) => void;
+  logoutProvider: (providerId: string) => void;
   saveProviderModel: (
     providerId: string,
     modelId: string | undefined,
-    fields: Omit<import("../types").ProviderModel, "id">,
+    fields: Omit<ProviderModel, "id">,
   ) => void;
   deleteProviderModel: (providerId: string, modelId: string) => void;
   saveTier: (
@@ -261,6 +291,7 @@ export const useAppStore = create<AppState>()(
     inheritDrafts: {},
     exportDrafts: {},
     skillId: null,
+    providerId: null,
     mobile: false,
     compact: false,
     settingsOpen: false,
@@ -394,6 +425,11 @@ export const useAppStore = create<AppState>()(
         if (keepHistory) s.panelPath.push(key);
         else s.panelPath = [key];
       }),
+    openProvider: (providerId) =>
+      set((s) => {
+        s.providerId = providerId;
+        s.panelPath = ["models", "provider"];
+      }),
 
     addBot: (serverId, bot) => {
       set((s) => {
@@ -449,26 +485,36 @@ export const useAppStore = create<AppState>()(
         bot.defs[key] = value;
         s.panelPath.pop();
       }),
-    saveProvider: (providerId, fields) =>
+    saveProvider: (fields) => {
+      let id: string | undefined;
       set((s) => {
         const bot = currentBot(s);
         if (!bot) return;
-        const d = bot.defs;
-        if (!providerId) {
-          d.providers.push({ id: uid(), ...fields, models: [] });
-          s.modal = null;
-          return;
-        }
-        const item = d.providers.find((p) => p.id === providerId);
-        if (!item) return;
+        id = uid();
+        bot.defs.providers.push({
+          id,
+          ...fields,
+          apiKey: "",
+          loginState: "idle",
+          models: [],
+        });
+        s.providerId = id;
+        s.modal = null;
+      });
+      return id;
+    },
+    updateProvider: (providerId, fields) =>
+      set((s) => {
+        const bot = currentBot(s);
+        const item = bot?.defs.providers.find((p) => p.id === providerId);
+        if (!bot || !item) return;
         const changed = (
           Object.keys(fields) as (keyof typeof fields)[]
-        ).some((k) => fields[k] !== item[k]);
+        ).some((k) => JSON.stringify(fields[k]) !== JSON.stringify(item[k]));
         if (changed) {
           markOverrideOn(bot, "providers:" + item.id);
           Object.assign(item, fields);
         }
-        s.modal = null;
       }),
     deleteProvider: (providerId) =>
       set((s) => {
@@ -485,7 +531,64 @@ export const useAppStore = create<AppState>()(
           markOverrideOn(bot, "tiers:" + tier.id);
           tier.routes = tier.routes.filter((r) => !ids.has(r.modelId));
         }
+        if (
+          bot.modelRef.startsWith("model:") &&
+          ids.has(bot.modelRef.slice(6))
+        )
+          bot.modelRef = "";
+        if (s.providerId === providerId) s.providerId = null;
         s.modal = null;
+        s.panelPath = s.panelPath.filter((key) => key !== "provider");
+      }),
+    setProviderAuth: (providerId, method) =>
+      set((s) => {
+        const bot = currentBot(s);
+        const item = bot?.defs.providers.find((p) => p.id === providerId);
+        if (!bot || !item || item.authMethod === method) return;
+        markOverrideOn(bot, "providers:" + item.id);
+        item.authMethod = method;
+        if (method !== "api_key") item.apiKey = "";
+        if (method !== "oauth") item.loginState = "idle";
+      }),
+    setProviderApiKey: (providerId, apiKey) =>
+      set((s) => {
+        const bot = currentBot(s);
+        const item = bot?.defs.providers.find((p) => p.id === providerId);
+        if (!bot || !item) return;
+        markOverrideOn(bot, "providers:" + item.id);
+        item.apiKey = apiKey;
+      }),
+    startProviderLogin: (providerId) =>
+      set((s) => {
+        const bot = currentBot(s);
+        const item = bot?.defs.providers.find((p) => p.id === providerId);
+        if (!bot || !item) return;
+        markOverrideOn(bot, "providers:" + item.id);
+        item.loginState = "waiting";
+      }),
+    finishProviderLogin: (providerId) =>
+      set((s) => {
+        const bot = currentBot(s);
+        const item = bot?.defs.providers.find((p) => p.id === providerId);
+        if (!bot || !item) return;
+        markOverrideOn(bot, "providers:" + item.id);
+        item.loginState = "connected";
+      }),
+    cancelProviderLogin: (providerId) =>
+      set((s) => {
+        const bot = currentBot(s);
+        const item = bot?.defs.providers.find((p) => p.id === providerId);
+        if (!bot || !item) return;
+        markOverrideOn(bot, "providers:" + item.id);
+        item.loginState = "idle";
+      }),
+    logoutProvider: (providerId) =>
+      set((s) => {
+        const bot = currentBot(s);
+        const item = bot?.defs.providers.find((p) => p.id === providerId);
+        if (!bot || !item) return;
+        markOverrideOn(bot, "providers:" + item.id);
+        item.loginState = "idle";
       }),
     saveProviderModel: (providerId, modelId, fields) =>
       set((s) => {
@@ -493,19 +596,12 @@ export const useAppStore = create<AppState>()(
         if (!bot) return;
         const provider = bot.defs.providers.find((p) => p.id === providerId);
         if (!provider) return;
+        markOverrideOn(bot, "providers:" + provider.id);
         if (!modelId) {
-          markOverrideOn(bot, "providers:" + provider.id);
           provider.models.push({ id: uid(), ...fields });
-          s.modal = null;
-          return;
-        }
-        const item = provider.models.find((m) => m.id === modelId);
-        if (!item) return;
-        const changed = (
-          Object.keys(fields) as (keyof typeof fields)[]
-        ).some((k) => fields[k] !== item[k]);
-        if (changed) {
-          markOverrideOn(bot, "providers:" + provider.id);
+        } else {
+          const item = provider.models.find((m) => m.id === modelId);
+          if (!item) return;
           Object.assign(item, fields);
         }
         s.modal = null;
@@ -526,6 +622,7 @@ export const useAppStore = create<AppState>()(
             markOverrideOn(bot, "tiers:" + tier.id);
             tier.routes = tier.routes.filter((r) => r.modelId !== item.id);
           }
+        if (bot.modelRef === "model:" + item.id) bot.modelRef = "";
         s.modal = null;
       }),
     saveTier: (tierId, fields) =>

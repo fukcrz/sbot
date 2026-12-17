@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useAppStore, currentBot } from "../store/appStore";
 import {
+  AddProviderDialog,
   EditModelDialog,
   EditProviderDialog,
   EditTierDialog,
@@ -135,6 +136,8 @@ export function DialogHost() {
       );
     case "edit-profile":
       return <EditProfileDialog />;
+    case "add-provider":
+      return <AddProviderDialog />;
     case "edit-provider":
       return <EditProviderDialog providerId={modal.providerId} />;
     case "edit-model":

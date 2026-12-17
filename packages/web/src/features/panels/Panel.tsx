@@ -3,6 +3,7 @@ import {
   HomePanel,
   DefinitionPanel,
   ModelsPanel,
+  ProviderPanel,
   TiersPanel,
   MemoryPanel,
   SkillsPanel,
@@ -26,6 +27,8 @@ function PanelContent({ panelKey }: { panelKey: string }) {
       return <DefinitionPanel field="rules" />;
     case "models":
       return <ModelsPanel />;
+    case "provider":
+      return <ProviderPanel />;
     case "tiers":
       return <TiersPanel />;
     case "memory":

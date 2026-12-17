@@ -1,5 +1,12 @@
 import type { ProviderPreset } from "../types";
 
+export const apiProtocols: [string, string][] = [
+  ["openai-completions", "OpenAI Chat Completions"],
+  ["openai-responses", "OpenAI Responses"],
+  ["anthropic-messages", "Anthropic Messages"],
+  ["google-generative-ai", "Google Generative AI"],
+];
+
 export const providerPresets: ProviderPreset[] = [
   {
     id: "anthropic",
@@ -50,6 +57,17 @@ export const providerPresets: ProviderPreset[] = [
     auth: ["api_key"],
     models: [{ name: "DeepSeek Chat", model: "deepseek-chat" }],
   },
+  {
+    id: "ollama",
+    name: "Ollama",
+    api: "openai-completions",
+    baseUrl: "http://127.0.0.1:11434/v1",
+    auth: ["none"],
+    models: [
+      { name: "Qwen3 8B", model: "qwen3:8b" },
+      { name: "Llama 3.3", model: "llama3.3" },
+    ],
+  },
 ];
 
 export const customPreset: ProviderPreset = {
@@ -57,7 +75,7 @@ export const customPreset: ProviderPreset = {
   name: "自定义供应商",
   api: "openai-completions",
   baseUrl: "",
-  auth: ["api_key", "oauth"],
+  auth: ["api_key", "none"],
   models: [],
 };
 
