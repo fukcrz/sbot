@@ -81,7 +81,6 @@ export type ModalState =
   | { kind: "choose-model" }
   | { kind: "edit-server"; serverId?: string }
   | { kind: "confirm"; title: string; text: string; action: () => void }
-  | { kind: "edit-routine"; routineId?: string }
   | { kind: "memory-file"; path: string }
   | { kind: "skill-file"; path: string; skillId: string }
   | { kind: "inherit-links" }
@@ -212,12 +211,6 @@ export interface AppState {
   deleteMemoryFile: (path: string) => void;
 
   // automation
-  saveRoutine: (
-    routineId: string | undefined,
-    fields: { name: string; schedule: string; prompt: string; enabled: boolean },
-  ) => void;
-  deleteRoutine: (routineId: string) => void;
-  runRoutine: (routineId: string) => void;
   saveHeartbeat: (enabled: boolean, minutes: number) => void;
 
   // inherit & transfer
@@ -675,46 +668,6 @@ export const useAppStore = create<AppState>()(
         s.modal = null;
       }),
 
-    saveRoutine: (routineId, fields) =>
-      set((s) => {
-        const bot = currentBot(s);
-        if (!bot) return;
-        if (!routineId) {
-          bot.routines.push({ id: uid(), ...fields });
-        } else {
-          const r = bot.routines.find((x) => x.id === routineId);
-          if (r) bot.routines.splice(bot.routines.indexOf(r), 1, {
-            id: r.id,
-            ...fields,
-          });
-        }
-        s.modal = null;
-      }),
-    deleteRoutine: (routineId) =>
-      set((s) => {
-        const bot = currentBot(s);
-        if (!bot) return;
-        const index = bot.routines.findIndex((x) => x.id === routineId);
-        if (index >= 0) bot.routines.splice(index, 1);
-        s.modal = null;
-      }),
-    runRoutine: (routineId) => {
-      let title = "";
-      set((s) => {
-        const bot = currentBot(s);
-        const r = bot?.routines.find((x) => x.id === routineId);
-        if (!bot || !r) return;
-        title = r.name;
-        bot.history.unshift({
-          id: uid(),
-          time: "今天 " + clock(),
-          title: r.name,
-          status: "运行中",
-        });
-        s.modal = null;
-      });
-      if (title) get().showToast("已开始运行 " + title);
-    },
     saveHeartbeat: (enabled, minutes) =>
       set((s) => {
         const bot = currentBot(s);

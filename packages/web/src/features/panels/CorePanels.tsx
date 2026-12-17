@@ -5,7 +5,6 @@ import type {
   ProviderAuthMethod,
   ProviderConfig,
   ProviderHeader,
-  Routine,
   TierRoute,
 } from "../../types";
 import { Icon } from "../../components/Icon";
@@ -1576,35 +1575,22 @@ export function RoutinesPanel() {
       {b.routines.length ? (
         <div className="group">
           {b.routines.map((r) => (
-            <button
-              key={r.id}
-              type="button"
-              className="row"
-              onClick={() =>
-                state.openModal({ kind: "edit-routine", routineId: r.id })
-              }
-            >
+            <div key={r.id} className="row">
               <Icon name="calendar-clock" />
-              <span className="grow">
+              <span className="grow" style={{ overflowWrap: "anywhere" }}>
                 {r.name}
                 <small>{r.schedule}</small>
               </span>
               {!r.enabled && <span className="tag">已暂停</span>}
-              <Icon name="chevron-right" />
-            </button>
+            </div>
           ))}
         </div>
       ) : (
-        <div className="empty">暂无 Routine</div>
+        <div className="empty">这个 Bot 还没有 Routine</div>
       )}
-      <button
-        type="button"
-        className="secondary"
-        onClick={() => state.openModal({ kind: "edit-routine" })}
-      >
-        <Icon name="plus" />
-        添加 Routine
-      </button>
+      {addButton("添加 Routine", () =>
+        askBotInChat(state, bot.id, bot.draft || "", "添加一个 Routine："),
+      )}
       <div className="group">
         <Row
           symbol="history"
@@ -1614,92 +1600,6 @@ export function RoutinesPanel() {
         />
       </div>
     </>
-  );
-}
-
-export function EditRoutineDialog({ routineId }: { routineId?: string }) {
-  const state = useAppStore();
-  const bot = currentBot(state);
-  const r = bot?.routines.find((x) => x.id === routineId);
-  const v: Partial<Routine> = r || { enabled: true };
-  const [name, setName] = useState(v.name || "");
-  const [schedule, setSchedule] = useState(v.schedule || "每天 09:00");
-  const [prompt, setPrompt] = useState(v.prompt || "");
-  const [enabled, setEnabled] = useState(!!v.enabled);
-  if (!bot) return null;
-
-  return (
-    <DialogShell
-      title={r ? "编辑 Routine" : "添加 Routine"}
-      onSave={() => {
-        state.saveRoutine(routineId, { name, schedule, prompt, enabled });
-      }}
-    >
-      <label className="field">
-        <span>名称</span>
-        <input
-          name="name"
-          type="text"
-          required
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-        />
-      </label>
-      <label className="field">
-        <span>时间</span>
-        <input
-          name="schedule"
-          type="text"
-          required
-          value={schedule}
-          onChange={(e) => setSchedule(e.target.value)}
-        />
-      </label>
-      <label className="field">
-        <span>内容</span>
-        <textarea
-          name="prompt"
-          className="editor"
-          required
-          value={prompt}
-          onChange={(e) => setPrompt(e.target.value)}
-        />
-      </label>
-      <label className="check">
-        <input
-          type="checkbox"
-          name="enabled"
-          checked={enabled}
-          onChange={(e) => setEnabled(e.target.checked)}
-        />
-        启用
-      </label>
-      {r && (
-        <>
-          <button
-            type="button"
-            className="secondary"
-            id="runRoutine"
-            onClick={() => state.runRoutine(r.id)}
-          >
-            <Icon name="play" />
-            立即运行
-          </button>
-          <button
-            type="button"
-            className="quiet danger"
-            id="removeRoutine"
-            onClick={() =>
-              state.confirmDelete("删除 Routine？", `将删除「${r.name}」。`, () =>
-                state.deleteRoutine(r.id),
-              )
-            }
-          >
-            删除 Routine
-          </button>
-        </>
-      )}
-    </DialogShell>
   );
 }
 

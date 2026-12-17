@@ -8,7 +8,6 @@ import {
   ChooseModelDialog,
   MemoryFileDialog,
   SkillFileDialog,
-  EditRoutineDialog,
 } from "./panels/CorePanels";
 import {
   NewBotDialog,
@@ -161,8 +160,6 @@ export function DialogHost() {
           action={modal.action}
         />
       );
-    case "edit-routine":
-      return <EditRoutineDialog routineId={modal.routineId} />;
     case "memory-file":
       return <MemoryFileDialog path={modal.path} />;
     case "skill-file":
