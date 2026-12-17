@@ -12,10 +12,11 @@ packages/
 ├── runtime/     单个 Bot 的 Pi Durable Harness、模型接线、用量采集、Worker 生命周期
 ├── bot-core/    Bot 定义、继承、工具、Routine 与服务编排
 ├── backend/     HTTP API、watch、附件与静态资源
-└── web/         Web 界面
+├── web/         Web 界面
+└── desktop/     Windows/Electron 客户端壳（见 packages/desktop/README.md）
 ```
 
-`packages/desktop`（Electron/Windows 壳）尚未实现；Web 客户端已预留 Electron 预加载桥的调用位。
+`packages/desktop` 启动本地后端（`node --import tsx packages/backend/src/index.ts`）并把 Web UI 作为窗口加载，同时通过预加载桥提供同机文件路径（`window.sbotDesktop.getPathForFile`）。
 
 数据目录（`SBOT_DATA_DIR`，默认 `./sbot-data`）：
 
@@ -41,6 +42,7 @@ sbot-data/
 npm install --include=dev
 npm run dev:backend     # http://127.0.0.1:37459，同时托管 packages/web/dist
 npm run dev:web         # Vite 开发服务 http://127.0.0.1:37458
+npm run desktop         # Electron 客户端（自动启动或复用本地后端）
 ```
 
 环境变量：

@@ -22,5 +22,5 @@
 - [x] `packages/web`：接入真实 API + watch、清除原型数据
 - [x] 端到端联调：真实模型 Bot 对话、流式、Worker、提问、重启恢复、删除、继承、Routine、附件、用量
 - [x] 视觉验收：桌面 1440×900 与移动 390×844 截图（结论见 `docs/验收记录.md`）
-- [ ] `packages/desktop`：Electron 客户端（未实现，低优先级）
+- [x] `packages/desktop`：Electron 客户端壳（启动/复用本地后端、预加载文件路径桥、自检截图）
 - [x] 文档同步（README、技术方案、接口契约、运行验证记录、验收记录、未确认业务规则）

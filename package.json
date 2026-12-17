@@ -9,6 +9,7 @@
   "scripts": {
     "dev:web": "npm run dev -w @sbot/web",
     "dev:backend": "npm run dev -w @sbot/backend",
+    "desktop": "electron packages/desktop/main.js",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "build": "npm run build --workspaces --if-present"
   },
@@ -26,6 +27,7 @@
   "devDependencies": {
     "@types/node": "^24.19.5",
     "@types/ws": "^8.18.2",
+    "electron": "^45.8.1",
     "tsx": "^4.23.16",
     "typescript": "^5.9.3"
   },
