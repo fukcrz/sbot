@@ -89,6 +89,7 @@ export function createBotActions(set: StoreSet, get: StoreGet) {
         case "home":
         case "models":
         case "provider":
+        case "usage":
           if (!bot.providersLoaded) await get().loadProviders(botId);
           break;
         case "memory":

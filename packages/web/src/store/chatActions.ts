@@ -81,19 +81,14 @@ export function createChatActions(set: StoreSet, get: StoreGet) {
       set((s) => {
         const bot = findBot(s, serverId, botId);
         if (!bot || !bot.messagesLoaded) return;
-        const latestIds = new Set(latest.map((m) => m.id));
-        const latestFirstTime = latest[0]?.time || "";
-        const older = bot.messages.filter(
-          (m) =>
-            !latestIds.has(m.id) &&
-            !m.streaming &&
-            (!latestFirstTime || m.time < latestFirstTime),
+        const byId = new Map<string, MessageView>();
+        for (const m of bot.messages) byId.set(m.id, m);
+        for (const m of latest) byId.set(m.id, m);
+        const merged = [...byId.values()].sort((a, b) =>
+          a.time < b.time ? -1 : a.time > b.time ? 1 : 0,
         );
-        const streaming = bot.messages.filter(
-          (m) => m.streaming && !latestIds.has(m.id),
-        );
-        bot.messages = [...older, ...latest, ...streaming];
-        if (!older.length) bot.hasMore = page.hasMore;
+        bot.messages = merged;
+        bot.hasMore = page.hasMore;
       });
     } catch {
       // 静默失败：watch 事件或下次加载会补齐

@@ -1,7 +1,24 @@
 import { useEffect } from "react";
 import { useAppStore, currentBot } from "../../store/appStore";
 import { CustomSelect } from "../../components/CustomSelect";
-import type { SelectOption, UsageRange } from "../../types";
+import type { Bot, SelectOption, UsageRange } from "../../types";
+
+/** 将用量记录里的实际调用标识映射为界面上的「供应商名/模型名」 */
+function usageModelLabel(bot: Bot, providerKey: string, modelKey: string) {
+  const raw = `${providerKey}/${modelKey}`;
+  if (!bot.providers.length) return raw;
+  const id = providerKey.includes(":")
+    ? providerKey.slice(providerKey.lastIndexOf(":") + 1)
+    : providerKey;
+  const provider = bot.providers.find(
+    (item) => item.id === providerKey || item.id === id,
+  );
+  if (!provider) return raw;
+  const model = provider.models.find(
+    (item) => item.model === modelKey || item.id === modelKey,
+  );
+  return `${provider.name}/${model?.name || modelKey}`;
+}
 
 const rangeOptions: SelectOption[] = [
   ["today", "今天"],
@@ -231,7 +248,7 @@ export function UsagePanel() {
           summary.models.map((m) => (
             <div className="usageRow" key={`${m.provider}/${m.model}`}>
               <span className="grow">
-                {m.provider}/{m.model}
+                {usageModelLabel(bot, m.provider, m.model)}
                 <small>
                   输入 {formatToken(m.input)} · 输出 {formatToken(m.output)}
                 </small>

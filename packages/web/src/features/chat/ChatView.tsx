@@ -40,7 +40,7 @@ function MessageAttachments({
   return (
     <>
       {images.length > 0 && (
-        <div className="gallery">
+        <div className={images.length === 1 ? "gallery single" : "gallery"}>
           {images.map((att, index) => (
             <button
               key={att.id || index}

@@ -658,7 +658,7 @@ article[data-flash] .msgMedia {
   border-radius: 16px;
   overflow: hidden;
 }
-article:has(.gallery) {
+article:has(.gallery:not(.single)) {
   width: 480px;
 }
 .gallery button {
@@ -675,6 +675,23 @@ article:has(.gallery) {
 }
 .gallery button:only-child {
   grid-column: span 2;
+}
+.gallery.single {
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+}
+.gallery.single button {
+  display: block;
+  max-width: 100%;
+}
+.gallery.single img {
+  display: block;
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: min(360px, 48vh);
+  object-fit: contain;
 }
 .question {
   margin-top: 16px;
@@ -1025,6 +1042,33 @@ article:has(.gallery) {
   background: var(--panel);
   border-left: 1px solid var(--line);
   flex: none;
+  position: relative;
+}
+#panel::after {
+  content: "";
+  position: absolute;
+  left: 1px;
+  right: 0;
+  bottom: 0;
+  height: 44px;
+  background: linear-gradient(to top, var(--panel) 18%, transparent);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.15s;
+}
+#panel[data-scroll-down]::after {
+  opacity: 1;
+}
+#panelBody {
+  scrollbar-width: thin;
+  scrollbar-color: var(--stroke) transparent;
+}
+#panelBody::-webkit-scrollbar {
+  width: 6px;
+}
+#panelBody::-webkit-scrollbar-thumb {
+  background: var(--stroke);
+  border-radius: 3px;
 }
 #panelBody,
 #modalBody {
@@ -1680,6 +1724,29 @@ footer {
   }
   #panel {
     width: 100%;
+  }
+  #panel > header {
+    height: 46px;
+  }
+  #panelBody {
+    padding: 10px 12px max(12px, env(safe-area-inset-bottom));
+    gap: 10px;
+  }
+  #panel .profile {
+    padding: 2px 4px 4px;
+  }
+  #panel .profile .face {
+    font-size: 52px;
+  }
+  #panel .profile strong {
+    margin: 4px 0 0;
+  }
+  #panel .profile .secondary {
+    margin-top: 8px;
+  }
+  #panel .row {
+    min-height: 42px;
+    padding: 9px 12px;
   }
   #messages {
     padding: 14px 12px;
