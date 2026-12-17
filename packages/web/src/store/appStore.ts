@@ -84,7 +84,6 @@ export type ModalState =
   | { kind: "edit-routine"; routineId?: string }
   | { kind: "memory-file"; path: string }
   | { kind: "skill-file"; path: string; skillId: string }
-  | { kind: "edit-skill"; skillId?: string }
   | { kind: "inherit-links" }
   | { kind: "search-chat" }
   | { kind: "download-path" };
@@ -211,19 +210,6 @@ export interface AppState {
   setSkillId: (id: string | null) => void;
   saveMemoryFile: (originalPath: string, nextPath: string, content: string) => void;
   deleteMemoryFile: (path: string) => void;
-  saveSkill: (
-    skillId: string | undefined,
-    fields: { name: string; description: string },
-    initialContent?: string,
-  ) => void;
-  deleteSkill: (skillId: string) => void;
-  saveSkillFile: (
-    skillId: string,
-    originalPath: string,
-    nextPath: string,
-    content: string,
-  ) => void;
-  deleteSkillFile: (skillId: string, path: string) => void;
 
   // automation
   saveRoutine: (
@@ -686,63 +672,6 @@ export const useAppStore = create<AppState>()(
         if (!bot) return;
         const index = bot.memory.findIndex((f) => f.name === path);
         if (index >= 0) bot.memory.splice(index, 1);
-        s.modal = null;
-      }),
-    saveSkill: (skillId, fields, initialContent) =>
-      set((s) => {
-        const bot = currentBot(s);
-        if (!bot) return;
-        const list = bot.defs.skills;
-        if (!skillId) {
-          list.push({
-            id: uid(),
-            name: fields.name,
-            description: fields.description,
-            files: { "SKILL.md": initialContent || "" },
-          });
-          return;
-        }
-        const skill = list.find((x) => x.id === skillId);
-        if (!skill) return;
-        if (
-          skill.name !== fields.name ||
-          skill.description !== fields.description
-        ) {
-          markOverrideOn(bot, `skills:${skill.id}`);
-          Object.assign(skill, fields);
-        }
-      }),
-    deleteSkill: (skillId) =>
-      set((s) => {
-        const bot = currentBot(s);
-        if (!bot) return;
-        const list = bot.defs.skills;
-        const skill = list.find((x) => x.id === skillId);
-        if (!skill) return;
-        markOverrideOn(bot, `skills:${skill.id}`);
-        list.splice(list.indexOf(skill), 1);
-        s.modal = null;
-        s.panelPath.pop();
-      }),
-    saveSkillFile: (skillId, originalPath, nextPath, content) =>
-      set((s) => {
-        const bot = currentBot(s);
-        if (!bot) return;
-        const skill = bot.defs.skills.find((x) => x.id === skillId);
-        if (!skill) return;
-        markOverrideOn(bot, `skills:${skillId}`);
-        if (originalPath !== nextPath) delete skill.files[originalPath];
-        skill.files = { ...skill.files, [nextPath]: content };
-        s.modal = null;
-      }),
-    deleteSkillFile: (skillId, path) =>
-      set((s) => {
-        const bot = currentBot(s);
-        if (!bot) return;
-        const skill = bot.defs.skills.find((x) => x.id === skillId);
-        if (!skill) return;
-        markOverrideOn(bot, `skills:${skillId}`);
-        delete skill.files[path];
         s.modal = null;
       }),
 

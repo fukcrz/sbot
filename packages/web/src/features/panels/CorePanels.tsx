@@ -1289,64 +1289,23 @@ export function MemoryPanel() {
   );
 }
 
-interface FileEditorProps {
-  mode: "memory" | "skill";
-  skillId?: string;
-  path: string;
-}
-
-function FileEditorDialog({ mode, skillId, path }: FileEditorProps) {
+export function MemoryFileDialog({ path }: { path: string }) {
   const state = useAppStore();
   const bot = currentBot(state);
-  const skill =
-    mode === "skill"
-      ? bot?.defs.skills.find((s) => s.id === skillId)
-      : undefined;
   const memory = bot?.memory || [];
-  const record =
-    mode === "memory" ? memory.find((f) => f.name === path) : undefined;
-  const exists =
-    mode === "skill"
-      ? !!skill && Object.hasOwn(skill.files, path)
-      : !!record;
-  const fixed =
-    mode === "skill" ? path === SKILL_ENTRY : Object.hasOwn(coreMemory, path);
-  const initialContent =
-    mode === "skill"
-      ? skill?.files[path] || ""
-      : record?.content || "";
-  const title =
-    mode === "skill"
-      ? fixed
-        ? SKILL_ENTRY
-        : exists
-          ? "编辑文件"
-          : "添加文件"
-      : fixed
-        ? coreMemory[path]
-        : exists
-          ? "编辑文件"
-          : "添加主题文件";
+  const record = memory.find((f) => f.name === path);
+  const exists = !!record;
+  const fixed = Object.hasOwn(coreMemory, path);
+  const initialContent = record?.content || "";
+  const title = fixed
+    ? coreMemory[path]
+    : exists
+      ? "编辑文件"
+      : "添加主题文件";
 
   const [filePath, setFilePath] = useState(path);
   const [content, setContent] = useState(initialContent);
   if (!bot) return null;
-
-  const canDelete =
-    exists && !(mode === "skill" && fixed);
-
-  const remove = () => {
-    state.confirmDelete(
-      "删除文件？",
-      mode === "skill"
-        ? "该文件将从 Skill 中移除。"
-        : "该文件将从当前 Bot 的记忆中移除。",
-      () => {
-        if (mode === "skill" && skillId) state.deleteSkillFile(skillId, path);
-        else state.deleteMemoryFile(path);
-      },
-    );
-  };
 
   return (
     <DialogShell
@@ -1360,39 +1319,32 @@ function FileEditorDialog({ mode, skillId, path }: FileEditorProps) {
           state.showToast("请填写相对路径和文件名");
           return false;
         }
-        if (mode === "memory" && !/\.md$/i.test(next)) next += ".md";
+        if (!/\.md$/i.test(next)) next += ".md";
         if (!fixed) {
-          const names =
-            mode === "skill" && skill
-              ? Object.keys(skill.files)
-              : memory.map((f) => f.name);
+          const names = memory.map((f) => f.name);
           const key = next.toLowerCase();
-          const reserved =
-            mode === "skill" ? [SKILL_ENTRY] : Object.keys(coreMemory);
           if (
-            [...names.filter((n) => n !== path), ...reserved].some((n) => {
-              const other = n.toLowerCase();
-              return (
-                key === other ||
-                key.startsWith(other + "/") ||
-                other.startsWith(key + "/")
-              );
-            })
+            [...names.filter((n) => n !== path), ...Object.keys(coreMemory)].some(
+              (n) => {
+                const other = n.toLowerCase();
+                return (
+                  key === other ||
+                  key.startsWith(other + "/") ||
+                  other.startsWith(key + "/")
+                );
+              },
+            )
           ) {
             state.showToast("文件路径冲突，请换个名称");
             return false;
           }
         }
         if (exists && path === next && content === initialContent) return;
-        if (mode === "skill" && skillId)
-          state.saveSkillFile(skillId, path, next, content);
-        else state.saveMemoryFile(path, next, content);
+        state.saveMemoryFile(path, next, content);
       }}
     >
       {fixed ? (
-        mode === "skill" ? null : (
-          <span className="muted">{path}</span>
-        )
+        <span className="muted">{path}</span>
       ) : (
         <label className="field">
           <span>文件路径</span>
@@ -1401,7 +1353,7 @@ function FileEditorDialog({ mode, skillId, path }: FileEditorProps) {
             type="text"
             required
             value={filePath}
-            placeholder={mode === "skill" ? "scripts/main.js" : "项目/运行记录.md"}
+            placeholder="项目/运行记录.md"
             onChange={(e) => setFilePath(e.target.value)}
           />
         </label>
@@ -1416,12 +1368,18 @@ function FileEditorDialog({ mode, skillId, path }: FileEditorProps) {
           onChange={(e) => setContent(e.target.value)}
         />
       </label>
-      {canDelete && (
+      {exists && !fixed && (
         <button
           type="button"
           className="quiet danger"
           id="deleteBotFile"
-          onClick={remove}
+          onClick={() =>
+            state.confirmDelete(
+              "删除文件？",
+              "该文件将从当前 Bot 的记忆中移除。",
+              () => state.deleteMemoryFile(path),
+            )
+          }
         >
           删除文件
         </button>
@@ -1430,8 +1388,27 @@ function FileEditorDialog({ mode, skillId, path }: FileEditorProps) {
   );
 }
 
-export function MemoryFileDialog({ path }: { path: string }) {
-  return <FileEditorDialog mode="memory" path={path} />;
+/** Closes the panel, prefills the bot chat prompt, and focuses it. */
+function askBotInChat(
+  state: AppState,
+  botId: string,
+  draft: string,
+  text: string,
+) {
+  const trimmed = draft.replace(/\s+$/, "");
+  const next = trimmed
+    ? trimmed.split("\n").includes(text)
+      ? trimmed
+      : `${trimmed}\n${text}`
+    : text;
+  state.setBotDraft(botId, next);
+  state.closePanel();
+  requestAnimationFrame(() => {
+    const box = document.getElementById("prompt");
+    if (!(box instanceof HTMLTextAreaElement)) return;
+    box.focus();
+    box.setSelectionRange(next.length, next.length);
+  });
 }
 
 export function SkillsPanel() {
@@ -1475,7 +1452,7 @@ export function SkillsPanel() {
         <div className="empty">这个 Bot 还没有 Skill</div>
       )}
       {addButton("添加 Skill", () =>
-        state.openModal({ kind: "edit-skill" }),
+        askBotInChat(state, bot.id, bot.draft || "", "添加一个 Skill："),
       )}
     </>
   );
@@ -1495,15 +1472,6 @@ export function SkillFilesPanel() {
           <strong>{skill.name}</strong>
           <small>{skill.description}</small>
         </div>
-        <button
-          type="button"
-          className="secondary"
-          onClick={() =>
-            state.openModal({ kind: "edit-skill", skillId: skill.id })
-          }
-        >
-          编辑
-        </button>
       </div>
       <div className="group">
         <FileRow
@@ -1530,94 +1498,7 @@ export function SkillFilesPanel() {
       ) : (
         <div className="empty">还没有配套文件</div>
       )}
-      {addButton("添加文件", () =>
-        state.openModal({ kind: "skill-file", skillId: skill.id, path: "" }),
-      )}
-      <button
-        type="button"
-        className="quiet danger"
-        onClick={() =>
-          state.confirmDelete(
-            "删除 Skill？",
-            "将同时删除说明、脚本和配套文件。",
-            () => state.deleteSkill(skill.id),
-          )
-        }
-      >
-        删除 Skill
-      </button>
     </>
-  );
-}
-
-export function EditSkillDialog({ skillId }: { skillId?: string }) {
-  const state = useAppStore();
-  const bot = currentBot(state);
-  const skill = bot?.defs.skills.find((s) => s.id === skillId);
-  const [name, setName] = useState(skill?.name || "");
-  const [description, setDescription] = useState(skill?.description || "");
-  const [content, setContent] = useState("");
-  if (!bot) return null;
-  const list = bot.defs.skills;
-
-  return (
-    <DialogShell
-      title={skill ? "编辑 Skill" : "添加 Skill"}
-      saveLabel={skill ? "保存" : "添加"}
-      onSave={() => {
-        const trimmedName = name.trim();
-        const trimmedDescription = description.trim();
-        if (!trimmedName) {
-          state.showToast("请输入名称");
-          return false;
-        }
-        if (
-          list.some(
-            (s) =>
-              s !== skill && s.name.toLowerCase() === trimmedName.toLowerCase(),
-          )
-        ) {
-          state.showToast("已有同名 Skill");
-          return false;
-        }
-        state.saveSkill(
-          skillId,
-          { name: trimmedName, description: trimmedDescription },
-          content,
-        );
-      }}
-    >
-      <label className="field">
-        <span>名称</span>
-        <input
-          required
-          name="skillName"
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-        />
-      </label>
-      <label className="field">
-        <span>描述</span>
-        <textarea
-          name="description"
-          style={{ height: 72 }}
-          value={description}
-          onChange={(e) => setDescription(e.target.value)}
-        />
-      </label>
-      {!skill && (
-        <label className="field">
-          <span>SKILL.md</span>
-          <textarea
-            required
-            name="content"
-            placeholder="何时使用、如何执行"
-            value={content}
-            onChange={(e) => setContent(e.target.value)}
-          />
-        </label>
-      )}
-    </DialogShell>
   );
 }
 
@@ -1628,7 +1509,23 @@ export function SkillFileDialog({
   skillId: string;
   path: string;
 }) {
-  return <FileEditorDialog mode="skill" skillId={skillId} path={path} />;
+  const bot = useAppStore(currentBot);
+  const skill = bot?.defs.skills.find((s) => s.id === skillId);
+  if (!skill) return null;
+  return (
+    <DialogShell
+      title={path === SKILL_ENTRY ? SKILL_ENTRY : path}
+      hideFooter
+    >
+      <textarea
+        className="editor"
+        name="content"
+        readOnly
+        spellCheck={false}
+        value={skill.files[path] || ""}
+      />
+    </DialogShell>
+  );
 }
 
 export function McpPanel() {
@@ -1656,10 +1553,22 @@ export function McpPanel() {
       </div>
     );
   });
-  return rows.length ? (
-    <div className="group">{rows}</div>
-  ) : (
-    <div className="empty">这个 Bot 还没有 MCP</div>
+  return (
+    <>
+      {rows.length ? (
+        <div className="group">{rows}</div>
+      ) : (
+        <div className="empty">这个 Bot 还没有 MCP</div>
+      )}
+      {addButton("添加 MCP", () =>
+        askBotInChat(
+          state,
+          bot.id,
+          bot.draft || "",
+          "添加一个 MCP 服务器：",
+        ),
+      )}
+    </>
   );
 }
 

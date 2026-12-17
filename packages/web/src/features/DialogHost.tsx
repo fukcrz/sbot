@@ -8,7 +8,6 @@ import {
   ChooseModelDialog,
   MemoryFileDialog,
   SkillFileDialog,
-  EditSkillDialog,
   EditRoutineDialog,
 } from "./panels/CorePanels";
 import {
@@ -168,8 +167,6 @@ export function DialogHost() {
       return <MemoryFileDialog path={modal.path} />;
     case "skill-file":
       return <SkillFileDialog skillId={modal.skillId} path={modal.path} />;
-    case "edit-skill":
-      return <EditSkillDialog skillId={modal.skillId} />;
     case "inherit-links":
       return <InheritLinksDialog />;
     case "search-chat":
