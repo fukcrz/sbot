@@ -1,35 +1,38 @@
-import type { BotDefs } from "../../../types";
-import {
-  definitionKeys,
-  keysFor,
-  kinds,
-  nameFor,
-} from "../../../lib/inherit";
-
-const kindTitles: Record<string, string> = {
-  providers: "供应商",
-  skills: "Skill",
-};
+import type { TransferItem } from "../../../lib/inherit";
 
 interface Props {
-  source: { defs?: Partial<BotDefs> };
+  items: TransferItem[];
   selected: string[];
   onChange: (selected: string[]) => void;
 }
 
-export function TransferChoices({ source, selected, onChange }: Props) {
-  const allKeys = keysFor(source);
+const groupDefs = [
+  {
+    id: "identity",
+    title: "身份与规则",
+    match: (key: string) => key === "soul" || key === "rules",
+  },
+  {
+    id: "providers",
+    title: "供应商",
+    match: (key: string) => key.startsWith("providers:"),
+  },
+  {
+    id: "skills",
+    title: "Skill",
+    match: (key: string) => key.startsWith("skills:"),
+  },
+];
+
+export function TransferChoices({ items, selected, onChange }: Props) {
+  const allKeys = items.map((item) => item.key);
   const selectedSet = new Set(selected);
-  const groups: { id: string; title: string; keys: string[] }[] = [
-    { id: "identity", title: "身份与规则", keys: [...definitionKeys] },
-    ...kinds.map((kind) => ({
-      id: kind,
-      title: kindTitles[kind],
-      keys: allKeys.filter((key) => key.startsWith(kind + ":")),
-    })),
-  ];
+  const groups = groupDefs.map((def) => ({
+    id: def.id,
+    title: def.title,
+    items: items.filter((item) => def.match(item.key)),
+  }));
   const checkedCount = allKeys.filter((key) => selectedSet.has(key)).length;
-  const allChecked = checkedCount === allKeys.length && checkedCount > 0;
 
   const toggleAll = () => {
     if (checkedCount < allKeys.length) onChange([...allKeys]);
@@ -50,11 +53,12 @@ export function TransferChoices({ source, selected, onChange }: Props) {
       </header>
       <div className="transferChoiceGrid">
         {groups.map((group) => {
-          const checked = group.keys.filter((key) =>
+          const groupKeys = group.items.map((item) => item.key);
+          const checked = groupKeys.filter((key) =>
             selectedSet.has(key),
           ).length;
-          const groupAll = group.keys.length > 0 && checked === group.keys.length;
-          const groupPartial = checked > 0 && checked < group.keys.length;
+          const groupAll = groupKeys.length > 0 && checked === groupKeys.length;
+          const groupPartial = checked > 0 && checked < groupKeys.length;
           return (
             <section className="transferCategory" key={group.id}>
               <label className="transferCategoryHead">
@@ -62,13 +66,13 @@ export function TransferChoices({ source, selected, onChange }: Props) {
                   type="checkbox"
                   data-transfer-category={group.id}
                   checked={groupAll}
-                  disabled={!group.keys.length}
+                  disabled={!groupKeys.length}
                   ref={(el) => {
                     if (el) el.indeterminate = groupPartial;
                   }}
                   onChange={(e) => {
                     const next = new Set(selectedSet);
-                    for (const key of group.keys) {
+                    for (const key of groupKeys) {
                       if (e.target.checked) next.add(key);
                       else next.delete(key);
                     }
@@ -76,25 +80,25 @@ export function TransferChoices({ source, selected, onChange }: Props) {
                   }}
                 />
                 <span>{group.title}</span>
-                <small>{`${checked}/${group.keys.length}`}</small>
+                <small>{`${checked}/${groupKeys.length}`}</small>
               </label>
               <div className="transferItems">
-                {group.keys.length ? (
-                  group.keys.map((key) => (
-                    <label className="transferItem" key={key}>
+                {group.items.length ? (
+                  group.items.map((item) => (
+                    <label className="transferItem" key={item.key}>
                       <input
                         type="checkbox"
                         name="inherit-items"
-                        value={key}
-                        checked={selectedSet.has(key)}
+                        value={item.key}
+                        checked={selectedSet.has(item.key)}
                         onChange={(e) => {
                           const next = new Set(selectedSet);
-                          if (e.target.checked) next.add(key);
-                          else next.delete(key);
+                          if (e.target.checked) next.add(item.key);
+                          else next.delete(item.key);
                           onChange(allKeys.filter((k) => next.has(k)));
                         }}
                       />
-                      <span>{nameFor(key, source)}</span>
+                      <span>{item.label}</span>
                     </label>
                   ))
                 ) : (

@@ -1,8 +1,8 @@
 import type {
   Bot,
   BotStatus,
-  ProviderConfig,
   ProviderModel,
+  ProviderView,
   TaskKind,
 } from "../types";
 
@@ -24,31 +24,47 @@ export const TASK_LABEL: Record<TaskKind, string> = {
   plan: "规划",
 };
 
-export const clock = () =>
-  new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-
 export const modelLabel = (
   m: Pick<ProviderModel, "name" | "model">,
-  provider?: string,
-) => `${provider || "未指定供应商"}/${m.name || m.model || "未命名模型"}`;
+  providerName?: string,
+) => `${providerName || "未指定供应商"}/${m.name || m.model || "未命名模型"}`;
 
-export const allModels = (bot: Bot) =>
-  bot.defs.providers.flatMap((provider) =>
+export interface ModelEntry {
+  provider: ProviderView;
+  model: ProviderModel;
+}
+
+export const allModels = (providers: ProviderView[]): ModelEntry[] =>
+  providers.flatMap((provider) =>
     provider.models.map((model) => ({ provider, model })),
   );
 
-export const providerReady = (provider: ProviderConfig) =>
-  provider.authMethod === "none"
-    ? true
-    : provider.authMethod === "api_key"
-      ? !!provider.apiKey
-      : provider.loginState === "connected";
+export const providerReady = (provider: ProviderView) => {
+  if (provider.authMethod === "none") return true;
+  if (provider.authMethod === "api_key") return provider.hasApiKey;
+  return provider.loginState === "connected";
+};
 
-export const usableModels = (bot: Bot) =>
-  allModels(bot).filter(({ provider }) => providerReady(provider));
+export const usableModels = (providers: ProviderView[]): ModelEntry[] =>
+  allModels(providers).filter(({ provider }) => providerReady(provider));
 
-export const findModel = (bot: Bot, id: string) =>
-  allModels(bot).find((item) => item.model.id === id);
+export const findModel = (providers: ProviderView[], modelId: string) =>
+  allModels(providers).find((item) => item.model.id === modelId);
+
+/** Bot 主模型的展示文本；modelRef 为空或引用失效时返回 undefined */
+export function modelLabelForRef(
+  bot: Pick<Bot, "modelRef" | "providers">,
+  userLabel = false,
+): string | undefined {
+  if (!bot.modelRef.startsWith("model:")) return undefined;
+  const entry = findModel(bot.providers, bot.modelRef.slice(6));
+  if (!entry) return undefined;
+  return userLabel ? entry.model.name : modelLabel(entry.model, entry.provider.name);
+}
+
+export function hasUsableModelNotice(bot: Pick<Bot, "providers" | "providersLoaded">) {
+  return !!bot.providersLoaded && usableModels(bot.providers).length === 0;
+}
 
 export function fileKind(f: File): string | null {
   if (f.type.startsWith("image/")) return "image";
@@ -56,6 +72,14 @@ export function fileKind(f: File): string | null {
   if (f.type.startsWith("audio/")) return "audio";
   if (f.type === "application/pdf" || /\.pdf$/i.test(f.name)) return "pdf";
   return null;
+}
+
+export function kindFromName(name: string): string {
+  if (/\.(png|jpe?g|gif|webp|bmp|svg|avif)$/i.test(name)) return "image";
+  if (/\.(mp4|webm|mov|mkv|m4v)$/i.test(name)) return "video";
+  if (/\.(mp3|wav|ogg|m4a|flac|aac)$/i.test(name)) return "audio";
+  if (/\.pdf$/i.test(name)) return "pdf";
+  return "file";
 }
 
 const urls = new WeakMap<File, string>();
@@ -66,4 +90,46 @@ export function fileURL(f: File): string {
     urls.set(f, url);
   }
   return url;
+}
+
+export function formatTime(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso;
+  return date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+}
+
+export function formatDateTime(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso;
+  const now = new Date();
+  const sameDay =
+    date.getFullYear() === now.getFullYear() &&
+    date.getMonth() === now.getMonth() &&
+    date.getDate() === now.getDate();
+  if (sameDay) return formatTime(iso);
+  const sameYear = date.getFullYear() === now.getFullYear();
+  return date.toLocaleString([], {
+    ...(sameYear ? {} : { year: "numeric" }),
+    month: "numeric",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+export function dayStamp(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  const now = new Date();
+  const startOf = (d: Date) =>
+    new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const diff = Math.round((startOf(now) - startOf(date)) / 86400000);
+  if (diff === 0) return "今天";
+  if (diff === 1) return "昨天";
+  const sameYear = date.getFullYear() === now.getFullYear();
+  return date.toLocaleDateString([], {
+    ...(sameYear ? {} : { year: "numeric" }),
+    month: "numeric",
+    day: "numeric",
+  });
 }

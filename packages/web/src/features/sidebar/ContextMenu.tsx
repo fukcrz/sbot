@@ -1,6 +1,5 @@
 import { useEffect } from "react";
 import { useAppStore } from "../../store/appStore";
-import { allBots, ownerOf } from "../../lib/inherit";
 import { Icon } from "../../components/Icon";
 
 export function ContextMenu() {
@@ -23,18 +22,27 @@ export function ContextMenu() {
 
   if (!menu) return null;
   const state = useAppStore.getState();
-  const bot = allBots(state).find((b) => b.id === menu.botId);
-  if (!bot) return null;
-  const owner = ownerOf(state, bot.id);
+  const located = state.servers
+    .map((server) => ({
+      server,
+      bot: server.bots.find((b) => b.id === menu.botId),
+    }))
+    .find((item) => item.bot);
+  if (!located?.bot) return null;
+  const { server, bot } = located;
 
   const doDelete = () => {
-    const s = useAppStore.getState();
-    const current = allBots(s).find((b) => b.id === menu.botId);
-    if (!current) return;
-    const children = allBots(s).filter((item) => item.parentId === current.id);
+    const current = useAppStore.getState();
+    const target = current.servers
+      .flatMap((s) => s.bots)
+      .find((b) => b.id === menu.botId);
+    if (!target) return;
+    const children = current.servers
+      .flatMap((s) => s.bots)
+      .filter((item) => item.parentId === target.id);
     confirmDelete(
       "删除 Bot？",
-      `将删除「${current.name}」${
+      `将删除「${target.name}」${
         children.length
           ? `；其直接继承者「${children.map((item) => item.name).join("、")}」保留当前定义并解除继承`
           : ""
@@ -75,7 +83,7 @@ export function ContextMenu() {
           closeContextMenu();
           openModal({
             kind: "new-bot",
-            targetId: owner?.id || ownerOf(useAppStore.getState(), menu.botId)?.id || "",
+            targetId: server.id,
             mode: "copy",
             sourceId: menu.botId,
           });

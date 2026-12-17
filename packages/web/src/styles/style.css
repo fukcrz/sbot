@@ -1813,3 +1813,40 @@ footer {
     background: var(--panel);
   }
 }
+
+.systemNote {
+  width: fit-content;
+  max-width: 84%;
+  margin: 0 auto 16px;
+}
+.systemNoteBody {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 12px;
+  font-size: 12px;
+  color: var(--muted);
+  background: color-mix(in srgb, var(--muted) 10%, transparent);
+  text-align: center;
+}
+.systemNoteBody svg {
+  flex: none;
+}
+.loadMoreRow {
+  margin-bottom: 16px;
+}
+.loginHint {
+  display: block;
+  margin-bottom: 6px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.loginLink {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  text-decoration: none;
+  margin-bottom: 8px;
+}

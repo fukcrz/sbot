@@ -1,9 +1,9 @@
 import type { Bot, TaskKind } from "../types";
-import { BOT_STATUS_LABEL, TASK_LABEL } from "../lib/utils";
+import { BOT_STATUS_LABEL } from "../lib/utils";
 import { AvatarFigure, AVATAR_SHAPES } from "./avatarShapes";
 
 type AvatarBot = Pick<Bot, "shape" | "color"> &
-  Partial<Pick<Bot, "activity" | "unread" | "messages">>;
+  Partial<Pick<Bot, "workers" | "unread" | "messages">>;
 
 export type AvatarState = "pending" | "running" | "idle";
 
@@ -16,17 +16,18 @@ export function avatarState(
   workers: number;
   label: string;
 } {
-  const pending = !!bot.messages?.some((m) => m.question && !m.answered);
-  const task: TaskKind = bot.activity?.task ?? "chat";
-  const workers = Math.max(1, bot.activity?.workers ?? 1);
-  if (pending)
-    return { state: "pending", task, workers: 1, label: "待你回答" };
+  const pending = !!bot.messages?.some(
+    (m) => m.question && !m.question.answered,
+  );
+  const task: TaskKind = "chat";
+  const workers = Math.max(1, bot.workers ?? 1);
+  if (pending) return { state: "pending", task, workers: 1, label: "待你回答" };
   if (status === "running")
     return {
       state: "running",
       task,
       workers,
-      label: `${BOT_STATUS_LABEL.running} · ${TASK_LABEL[task]}${
+      label: `${BOT_STATUS_LABEL.running}${
         workers > 1 ? ` · ${workers} 个 Worker` : ""
       }`,
     };

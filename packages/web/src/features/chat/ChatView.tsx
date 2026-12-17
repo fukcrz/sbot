@@ -6,11 +6,17 @@ import {
   type KeyboardEvent,
 } from "react";
 import { useAppStore, currentBot } from "../../store/appStore";
-import { fileKind, fileURL, usableModels } from "../../lib/utils";
+import {
+  dayStamp,
+  fileKind,
+  fileURL,
+  formatDateTime,
+  hasUsableModelNotice,
+} from "../../lib/utils";
 import { Avatar } from "../../components/Avatar";
 import { Icon, type IconName } from "../../components/Icon";
 import { Markdown } from "./Markdown";
-import type { Message, PreviewItem } from "../../types";
+import type { Attachment, MessageView, PreviewItem } from "../../types";
 
 function MessageTools({ onCopy }: { onCopy: () => void }) {
   return (
@@ -19,6 +25,88 @@ function MessageTools({ onCopy }: { onCopy: () => void }) {
         <Icon name="copy" />
       </button>
     </div>
+  );
+}
+
+function MessageAttachments({
+  attachments,
+  onOpen,
+}: {
+  attachments: Attachment[];
+  onOpen: (items: PreviewItem[], index: number) => void;
+}) {
+  const images = attachments.filter((a) => a.kind === "image" && a.url);
+  const files = attachments.filter((a) => a.kind !== "image" || !a.url);
+  return (
+    <>
+      {images.length > 0 && (
+        <div className="gallery">
+          {images.map((att, index) => (
+            <button
+              key={att.id || index}
+              onClick={() =>
+                onOpen(
+                  images.map((item) => ({
+                    url: item.url,
+                    kind: "image",
+                    name: item.name,
+                  })),
+                  index,
+                )
+              }
+            >
+              <img src={att.url} alt={att.name || `图片 ${index + 1}`} />
+            </button>
+          ))}
+        </div>
+      )}
+      {files.map((att, index) =>
+        att.kind === "video" && att.url ? (
+          <video
+            key={att.id || index}
+            className="msgMedia"
+            controls
+            playsInline
+            src={att.url}
+          />
+        ) : att.kind === "audio" && att.url ? (
+          <audio
+            key={att.id || index}
+            className="msgMedia"
+            controls
+            src={att.url}
+          />
+        ) : att.kind === "pdf" && att.url ? (
+          <button
+            key={att.id || index}
+            className="row file"
+            onClick={() =>
+              onOpen([{ url: att.url, kind: "pdf", name: att.name }], 0)
+            }
+          >
+            <Icon name="file-text" />
+            <span className="grow">{att.name}</span>
+            <Icon name="eye" />
+          </button>
+        ) : att.url ? (
+          <a
+            key={att.id || index}
+            className="row file"
+            href={att.url}
+            download={att.name}
+          >
+            <Icon name="file-text" />
+            <span className="grow">{att.name}</span>
+            <Icon name="download" />
+          </a>
+        ) : (
+          <span key={att.id || index} className="row file">
+            <Icon name="file-text" />
+            <span className="grow">{att.name}</span>
+          </span>
+        ),
+      )}
+    </>
   );
 }
 
@@ -37,8 +125,8 @@ export function ChatView() {
   const addBotFiles = useAppStore((s) => s.addBotFiles);
   const removeBotFile = useAppStore((s) => s.removeBotFile);
   const sendMessage = useAppStore((s) => s.sendMessage);
-  const sendWithFiles = useAppStore((s) => s.sendWithFiles);
   const chooseAnswer = useAppStore((s) => s.chooseAnswer);
+  const loadMoreMessages = useAppStore((s) => s.loadMoreMessages);
 
   const logRef = useRef<HTMLDivElement>(null);
   const promptRef = useRef<HTMLTextAreaElement>(null);
@@ -49,6 +137,7 @@ export function ChatView() {
 
   const draft = bot?.draft || "";
   const draftFiles = bot?.draftFiles || [];
+  const messages = bot?.messages || [];
 
   useEffect(() => {
     nearBottom.current = true;
@@ -59,7 +148,7 @@ export function ChatView() {
   useEffect(() => {
     const log = logRef.current;
     if (log && nearBottom.current) log.scrollTop = log.scrollHeight;
-  }, [bot?.messages]);
+  }, [messages]);
 
   useEffect(() => {
     const box = promptRef.current;
@@ -131,7 +220,7 @@ export function ChatView() {
     };
   }, []);
 
-  const copyMessage = async (message: Message) => {
+  const copyMessage = async (message: MessageView) => {
     const text = message.text || "";
     try {
       if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(text);
@@ -151,15 +240,14 @@ export function ChatView() {
   };
 
   const handleSend = () => {
-    if (!bot) return;
+    if (!bot || bot.sending) return;
     if (!draftFiles.length && !draft.trim()) return;
-    if (!usableModels(bot).length) {
+    if (hasUsableModelNotice(bot)) {
       setPanel("models");
       return;
     }
     nearBottom.current = true;
-    if (draftFiles.length) sendWithFiles();
-    else sendMessage();
+    void sendMessage();
   };
 
   const onPromptKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -213,7 +301,9 @@ export function ChatView() {
         {bot && (
           <button
             id="who"
-            onClick={() => (panelPath[0] === "home" ? closePanel() : openPanel("home"))}
+            onClick={() =>
+              panelPath[0] === "home" ? closePanel() : openPanel("home")
+            }
           >
             <Avatar bot={bot} status={bot.status} />
             <span className="cut">{bot.name}</span>
@@ -247,9 +337,19 @@ export function ChatView() {
         }}
       >
         <div id="messages">
+          {bot?.hasMore && (
+            <button
+              type="button"
+              className="secondary full loadMoreRow"
+              disabled={bot.loadingMore}
+              onClick={() => void loadMoreMessages(bot.id)}
+            >
+              {bot.loadingMore ? "加载中" : "加载更早消息"}
+            </button>
+          )}
           {!bot ? (
             <div className="empty stack">
-              <span>还没有 Bot</span>
+              <span>{servers.some((s) => s.online === false) ? "未连接到服务器" : "还没有 Bot"}</span>
               <div>
                 <button
                   className="primary"
@@ -267,108 +367,73 @@ export function ChatView() {
                 </button>
               </div>
             </div>
-          ) : bot.messages.length ? (
+          ) : messages.length ? (
             <>
-              <div className="stamp">
-                {bot.messages[0].time.includes(":") ? "今天 " : ""}
-                {bot.messages[0].time}
-              </div>
-              {bot.messages.map((m, i) => {
+              <div className="stamp">{dayStamp(messages[0].time)}</div>
+              {messages.map((m, i) => {
+                const chat = m.role !== "system";
                 const tools = <MessageTools onCopy={() => copyMessage(m)} />;
                 return (
                   <article
-                    key={i}
+                    key={m.id || i}
                     data-index={i}
-                    className={m.out ? "out" : ""}
-                    title={m.time}
+                    className={
+                      m.role === "system"
+                        ? "systemNote"
+                        : m.role === "user"
+                          ? "out"
+                          : ""
+                    }
+                    title={formatDateTime(m.time)}
                   >
                     {m.wake && <div className="wake">{m.wake}</div>}
-                    {m.text && (
-                      <div className="bubbleRow">
-                        <div className="bubble">
-                          {m.out ? m.text : <Markdown text={m.text} />}
+                    {m.text &&
+                      (m.role === "system" ? (
+                        <div className="systemNoteBody">
+                          <Icon name="info" />
+                          <span>{m.text}</span>
                         </div>
-                        {tools}
-                      </div>
-                    )}
-                    {m.images && (
-                      <div className="gallery">
-                        {m.images.map((url, j) => (
-                          <button
-                            key={j}
-                            onClick={() =>
-                              openViewer(
-                                m.images!.map((u) => ({ url: u, kind: "image" })),
-                                j,
-                              )
-                            }
-                          >
-                            <img src={url} alt={`图片 ${j + 1}`} />
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                    {(m.files || []).map((f, j) =>
-                      f.kind === "video" ? (
-                        <video
-                          key={j}
-                          className="msgMedia"
-                          controls
-                          playsInline
-                          src={f.url}
-                        />
-                      ) : f.kind === "audio" ? (
-                        <audio key={j} className="msgMedia" controls src={f.url} />
-                      ) : f.kind === "pdf" ? (
-                        <button
-                          key={j}
-                          className="row file"
-                          onClick={() =>
-                            openViewer(
-                              [{ url: f.url, kind: "pdf", name: f.name }],
-                              0,
-                            )
-                          }
-                        >
-                          <Icon name="file-text" />
-                          <span className="grow">{f.name}</span>
-                          <Icon name="eye" />
-                        </button>
                       ) : (
-                        <a
-                          key={j}
-                          className="row file"
-                          href={f.url}
-                          download={f.name}
-                        >
-                          <Icon name="file-text" />
-                          <span className="grow">{f.name}</span>
-                          <Icon name="download" />
-                        </a>
-                      ),
-                    )}
-                    {m.question && (
-                      <div className="question">
-                        {m.question}
-                        {!m.answered && (
-                          <div className="line wrap">
-                            {(m.choices || []).map((c) => (
-                              <button
-                                key={c}
-                                className="secondary choice"
-                                onClick={() => chooseAnswer(bot.id, i, c)}
-                              >
-                                {c}
-                              </button>
-                            ))}
+                        <div className="bubbleRow">
+                          <div className="bubble">
+                            {m.role === "user" ? (
+                              m.text
+                            ) : (
+                              <Markdown text={m.text} />
+                            )}
                           </div>
-                        )}
+                          {chat && tools}
+                        </div>
+                      ))}
+                    {m.attachments && m.attachments.length > 0 && (
+                      <MessageAttachments
+                        attachments={m.attachments}
+                        onOpen={openViewer}
+                      />
+                    )}
+                    {m.question && !m.question.answered && (
+                      <div className="question">
+                        <div className="line wrap">
+                          {m.question.choices.map((choice) => (
+                            <button
+                              key={choice}
+                              className="secondary choice"
+                              onClick={() =>
+                                void chooseAnswer(bot.id, m.id, choice)
+                              }
+                            >
+                              {choice}
+                            </button>
+                          ))}
+                        </div>
                       </div>
                     )}
                   </article>
                 );
               })}
             </>
+          ) : !bot.messagesLoaded ? (
+            <div className="empty">加载中</div>
           ) : (
             <div className="empty">还没有消息，发条消息吧</div>
           )}
@@ -379,7 +444,7 @@ export function ChatView() {
         <span>松开添加</span>
       </div>
       <div id="composer" className="chatOnly">
-        {bot && !usableModels(bot).length && (
+        {bot && hasUsableModelNotice(bot) && (
           <button
             type="button"
             className="composerNotice"
@@ -410,7 +475,12 @@ export function ChatView() {
                   </span>
                 ) : kind === "video" ? (
                   <span className="attachmentThumb">
-                    <video src={fileURL(f) + "#t=0.1"} muted playsInline preload="metadata" />
+                    <video
+                      src={fileURL(f) + "#t=0.1"}
+                      muted
+                      playsInline
+                      preload="metadata"
+                    />
                     <Icon name="play" />
                   </span>
                 ) : iconName ? (
@@ -479,7 +549,9 @@ export function ChatView() {
             className="ib"
             id="send"
             title="发送"
-            disabled={!draft.trim() && !draftFiles.length}
+            disabled={
+              (!draft.trim() && !draftFiles.length) || !!bot?.sending
+            }
             onClick={handleSend}
           >
             <Icon name="arrow-up" />

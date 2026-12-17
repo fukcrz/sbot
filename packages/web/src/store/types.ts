@@ -1,0 +1,278 @@
+import type {
+  Bot,
+  BotSummary,
+  ContextMenuState,
+  CreateBotRequest,
+  ExportDraft,
+  InheritDraft,
+  PreviewItem,
+  ProviderAuthMethod,
+  ProviderHeader,
+  ProviderModel,
+  ProviderView,
+  SendMessageRequest,
+  Server,
+  SettingsPrefs,
+  ThemeMode,
+  UsageRange,
+} from "../types";
+import type { TransferItem } from "../lib/inherit";
+
+export type PanelKey =
+  | "home"
+  | "soul"
+  | "rules"
+  | "models"
+  | "provider"
+  | "memory"
+  | "skills"
+  | "skillFiles"
+  | "routines"
+  | "heartbeat"
+  | "inherit"
+  | "transfer"
+  | "usage";
+
+export const panelTitles: Record<PanelKey, string> = {
+  home: "Bot 资料",
+  soul: "身份",
+  rules: "工作规则",
+  models: "模型列表",
+  provider: "供应商",
+  memory: "记忆",
+  skills: "Skill",
+  skillFiles: "Skill 详情",
+  routines: "Routine",
+  heartbeat: "心跳",
+  inherit: "继承关系",
+  transfer: "导入与导出",
+  usage: "用量统计",
+};
+
+export type NewBotMode = "blank" | "copy" | "inherit" | "import";
+
+export type ModalState =
+  | {
+      kind: "new-bot";
+      targetId: string;
+      mode: NewBotMode;
+      sourceId: string;
+    }
+  | { kind: "edit-profile" }
+  | { kind: "add-provider" }
+  | { kind: "edit-provider"; providerId: string }
+  | { kind: "edit-model"; providerId: string; modelId?: string }
+  | { kind: "choose-model" }
+  | { kind: "choose-thinking" }
+  | { kind: "edit-server"; serverId?: string }
+  | {
+      kind: "confirm";
+      title: string;
+      text: string;
+      action: () => void | Promise<void>;
+    }
+  | { kind: "memory-file"; path: string }
+  | { kind: "skill-file"; path: string; skillId: string }
+  | { kind: "inherit-links" }
+  | { kind: "search-chat" }
+  | { kind: "download-path" };
+
+export const defaultPrefs: SettingsPrefs = {
+  language: "zh",
+  startup: "",
+  launch: false,
+  minimize: true,
+  accent: "#66a9ff",
+  zoom: "100",
+  size: "15px",
+  send: "enter",
+  timestamps: true,
+  images: "标准",
+  wrap: true,
+  desktop: true,
+  path: "下载",
+  ask: true,
+  copyFiles: false,
+};
+
+export type StoreSet = (updater: (state: AppState) => void) => void;
+export type StoreGet = () => AppState;
+
+export interface ProfileFields {
+  name: string;
+  role: string;
+  color: string;
+  shape: Bot["shape"];
+}
+
+export interface ProviderDraft {
+  preset: string;
+  name: string;
+  api: string;
+  baseUrl: string;
+  headers: ProviderHeader[];
+  authMethod: ProviderAuthMethod;
+}
+
+export interface ProviderEditFields {
+  name: string;
+  api: string;
+  baseUrl: string;
+  headers: ProviderHeader[];
+}
+
+export interface ModelFields {
+  name: string;
+  model: string;
+  contextWindow: number;
+  inputModalities: ProviderModel["inputModalities"];
+}
+
+export interface AppState {
+  servers: Server[];
+  theme: ThemeMode;
+  collapsed: string[];
+  currentServerId: string;
+  filter: string;
+  settings: SettingsPrefs;
+  panelPath: PanelKey[];
+  inheritDrafts: Record<string, InheritDraft>;
+  exportDrafts: Record<string, ExportDraft>;
+  definitionItems: Record<string, TransferItem[]>;
+  skillId: string | null;
+  providerId: string | null;
+  mobile: boolean;
+  compact: boolean;
+  settingsOpen: boolean;
+  modal: ModalState | null;
+  toast: string | null;
+  contextMenu: ContextMenuState | null;
+  viewer: { items: PreviewItem[]; index: number } | null;
+
+  // UI
+  setFilter: (value: string) => void;
+  toggleGroup: (id: string) => void;
+  toggleSidebar: () => void;
+  closeMobile: () => void;
+  setTheme: (theme: ThemeMode) => void;
+  openSettings: () => void;
+  closeSettings: () => void;
+  openModal: (modal: ModalState) => void;
+  closeModal: () => void;
+  confirmDelete: (
+    title: string,
+    text: string,
+    action: () => void | Promise<void>,
+  ) => void;
+  showToast: (msg: string) => void;
+  hideToast: () => void;
+  openContextMenu: (botId: string, x: number, y: number) => void;
+  closeContextMenu: () => void;
+  openViewer: (items: PreviewItem[], index: number) => void;
+  closeViewer: () => void;
+  stepViewer: (delta: number) => void;
+  setViewerIndex: (index: number) => void;
+
+  // navigation
+  selectBot: (id: string) => void;
+  openPanel: (key?: PanelKey) => void;
+  goPanel: (key: PanelKey) => void;
+  backPanel: () => void;
+  closePanel: () => void;
+  setPanel: (key: PanelKey, keepHistory?: boolean) => void;
+  openProvider: (providerId: string) => void;
+  ensurePanelData: (panelKey: PanelKey, botId: string) => Promise<void>;
+
+  // servers & settings
+  bootstrap: () => Promise<void>;
+  connectServer: (serverId: string) => Promise<void>;
+  resyncServer: (serverId: string) => Promise<void>;
+  saveServer: (
+    serverId: string | undefined,
+    fields: { name: string; url: string; secret?: string },
+  ) => void;
+  deleteServer: (serverId: string) => void;
+  moveServer: (serverId: string, direction: -1 | 1) => void;
+  updatePrefs: (patch: Partial<SettingsPrefs>) => void;
+  updateBotUsageRange: (range: UsageRange) => void;
+
+  // bots
+  createBotOnServer: (
+    serverId: string,
+    request: CreateBotRequest,
+  ) => Promise<BotSummary | undefined>;
+  updateProfile: (botId: string, fields: ProfileFields) => Promise<void>;
+  deleteBot: (botId: string) => Promise<void>;
+
+  // definitions
+  saveDefinition: (key: "soul" | "rules", value: string) => Promise<void>;
+  saveProvider: (fields: ProviderDraft) => Promise<ProviderView | undefined>;
+  updateProvider: (
+    providerId: string,
+    fields: ProviderEditFields,
+  ) => Promise<void>;
+  deleteProvider: (providerId: string) => Promise<void>;
+  setProviderAuth: (
+    providerId: string,
+    method: ProviderAuthMethod,
+  ) => Promise<void>;
+  setProviderApiKey: (providerId: string, apiKey: string) => Promise<boolean>;
+  startProviderLogin: (providerId: string) => Promise<void>;
+  finishProviderLogin: (providerId: string, code?: string) => Promise<void>;
+  cancelProviderLogin: (providerId: string) => Promise<void>;
+  logoutProvider: (providerId: string) => Promise<void>;
+  saveProviderModel: (
+    providerId: string,
+    modelId: string | undefined,
+    fields: ModelFields,
+  ) => Promise<boolean>;
+  deleteProviderModel: (providerId: string, modelId: string) => Promise<void>;
+  setBotModelRef: (ref: string) => Promise<void>;
+  setBotThinking: (level: string) => Promise<void>;
+  setSkillId: (id: string | null) => void;
+  saveMemoryFile: (
+    originalPath: string,
+    nextPath: string,
+    content: string,
+  ) => Promise<boolean>;
+  deleteMemoryFile: (path: string) => Promise<void>;
+  saveHeartbeat: (enabled: boolean, minutes: number) => Promise<void>;
+
+  // loaders
+  loadDefinition: (botId: string, key: "soul" | "rules") => Promise<void>;
+  loadProviders: (botId: string) => Promise<void>;
+  loadSkills: (botId: string) => Promise<void>;
+  loadMemory: (botId: string) => Promise<void>;
+  loadRoutines: (botId: string) => Promise<void>;
+  loadInheritance: (botId: string) => Promise<void>;
+  loadMessages: (botId: string) => Promise<void>;
+  loadMoreMessages: (botId: string) => Promise<void>;
+  loadUsage: (botId: string, range: UsageRange) => Promise<void>;
+  getTransferItems: (
+    serverId: string,
+    botId: string,
+  ) => Promise<TransferItem[]>;
+
+  // inherit & transfer
+  setInheritDraftParent: (parentId: string) => Promise<void>;
+  setInheritDraftLinks: (links: string[]) => void;
+  saveInherit: () => Promise<void>;
+  resetOverride: (key: string) => Promise<void>;
+  setExportDeselected: (botId: string, deselected: string[]) => void;
+  setExportIncludeKey: (botId: string, includeKey: boolean) => void;
+  exportBot: (botId: string) => Promise<void>;
+
+  // chat
+  setBotDraft: (botId: string, draft: string) => void;
+  addBotFiles: (botId: string, files: File[]) => void;
+  removeBotFile: (botId: string, index: number) => void;
+  sendMessage: () => Promise<void>;
+  sendWithFiles: () => Promise<void>;
+  chooseAnswer: (
+    botId: string,
+    messageId: string,
+    choice: string,
+  ) => Promise<void>;
+}
+
+export type SendInput = SendMessageRequest;

@@ -1,80 +1,7 @@
+import { useEffect } from "react";
 import { useAppStore, currentBot } from "../../store/appStore";
 import { CustomSelect } from "../../components/CustomSelect";
-import type { SelectOption } from "../../types";
-
-interface UsageSpec {
-  label: string;
-  chartTitle: string;
-  labels: string[];
-  input?: number[];
-  output?: number[];
-  totalInput?: number;
-  totalOutput?: number;
-  phase?: number;
-  unknown: number;
-}
-
-const specs: Record<string, UsageSpec> = {
-  today: {
-    label: "今天",
-    chartTitle: "每小时用量",
-    labels: ["00", "02", "04", "06", "08", "10", "12", "14", "16", "18", "20", "22"],
-    input: [0.1, 0.06, 0.08, 0.12, 0.25, 0.39, 0.44, 0.37, 0.31, 0.28, 0.25, 0.19],
-    output: [0.03, 0.02, 0.03, 0.05, 0.1, 0.15, 0.17, 0.14, 0.11, 0.1, 0.09, 0.07],
-    unknown: 1,
-  },
-  yesterday: {
-    label: "昨天",
-    chartTitle: "每小时用量",
-    labels: ["00", "02", "04", "06", "08", "10", "12", "14", "16", "18", "20", "22"],
-    input: [0.08, 0.05, 0.07, 0.14, 0.27, 0.43, 0.48, 0.4, 0.34, 0.3, 0.28, 0.28],
-    output: [0.03, 0.02, 0.03, 0.05, 0.1, 0.16, 0.18, 0.15, 0.12, 0.12, 0.12, 0.1],
-    unknown: 2,
-  },
-  week: {
-    label: "本周",
-    chartTitle: "每日用量",
-    labels: ["周一", "周二", "周三", "周四", "周五", "周六", "周日"],
-    input: [1.48, 1.72, 1.61, 1.54, 1.83, 1.52, 1.6],
-    output: [0.53, 0.62, 0.58, 0.57, 0.7, 0.64, 0.64],
-    unknown: 3,
-  },
-  lastWeek: {
-    label: "上周",
-    chartTitle: "每日用量",
-    labels: ["周一", "周二", "周三", "周四", "周五", "周六", "周日"],
-    input: [1.36, 1.55, 1.48, 1.62, 1.7, 1.52, 1.57],
-    output: [0.49, 0.56, 0.53, 0.59, 0.61, 0.57, 0.61],
-    unknown: 2,
-  },
-  month: {
-    label: "本月",
-    chartTitle: "每日用量",
-    labels: Array.from({ length: 30 }, (_, i) => `${i + 1}日`),
-    totalInput: 28.6e6,
-    totalOutput: 10.44e6,
-    phase: 0.4,
-    unknown: 5,
-  },
-  lastMonth: {
-    label: "上月",
-    chartTitle: "每日用量",
-    labels: Array.from({ length: 30 }, (_, i) => `${i + 1}日`),
-    totalInput: 33.4e6,
-    totalOutput: 12.18e6,
-    phase: 2.3,
-    unknown: 4,
-  },
-  all: {
-    label: "累计",
-    chartTitle: "每月用量",
-    labels: ["1月", "2月", "3月", "4月", "5月", "6月", "7月", "8月", "9月", "10月", "11月", "12月"],
-    totalInput: 146.8e6,
-    totalOutput: 53.7e6,
-    phase: 1.1,
-    unknown: 12,
-  },
-};
+import type { SelectOption, UsageRange } from "../../types";
 
 const rangeOptions: SelectOption[] = [
   ["today", "今天"],
@@ -85,6 +12,16 @@ const rangeOptions: SelectOption[] = [
   ["lastMonth", "上月"],
   ["all", "累计"],
 ];
+
+const chartTitles: Record<UsageRange, string> = {
+  today: "每小时用量",
+  yesterday: "每小时用量",
+  week: "每日用量",
+  lastWeek: "每日用量",
+  month: "每日用量",
+  lastMonth: "每日用量",
+  all: "每月用量",
+};
 
 function formatToken(value: number) {
   if (value >= 1e9) return `${(value / 1e9).toFixed(2).replace(/\.?0+$/, "")}B`;
@@ -106,52 +43,46 @@ function niceMax(value: number) {
 export function UsagePanel() {
   const store = useAppStore();
   const bot = currentBot(store);
-  if (!bot) return null;
-  const selected = bot.usageRange && specs[bot.usageRange] ? bot.usageRange : "week";
-  const spec = specs[selected];
-  let series: { label: string; input: number; output: number }[];
-  if (spec.input) {
-    series = spec.labels.map((label, i) => ({
-      label,
-      input: Math.round(spec.input![i] * 1e6),
-      output: Math.round(spec.output![i] * 1e6),
-    }));
-  } else {
-    const phase = spec.phase ?? 0;
-    const rawInput = spec.labels.map(
-      (_, i) =>
-        1 + 0.26 * Math.sin(i * 1.37 + phase) + 0.1 * Math.cos(i * 0.61 + phase),
-    );
-    const rawOutput = spec.labels.map(
-      (_, i) => 0.82 + 0.22 * Math.sin(i * 1.71 + phase + 0.8),
-    );
-    const sum = (list: number[]) => list.reduce((total, value) => total + value, 0);
-    const sumInput = sum(rawInput);
-    const sumOutput = sum(rawOutput);
-    series = spec.labels.map((label, i) => ({
-      label,
-      input: Math.round((rawInput[i] / sumInput) * spec.totalInput!),
-      output: Math.round((rawOutput[i] / sumOutput) * spec.totalOutput!),
-    }));
-  }
-  const totals = {
-    input: series.reduce((total, item) => total + item.input, 0),
-    output: series.reduce((total, item) => total + item.output, 0),
-    unknown: spec.unknown,
-  };
-  const models = [
-    {
-      name: "claude-sonnet-4-5",
-      input: Math.round(totals.input * 0.64),
-      output: Math.round(totals.output * 0.64),
-    },
-    {
-      name: "gpt-5",
-      input: totals.input - Math.round(totals.input * 0.64),
-      output: totals.output - Math.round(totals.output * 0.64),
-    },
-  ];
+  const selected: UsageRange = (bot?.usageRange || "week") as UsageRange;
+  const loadUsage = store.loadUsage;
+  const botId = bot?.id;
 
+  useEffect(() => {
+    if (botId) void loadUsage(botId, selected);
+  }, [botId, selected, loadUsage]);
+
+  if (!bot) return null;
+  const summary =
+    bot.usage && bot.usage.range === selected ? bot.usage.data : undefined;
+
+  const toolbar = (
+    <div className="usageToolbar">
+      <div className="field">
+        <span>时间范围</span>
+        <CustomSelect
+          label="时间范围"
+          options={rangeOptions}
+          value={selected}
+          onChange={(range) => store.updateBotUsageRange(range as UsageRange)}
+          searchable={false}
+        />
+      </div>
+    </div>
+  );
+
+  if (!summary) {
+    return (
+      <>
+        {toolbar}
+        <div className="empty">
+          {bot.usageLoading === false ? "暂无用量" : "加载中"}
+        </div>
+      </>
+    );
+  }
+
+  const series = summary.series;
+  const chartTitle = chartTitles[selected];
   const width = 340;
   const height = 168;
   const left = 38;
@@ -162,42 +93,35 @@ export function UsagePanel() {
   const plotHeight = height - top - bottom;
   const max = Math.max(...series.map((item) => item.input + item.output), 1);
   const yMax = niceMax(max);
-  const slot = plotWidth / series.length;
+  const slot = plotWidth / Math.max(series.length, 1);
   const barWidth = Math.max(2.5, Math.min(18, slot * 0.56));
   const labelEvery =
-    series.length <= 8 ? 1 : series.length <= 12 ? 2 : Math.ceil(series.length / 7);
+    series.length <= 8
+      ? 1
+      : series.length <= 12
+        ? 2
+        : Math.ceil(series.length / 7);
 
   return (
     <>
-      <div className="usageToolbar">
-        <div className="field">
-          <span>时间范围</span>
-          <CustomSelect
-            label="时间范围"
-            options={rangeOptions}
-            value={selected}
-            onChange={(range) => store.updateBotUsageRange(range)}
-            searchable={false}
-          />
-        </div>
-      </div>
+      {toolbar}
       <div className="usageTotals">
         <div>
           <small>输入 Token</small>
-          <strong>{formatToken(totals.input)}</strong>
+          <strong>{formatToken(summary.input)}</strong>
         </div>
         <div>
           <small>输出 Token</small>
-          <strong>{formatToken(totals.output)}</strong>
+          <strong>{formatToken(summary.output)}</strong>
         </div>
         <div>
           <small>用量未知</small>
-          <strong>{totals.unknown} 次</strong>
+          <strong>{summary.unknownRequests} 次</strong>
         </div>
       </div>
       <section className="usageSection">
         <div className="usageSectionHead">
-          <h3>{spec.chartTitle}</h3>
+          <h3>{chartTitle}</h3>
           <div className="usageLegend">
             <span>
               <i />
@@ -213,7 +137,7 @@ export function UsagePanel() {
           className="usageChart"
           viewBox={`0 0 ${width} ${height}`}
           role="img"
-          aria-label={spec.chartTitle}
+          aria-label={chartTitle}
         >
           <defs>
             <linearGradient id="usageInput" x1="0" y1="0" x2="0" y2="1">
@@ -247,7 +171,8 @@ export function UsagePanel() {
             const baseY = top + plotHeight;
             const inputY = baseY - inputHeight;
             const outputY = inputY - outputHeight;
-            const showLabel = index % labelEvery === 0 || index === series.length - 1;
+            const showLabel =
+              index % labelEvery === 0 || index === series.length - 1;
             return (
               <g key={item.label + index}>
                 <title>{`${item.label} · 输入 ${formatToken(item.input)} · 输出 ${formatToken(item.output)}`}</title>
@@ -302,17 +227,21 @@ export function UsagePanel() {
       </section>
       <section className="usageSection">
         <h3>按模型</h3>
-        {models.map((m) => (
-          <div className="usageRow" key={m.name}>
-            <span className="grow">
-              {m.name}
-              <small>
-                输入 {formatToken(m.input)} · 输出 {formatToken(m.output)}
-              </small>
-            </span>
-            <strong>{formatToken(m.input + m.output)}</strong>
-          </div>
-        ))}
+        {summary.models.length ? (
+          summary.models.map((m) => (
+            <div className="usageRow" key={`${m.provider}/${m.model}`}>
+              <span className="grow">
+                {m.provider}/{m.model}
+                <small>
+                  输入 {formatToken(m.input)} · 输出 {formatToken(m.output)}
+                </small>
+              </span>
+              <strong>{formatToken(m.input + m.output)}</strong>
+            </div>
+          ))
+        ) : (
+          <div className="empty">暂无用量</div>
+        )}
       </section>
     </>
   );

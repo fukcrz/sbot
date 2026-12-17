@@ -1,6 +1,6 @@
 # Sbot 前端
 
-Sbot 的 Web 前端，交互、布局与样式与既有设计保持一致。
+Sbot 的 Web 前端，交互、布局与样式与既有设计保持一致。数据来自后端 HTTP API 与 `/api/watch` 实时流（协议类型见 `@sbot/protocol`，接口见 `docs/接口契约.md`）。
 
 ## 技术栈
 
@@ -11,23 +11,32 @@ Sbot 的 Web 前端，交互、布局与样式与既有设计保持一致。
 
 ## 运行
 
-开发服务固定监听 `http://127.0.0.1:37458/`。
+开发服务固定监听 `http://127.0.0.1:37458/`，默认连接本机后端 `http://127.0.0.1:37459`（可在设置 → 服务器修改）。
 
 ```bash
-npm install
-npm run dev
+npm install --include=dev
+npm run dev       # 需要后端同时运行
 npm run build
 npm run typecheck
 ```
+
+生产构建由后端同源托管，默认连接当前页面来源。
 
 ## 目录
 
 ```text
 src/
-├── App.tsx                应用外壳、主题与全局快捷键
-├── store/appStore.ts      全部客户端状态与业务动作
-├── data/seed.ts           初始数据（后续接后端替换）
-├── lib/                   继承/覆盖同步、文件与格式化工具
+├── App.tsx                应用外壳、主题、全局快捷键与启动引导
+├── api/                   HTTP 客户端（client.ts）与 watch WebSocket（watch.ts）
+├── store/
+│   ├── appStore.ts        zustand store 装配、UI 与导航动作
+│   ├── serverActions.ts   启动引导、服务器连接与重连、watch 事件处理、本地偏好持久化
+│   ├── botActions.ts      Bot/定义/供应商/模型/记忆/Skill/Routine/继承/导出/用量
+│   ├── chatActions.ts     消息分页、发送、附件、提问作答、流式合并
+│   ├── helpers.ts         状态查询与消息规范化辅助
+│   └── types.ts           AppState / ModalState / 面板键 / 默认偏好
+├── data/providers.ts      供应商预设目录与协议枚举（客户端内置）
+├── lib/                   工具、继承项构造、localStorage 持久化
 ├── components/            图标、头像、下拉选择、弹层、ProfileEditor、Toast
 ├── features/
 │   ├── sidebar/           Bot 列表、服务器分组、右键/长按菜单
@@ -38,7 +47,13 @@ src/
 └── styles/                样式文件
 ```
 
+## 本地存储
+
+`localStorage["sbot.client.v1"]` 只保存客户端偏好：`servers`（连接 id/名称/地址/密钥）、`currentServerId`、`theme`、`settings`。Bot、消息、面板数据全部来自后端，不落地到浏览器。
+
 ## 当前状态
 
-- 数据仍为页面内初始数据，在内存中操作；尚未接入 HTTP API / watch 流。
-- 后端接口与 watch 流的接入点在 `src/store/appStore.ts` 与 `src/data/seed.ts`。
+- Bot、消息、流式事件、定义文件、记忆、Skill、Routine、心跳、供应商与模型、继承、导入导出、附件、用量统计均对接后端接口。
+- 原型的页面内假数据、定时器流式回复与写死的用量图表已全部移除。
+- Electron 桌面壳可注入 `window.sbotDesktop.getPathForFile(file)` 提供本机绝对路径；存在时附件以 `local-path` 提交，并结合设置项 `copyFiles` 决定是否复制。
+- 实现假设与接口偏差记录见仓库 `.tmp/web/notes.md`（临时目录，不入库）。

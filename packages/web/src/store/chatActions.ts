@@ -1,0 +1,286 @@
+import type { Attachment, AttachmentInput, MessageView } from "@sbot/protocol";
+import type { Server } from "../types";
+import type { StoreGet, StoreSet } from "./types";
+import {
+  currentBot,
+  errorText,
+  findBot,
+  locateBot,
+  normalizeAttachment,
+  normalizeMessage,
+  serverRef,
+  shouldToast,
+  updateLastMessage,
+  upsertMessage,
+} from "./helpers";
+import * as api from "../api/client";
+import { fileKind, kindFromName, uid } from "../lib/utils";
+
+const loadingMessages = new Set<string>();
+
+async function buildAttachments(
+  server: Server,
+  botId: string,
+  files: File[],
+  copyFiles: boolean,
+): Promise<{ inputs: AttachmentInput[]; optimistic: Attachment[] }> {
+  const uploads: File[] = [];
+  const inputs: AttachmentInput[] = [];
+  const optimistic: Attachment[] = [];
+  for (const file of files) {
+    const path = window.sbotDesktop?.getPathForFile?.(file);
+    if (path) {
+      const kind = fileKind(file) ?? kindFromName(file.name);
+      inputs.push({
+        type: "local-path",
+        path,
+        name: file.name,
+        size: file.size,
+        kind,
+        copy: copyFiles,
+      });
+      optimistic.push({
+        id: `local:${path}:${file.name}`,
+        name: file.name,
+        size: file.size,
+        kind,
+        path,
+        url: "",
+      });
+    } else {
+      uploads.push(file);
+    }
+  }
+  if (uploads.length) {
+    const uploaded = await api.uploadFiles(
+      serverRef(server),
+      botId,
+      uploads,
+    );
+    for (const attachment of uploaded) {
+      inputs.push({ type: "uploaded", attachmentId: attachment.id });
+      optimistic.push(normalizeAttachment(server, attachment));
+    }
+  }
+  return { inputs, optimistic };
+}
+
+export function createChatActions(set: StoreSet, get: StoreGet) {
+  const mergeLatest = async (serverId: string, botId: string) => {
+    const located = locateBot(get(), botId);
+    if (!located) return;
+    try {
+      const page = await api.listMessages(
+        serverRef(located.server),
+        botId,
+        { limit: 50 },
+      );
+      const latest = page.items.map((m) =>
+        normalizeMessage(located.server, m),
+      );
+      set((s) => {
+        const bot = findBot(s, serverId, botId);
+        if (!bot || !bot.messagesLoaded) return;
+        const latestIds = new Set(latest.map((m) => m.id));
+        const latestFirstTime = latest[0]?.time || "";
+        const older = bot.messages.filter(
+          (m) =>
+            !latestIds.has(m.id) &&
+            !m.streaming &&
+            (!latestFirstTime || m.time < latestFirstTime),
+        );
+        const streaming = bot.messages.filter(
+          (m) => m.streaming && !latestIds.has(m.id),
+        );
+        bot.messages = [...older, ...latest, ...streaming];
+        if (!older.length) bot.hasMore = page.hasMore;
+      });
+    } catch {
+      // 静默失败：watch 事件或下次加载会补齐
+    }
+  };
+
+  const doSend = async () => {
+    const state = get();
+    const bot = currentBot(state);
+    if (!bot || bot.sending) return;
+    const located = locateBot(state, bot.id);
+    if (!located) return;
+    const { server, serverId } = located;
+    const botId = bot.id;
+    const text = (bot.draft || "").trim();
+    const files = bot.draftFiles || [];
+    if (!text && !files.length) return;
+    set((s) => {
+      const b = findBot(s, serverId, botId);
+      if (b) {
+        b.draft = "";
+        b.draftFiles = [];
+        b.sending = true;
+      }
+    });
+    try {
+      const { inputs, optimistic } = await buildAttachments(
+        server,
+        botId,
+        files,
+        get().settings.copyFiles,
+      );
+      const response = await api.sendMessage(serverRef(server), botId, {
+        text,
+        attachments: inputs.length ? inputs : undefined,
+        requestId: uid(),
+      });
+      const message: MessageView = {
+        id: response.messageId,
+        time: new Date().toISOString(),
+        role: "user",
+        kind: "message",
+        text,
+        attachments: optimistic.length ? optimistic : undefined,
+      };
+      set((s) => {
+        const b = findBot(s, serverId, botId);
+        if (b && b.messagesLoaded) {
+          upsertMessage(b, message);
+          updateLastMessage(b, message);
+        }
+      });
+      void mergeLatest(serverId, botId);
+    } catch (error) {
+      set((s) => {
+        const b = findBot(s, serverId, botId);
+        if (b) {
+          if (!b.draft) b.draft = text;
+          if (!b.draftFiles?.length && files.length) b.draftFiles = files;
+        }
+      });
+      if (shouldToast(error)) get().showToast(errorText(error));
+    } finally {
+      set((s) => {
+        const b = findBot(s, serverId, botId);
+        if (b) b.sending = false;
+      });
+    }
+  };
+
+  return {
+    setBotDraft: (botId: string, draft: string) =>
+      set((s) => {
+        const located = locateBot(s, botId);
+        if (located) located.bot.draft = draft;
+      }),
+
+    addBotFiles: (botId: string, files: File[]) =>
+      set((s) => {
+        const located = locateBot(s, botId);
+        if (!located) return;
+        located.bot.draftFiles ||= [];
+        located.bot.draftFiles.push(...files);
+      }),
+
+    removeBotFile: (botId: string, index: number) =>
+      set((s) => {
+        const located = locateBot(s, botId);
+        located?.bot.draftFiles?.splice(index, 1);
+      }),
+
+    loadMessages: async (botId: string) => {
+      const located = locateBot(get(), botId);
+      if (!located) return;
+      const { server, serverId } = located;
+      const key = `${serverId}:${botId}`;
+      if (loadingMessages.has(key)) return;
+      loadingMessages.add(key);
+      try {
+        const page = await api.listMessages(serverRef(server), botId, {
+          limit: 50,
+        });
+        const items = page.items.map((m) => normalizeMessage(server, m));
+        set((s) => {
+          const bot = findBot(s, serverId, botId);
+          if (!bot) return;
+          const streaming = bot.messages.filter(
+            (m) => m.streaming && !items.some((item) => item.id === m.id),
+          );
+          bot.messages = [...items, ...streaming];
+          bot.hasMore = page.hasMore;
+          bot.messagesLoaded = true;
+          bot.loadingMore = false;
+        });
+      } catch (error) {
+        if (shouldToast(error)) get().showToast(errorText(error));
+      } finally {
+        loadingMessages.delete(key);
+      }
+    },
+
+    loadMoreMessages: async (botId: string) => {
+      const located = locateBot(get(), botId);
+      if (!located) return;
+      const { bot, server, serverId } = located;
+      if (!bot.hasMore || bot.loadingMore || !bot.messages.length) return;
+      const key = `${serverId}:${botId}`;
+      if (loadingMessages.has(key)) return;
+      loadingMessages.add(key);
+      set((s) => {
+        const b = findBot(s, serverId, botId);
+        if (b) b.loadingMore = true;
+      });
+      try {
+        const page = await api.listMessages(serverRef(server), botId, {
+          before: bot.messages[0].id,
+          limit: 50,
+        });
+        const items = page.items.map((m) => normalizeMessage(server, m));
+        set((s) => {
+          const b = findBot(s, serverId, botId);
+          if (!b) return;
+          const known = new Set(b.messages.map((m) => m.id));
+          b.messages = [
+            ...items.filter((m) => !known.has(m.id)),
+            ...b.messages,
+          ];
+          b.hasMore = page.hasMore;
+          b.loadingMore = false;
+        });
+      } catch (error) {
+        set((s) => {
+          const b = findBot(s, serverId, botId);
+          if (b) b.loadingMore = false;
+        });
+        if (shouldToast(error)) get().showToast(errorText(error));
+      } finally {
+        loadingMessages.delete(key);
+      }
+    },
+
+    sendMessage: doSend,
+    sendWithFiles: doSend,
+
+    chooseAnswer: async (botId: string, messageId: string, choice: string) => {
+      const located = locateBot(get(), botId);
+      if (!located) return;
+      const { server, serverId } = located;
+      set((s) => {
+        const bot = findBot(s, serverId, botId);
+        const message = bot?.messages.find((m) => m.id === messageId);
+        if (message?.question) message.question.answered = true;
+      });
+      try {
+        await api.answerQuestion(serverRef(server), botId, messageId, {
+          choice,
+          requestId: uid(),
+        });
+        void mergeLatest(serverId, botId);
+      } catch (error) {
+        set((s) => {
+          const bot = findBot(s, serverId, botId);
+          const message = bot?.messages.find((m) => m.id === messageId);
+          if (message?.question) message.question.answered = false;
+        });
+        if (shouldToast(error)) get().showToast(errorText(error));
+      }
+    },
+  };
+}

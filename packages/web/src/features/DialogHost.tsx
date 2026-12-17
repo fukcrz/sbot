@@ -6,17 +6,19 @@ import {
   EditProviderDialog,
   ChooseModelDialog,
   ChooseThinkingDialog,
+} from "./panels/BotPanels";
+import {
   MemoryFileDialog,
   SkillFileDialog,
-} from "./panels/CorePanels";
+} from "./panels/KnowledgePanels";
+import { InheritLinksDialog } from "./panels/TransferPanels";
 import {
   NewBotDialog,
   EditProfileDialog,
   EditServerDialog,
-  InheritLinksDialog,
-} from "./panels/TransferPanels";
+} from "./panels/TransferDialogs";
 import { DialogShell } from "../components/DialogShell";
-import { Icon } from "../components/Icon";
+import { formatDateTime } from "../lib/utils";
 
 function ConfirmDialog({
   title,
@@ -25,15 +27,15 @@ function ConfirmDialog({
 }: {
   title: string;
   text: string;
-  action: () => void;
+  action: () => void | Promise<void>;
 }) {
   return (
     <DialogShell
       title={title}
       saveLabel="确认删除"
       destructive
-      onSave={() => {
-        action();
+      onSave={async () => {
+        await action();
       }}
     >
       <div>{text}此操作不可恢复。</div>
@@ -48,10 +50,15 @@ function SearchChatDialog() {
   const q = query.trim().toLowerCase();
   const hits = (bot?.messages || [])
     .map((m, i) => {
-      const txt = [m.text, m.question, ...(m.files || []).map((f) => f.name)]
+      const txt = [m.text, ...(m.attachments || []).map((a) => a.name)]
         .filter(Boolean)
         .join(" ");
-      return { txt, time: m.time, index: i, match: txt.toLowerCase().includes(q) };
+      return {
+        txt,
+        time: formatDateTime(m.time),
+        index: i,
+        match: txt.toLowerCase().includes(q),
+      };
     })
     .filter((item) => item.match && item.txt);
 
@@ -176,5 +183,3 @@ export function DialogHost() {
       return null;
   }
 }
-
-export { Icon };

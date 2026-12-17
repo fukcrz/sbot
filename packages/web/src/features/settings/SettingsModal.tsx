@@ -43,7 +43,13 @@ function MiniScene({ kind }: { kind: "dark" | "light" }) {
   );
 }
 
-function Row({ label, children }: { label: React.ReactNode; children: React.ReactNode }) {
+function Row({
+  label,
+  children,
+}: {
+  label: React.ReactNode;
+  children: React.ReactNode;
+}) {
   return (
     <div className="settingRow">
       <span className="grow">{label}</span>
@@ -98,7 +104,9 @@ function SettingsDialog() {
         name={key}
         checked={value}
         onChange={(e) =>
-          store.updatePrefs({ [key]: e.target.checked } as Partial<SettingsPrefs>)
+          store.updatePrefs({
+            [key]: e.target.checked,
+          } as Partial<SettingsPrefs>)
         }
       />
     </label>
@@ -114,9 +122,7 @@ function SettingsDialog() {
         label={label}
         options={options}
         value={String(prefs[key] ?? "")}
-        onChange={(v) =>
-          store.updatePrefs({ [key]: v } as Partial<SettingsPrefs>)
-        }
+        onChange={(v) => store.updatePrefs({ [key]: v } as Partial<SettingsPrefs>)}
       />
     </Row>
   );
@@ -127,9 +133,7 @@ function SettingsDialog() {
 
   const startupOptions: SelectOption[] = [
     ["", "上次使用的 Bot"],
-    ...allBots(store).map(
-      (b) => [b.id, b.name] as SelectOption,
-    ),
+    ...allBots(store).map((b) => [b.id, b.name] as SelectOption),
   ];
 
   const pages: Record<TabId, () => React.ReactNode> = {
@@ -148,11 +152,7 @@ function SettingsDialog() {
         {group(
           <>
             {switchRow("开机时启动 Sbot", "launch", prefs.launch)}
-            {switchRow(
-              "关闭窗口时最小化到托盘",
-              "minimize",
-              prefs.minimize,
-            )}
+            {switchRow("关闭窗口时最小化到托盘", "minimize", prefs.minimize)}
             {switchRow("窗口置顶", "top", !!prefs.top)}
           </>,
         )}
@@ -261,7 +261,11 @@ function SettingsDialog() {
         {group(
           store.servers.map((s, i) => (
             <div className="settingRow serverRow" key={s.id}>
-              <Icon name={s.url === "127.0.0.1" ? "monitor" : "server"} />
+              <Icon
+                name={
+                  /127\.0\.0\.1|localhost/.test(s.url) ? "monitor" : "server"
+                }
+              />
               <span className="grow">
                 {s.name}
                 <small>{s.url}</small>
@@ -269,7 +273,13 @@ function SettingsDialog() {
               <small>{s.online === false ? "离线" : "已连接"}</small>
               {(
                 [
-                  ["up", "arrow-up", "上移", i === 0, () => store.moveServer(s.id, -1)],
+                  [
+                    "up",
+                    "arrow-up",
+                    "上移",
+                    i === 0,
+                    () => store.moveServer(s.id, -1),
+                  ],
                   [
                     "down",
                     "arrow-down",
@@ -282,7 +292,9 @@ function SettingsDialog() {
                     "refresh-cw",
                     "重新连接",
                     false,
-                    () => store.connectServer(s.id),
+                    () => {
+                      void store.connectServer(s.id);
+                    },
                   ],
                   [
                     "edit-server",
@@ -325,7 +337,11 @@ function SettingsDialog() {
             <Row label="Bot 附件目录">
               <span className="muted">Bot 目录 / files</span>
             </Row>
-            {switchRow("复制本机文件到 Bot 附件目录", "copyFiles", prefs.copyFiles)}
+            {switchRow(
+              "复制本机文件到 Bot 附件目录",
+              "copyFiles",
+              prefs.copyFiles,
+            )}
           </>,
         )}
         {group(
@@ -340,21 +356,6 @@ function SettingsDialog() {
               </button>
             </Row>
             {switchRow("下载前询问保存位置", "ask", prefs.ask)}
-            <Row label={`临时缓存 · ${prefs.cache}`}>
-              <button
-                className="secondary"
-                type="button"
-                onClick={() =>
-                  store.confirmDelete(
-                    "清除缓存？",
-                    "将删除临时图片和文件缓存。",
-                    () => store.updatePrefs({ cache: "0 MB" }),
-                  )
-                }
-              >
-                清除缓存
-              </button>
-            </Row>
           </>,
         )}
       </>
@@ -386,16 +387,8 @@ function SettingsDialog() {
           <>
             <Row label="版本">0.1.0</Row>
             <Row label="运行环境">{navigator.platform}</Row>
-            {switchRow("启动时检查更新", "updates", prefs.updates)}
           </>,
         )}
-        <button
-          className="secondary"
-          type="button"
-          onClick={() => store.showToast("已是最新版本")}
-        >
-          检查更新
-        </button>
       </>
     ),
   };

@@ -18,6 +18,10 @@ export default function App() {
   const bot = useAppStore(currentBot);
 
   useEffect(() => {
+    void useAppStore.getState().bootstrap();
+  }, []);
+
+  useEffect(() => {
     const media = matchMedia("(prefers-color-scheme: light)");
     const paint = () => {
       document.documentElement.classList.toggle(
@@ -96,12 +100,12 @@ export default function App() {
           if (key === "i")
             document.querySelector<HTMLTextAreaElement>("#prompt")?.focus();
           if (key === "n") {
-            const server = store.servers.find(
-              (s) => s.id === store.currentServerId,
-            );
+            const server =
+              store.servers.find((s) => s.id === store.currentServerId) ||
+              store.servers[0];
             store.openModal({
               kind: "new-bot",
-              targetId: server?.id || store.servers[0].id,
+              targetId: server?.id || "",
               mode: "blank",
               sourceId: currentBot(store)?.id || "",
             });

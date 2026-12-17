@@ -3,6 +3,7 @@ import {
   type ReactNode,
   useEffect,
   useRef,
+  useState,
 } from "react";
 import { Icon } from "./Icon";
 import { useAppStore } from "../store/appStore";
@@ -10,7 +11,7 @@ import { useAppStore } from "../store/appStore";
 interface Props {
   title: string;
   children: ReactNode;
-  onSave?: () => boolean | void;
+  onSave?: () => boolean | void | Promise<boolean | void>;
   saveLabel?: string;
   destructive?: boolean;
   footer?: ReactNode;
@@ -29,9 +30,12 @@ export function DialogShell({
   bodyId,
 }: Props) {
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const [busy, setBusy] = useState(false);
+
   const close = () => {
     const dialog = dialogRef.current;
     if (dialog?.open) dialog.close();
+    else useAppStore.getState().closeModal();
   };
 
   useEffect(() => {
@@ -39,10 +43,18 @@ export function DialogShell({
     if (dialog && !dialog.open) dialog.showModal();
   }, []);
 
-  const submit = (e: FormEvent) => {
+  const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!onSave) return;
-    if (onSave() !== false) close();
+    if (!onSave || busy) return;
+    setBusy(true);
+    try {
+      const result = await onSave();
+      if (result !== false) close();
+    } catch {
+      // 动作内部已提示错误，保持弹窗打开
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (
@@ -88,6 +100,7 @@ export function DialogShell({
                   <button
                     type="submit"
                     className={`primary${destructive ? " destructive" : ""}`}
+                    disabled={busy}
                   >
                     {saveLabel}
                   </button>

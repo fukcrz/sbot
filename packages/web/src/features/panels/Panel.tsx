@@ -1,15 +1,18 @@
-import { useAppStore, panelTitles } from "../../store/appStore";
+import { useEffect } from "react";
+import { useAppStore, currentBot, panelTitles } from "../../store/appStore";
 import {
   HomePanel,
   DefinitionPanel,
   ModelsPanel,
   ProviderPanel,
+} from "./BotPanels";
+import {
   MemoryPanel,
   SkillsPanel,
   SkillFilesPanel,
   RoutinesPanel,
   HeartbeatPanel,
-} from "./CorePanels";
+} from "./KnowledgePanels";
 import { InheritPanel, TransferPanel } from "./TransferPanels";
 import { UsagePanel } from "./UsagePanel";
 import { Icon } from "../../components/Icon";
@@ -51,7 +54,14 @@ export function Panel() {
   const path = useAppStore((s) => s.panelPath);
   const backPanel = useAppStore((s) => s.backPanel);
   const closePanel = useAppStore((s) => s.closePanel);
+  const bot = useAppStore(currentBot);
   const key = path.at(-1);
+
+  useEffect(() => {
+    if (!key || !bot) return;
+    void useAppStore.getState().ensurePanelData(key, bot.id);
+  }, [key, bot?.id]);
+
   if (!key) return <aside id="panel" hidden />;
   return (
     <aside id="panel">
