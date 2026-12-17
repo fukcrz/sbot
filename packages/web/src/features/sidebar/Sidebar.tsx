@@ -175,8 +175,7 @@ export function Sidebar() {
         title="设置"
         onClick={openSettings}
       >
-        <span className="initial">FS</span>
-        <span className="grow">本地账户</span>
+        <span className="grow">设置</span>
         <Icon name="settings" />
       </button>
     </aside>
