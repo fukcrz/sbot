@@ -116,7 +116,11 @@ export default function App() {
   return (
     <>
       <Sidebar />
-      <button id="scrim" aria-label="关闭导航" />
+      <button
+        id="scrim"
+        aria-label="关闭导航"
+        onClick={() => useAppStore.getState().closeMobile()}
+      />
       <ChatView />
       <Panel />
       <DialogHost />
