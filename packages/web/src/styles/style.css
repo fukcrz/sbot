@@ -181,7 +181,12 @@ small {
   background: var(--line);
   border: 1px solid var(--line);
 }
+.row,
+.treeFolder > summary {
+  transition: background-color 0.15s;
+}
 .row:hover,
+.treeFolder > summary:hover,
 .quiet:hover,
 .ib:hover,
 .secondary:hover,
@@ -962,6 +967,11 @@ button.attachmentOpen:hover {
 .group > .row + .row {
   border-top: 1px solid var(--line);
 }
+.group .row {
+  width: calc(100% - 10px);
+  margin-inline: 5px;
+  border-radius: 10px;
+}
 .treeFolder > summary {
   display: flex;
   align-items: center;
@@ -969,6 +979,8 @@ button.attachmentOpen:hover {
   cursor: pointer;
   list-style: none;
   padding: 12px;
+  margin-inline: 5px;
+  border-radius: 10px;
   overflow-wrap: anywhere;
 }
 .treeFolder > summary::-webkit-details-marker {
