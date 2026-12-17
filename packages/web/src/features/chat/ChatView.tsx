@@ -6,7 +6,7 @@ import {
   type KeyboardEvent,
 } from "react";
 import { useAppStore, currentBot } from "../../store/appStore";
-import { fileKind, fileURL } from "../../lib/utils";
+import { fileKind, fileURL, BOT_STATUS_LABEL } from "../../lib/utils";
 import { Avatar } from "../../components/Avatar";
 import { Icon, type IconName } from "../../components/Icon";
 import { Markdown } from "./Markdown";
@@ -195,6 +195,9 @@ export function ChatView() {
           >
             <Avatar bot={bot} />
             <span className="cut">{bot.name}</span>
+            <span className={`botState ${bot.status}`}>
+              {BOT_STATUS_LABEL[bot.status]}
+            </span>
           </button>
         )}
         <span className="grow" />

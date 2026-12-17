@@ -13,7 +13,13 @@ import { CustomSelect } from "../../components/CustomSelect";
 import { DialogShell } from "../../components/DialogShell";
 import { currentBot, useAppStore, type AppState } from "../../store/appStore";
 import { allBots, ownerOf } from "../../lib/inherit";
-import { allModels, findModel, modelLabel, usableModels } from "../../lib/utils";
+import {
+  BOT_STATUS_LABEL,
+  allModels,
+  findModel,
+  modelLabel,
+  usableModels,
+} from "../../lib/utils";
 import {
   apiProtocols,
   customPreset,
@@ -189,7 +195,12 @@ export function HomePanel() {
       <div className="profile">
         <Avatar bot={bot} />
         <strong>{bot.name}</strong>
-        <small>{bot.role || server?.name}</small>
+        <small>
+          {bot.role || server?.name} ·{" "}
+          <span className={`botState ${bot.status}`}>
+            {BOT_STATUS_LABEL[bot.status]}
+          </span>
+        </small>
         <button
           type="button"
           className="secondary"

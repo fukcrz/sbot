@@ -1,9 +1,14 @@
-import type { Bot, ProviderConfig, ProviderModel } from "../types";
+import type { Bot, BotStatus, ProviderConfig, ProviderModel } from "../types";
 
 export function uid(): string {
   if (crypto.randomUUID) return crypto.randomUUID();
   return crypto.getRandomValues(new Uint32Array(4)).join("-") + Date.now();
 }
+
+export const BOT_STATUS_LABEL: Record<BotStatus, string> = {
+  running: "运行中",
+  idle: "空闲",
+};
 
 export const clock = () =>
   new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });

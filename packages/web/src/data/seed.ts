@@ -8,6 +8,7 @@ export function makeBot(name: string): Bot {
   return {
     id: uid(),
     name,
+    status: "idle",
     color: "#50b9a8",
     shape: "circle",
     avatar: "",
@@ -59,9 +60,10 @@ function sample(
   shape: Bot["shape"],
   role: string,
   messages: Bot["messages"],
+  status: Bot["status"] = "idle",
 ): Bot {
   const b = makeBot(name);
-  Object.assign(b, { color, shape, role, messages });
+  Object.assign(b, { color, shape, role, messages, status });
   const d = b.defs;
   d.soul = `你是${name}，我的${role}。用简短、自然的中文交流。`;
   d.rules = "优先回答问题，重要结论附上来源。\n项目文件保留在原目录。";
@@ -179,7 +181,7 @@ export function seedServers(): Server[] {
       question: "周末想怎么安排？",
       choices: ["轻松散步，半天往返", "沿湖骑行，一整天", "山景为主，住一晚"],
     },
-  ]);
+  ], "running");
   seedAutomation(lan);
   const mori = sample("墨里", "#ffa939", "circle", "研究搭档", [
     {
@@ -217,7 +219,7 @@ export function seedServers(): Server[] {
   };
   const home = sample("Northstar", "#397cea", "diamond", "产品顾问", [
     { time: "昨天", text: "让 Bot 自主完成工作，用户只需要看反馈。" },
-  ]);
+  ], "running");
   const full = sample("小满", "#f07198", "triangle", "阅读助手", [
     { time: "昨天", text: "书单按主题分好了。" },
   ]);

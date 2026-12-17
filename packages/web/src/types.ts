@@ -112,9 +112,12 @@ export interface Message {
   id?: string;
 }
 
+export type BotStatus = "running" | "idle";
+
 export interface Bot {
   id: string;
   name: string;
+  status: BotStatus;
   role?: string;
   color: string;
   shape: Shape;
