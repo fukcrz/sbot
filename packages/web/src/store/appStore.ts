@@ -68,7 +68,8 @@ export type ModalState =
       sourceId: string;
     }
   | { kind: "edit-profile" }
-  | { kind: "edit-model"; modelId?: string }
+  | { kind: "edit-provider"; providerId?: string }
+  | { kind: "edit-model"; providerId?: string; modelId?: string }
   | { kind: "edit-tier"; tierId?: string }
   | { kind: "choose-model" }
   | { kind: "edit-server"; serverId?: string }
@@ -158,11 +159,17 @@ export interface AppState {
 
   // definitions
   saveDefinition: (key: "soul" | "rules", value: string) => void;
-  saveModel: (
-    modelId: string | undefined,
-    fields: Omit<import("../types").ModelConfig, "id">,
+  saveProvider: (
+    providerId: string | undefined,
+    fields: Omit<import("../types").ProviderConfig, "id" | "models">,
   ) => void;
-  deleteModel: (modelId: string) => void;
+  deleteProvider: (providerId: string) => void;
+  saveProviderModel: (
+    providerId: string,
+    modelId: string | undefined,
+    fields: Omit<import("../types").ProviderModel, "id">,
+  ) => void;
+  deleteProviderModel: (providerId: string, modelId: string) => void;
   saveTier: (
     tierId: string | undefined,
     fields: { name: string; routes: import("../types").TierRoute[] },
@@ -442,34 +449,78 @@ export const useAppStore = create<AppState>()(
         bot.defs[key] = value;
         s.panelPath.pop();
       }),
-    saveModel: (modelId, fields) =>
+    saveProvider: (providerId, fields) =>
       set((s) => {
         const bot = currentBot(s);
         if (!bot) return;
         const d = bot.defs;
-        if (!modelId) {
-          d.models.push({ id: uid(), ...fields });
+        if (!providerId) {
+          d.providers.push({ id: uid(), ...fields, models: [] });
+          s.modal = null;
           return;
         }
-        const item = d.models.find((m) => m.id === modelId);
+        const item = d.providers.find((p) => p.id === providerId);
         if (!item) return;
-        const changed = (Object.keys(fields) as (keyof typeof fields)[]).some(
-          (k) => fields[k] !== item[k],
-        );
+        const changed = (
+          Object.keys(fields) as (keyof typeof fields)[]
+        ).some((k) => fields[k] !== item[k]);
         if (changed) {
-          markOverrideOn(bot, "models:" + item.id);
+          markOverrideOn(bot, "providers:" + item.id);
           Object.assign(item, fields);
         }
+        s.modal = null;
       }),
-    deleteModel: (modelId) =>
+    deleteProvider: (providerId) =>
       set((s) => {
         const bot = currentBot(s);
         if (!bot) return;
         const d = bot.defs;
-        const item = d.models.find((m) => m.id === modelId);
+        const item = d.providers.find((p) => p.id === providerId);
         if (!item) return;
-        markOverrideOn(bot, "models:" + item.id);
-        d.models.splice(d.models.indexOf(item), 1);
+        markOverrideOn(bot, "providers:" + item.id);
+        d.providers.splice(d.providers.indexOf(item), 1);
+        const ids = new Set(item.models.map((m) => m.id));
+        for (const tier of d.tiers) {
+          if (!tier.routes.some((r) => ids.has(r.modelId))) continue;
+          markOverrideOn(bot, "tiers:" + tier.id);
+          tier.routes = tier.routes.filter((r) => !ids.has(r.modelId));
+        }
+        s.modal = null;
+      }),
+    saveProviderModel: (providerId, modelId, fields) =>
+      set((s) => {
+        const bot = currentBot(s);
+        if (!bot) return;
+        const provider = bot.defs.providers.find((p) => p.id === providerId);
+        if (!provider) return;
+        if (!modelId) {
+          markOverrideOn(bot, "providers:" + provider.id);
+          provider.models.push({ id: uid(), ...fields });
+          s.modal = null;
+          return;
+        }
+        const item = provider.models.find((m) => m.id === modelId);
+        if (!item) return;
+        const changed = (
+          Object.keys(fields) as (keyof typeof fields)[]
+        ).some((k) => fields[k] !== item[k]);
+        if (changed) {
+          markOverrideOn(bot, "providers:" + provider.id);
+          Object.assign(item, fields);
+        }
+        s.modal = null;
+      }),
+    deleteProviderModel: (providerId, modelId) =>
+      set((s) => {
+        const bot = currentBot(s);
+        if (!bot) return;
+        const d = bot.defs;
+        const provider = d.providers.find((p) => p.id === providerId);
+        if (!provider) return;
+        const item = provider.models.find((m) => m.id === modelId);
+        if (!item) return;
+        markOverrideOn(bot, "providers:" + provider.id);
+        provider.models.splice(provider.models.indexOf(item), 1);
         for (const tier of d.tiers)
           if (tier.routes.some((r) => r.modelId === item.id)) {
             markOverrideOn(bot, "tiers:" + tier.id);

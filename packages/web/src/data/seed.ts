@@ -20,7 +20,7 @@ export function makeBot(name: string): Bot {
     defs: {
       soul: "",
       rules: "",
-      models: [],
+      providers: [],
       skills: [],
       mcp: [],
       tiers: [],
@@ -68,38 +68,56 @@ function sample(
   const d = b.defs;
   d.soul = `你是${name}，我的${role}。用简短、自然的中文交流。`;
   d.rules = "优先回答问题，重要结论附上来源。\n项目文件保留在原目录。";
-  d.models = [
+  const claudeModel = {
+    id: uid(),
+    name: "Claude Sonnet 4.5",
+    model: "claude-sonnet-4-5",
+    thinking: "low",
+  };
+  const gptModel = {
+    id: uid(),
+    name: "GPT-5",
+    model: "gpt-5",
+    thinking: "high",
+  };
+  d.providers = [
     {
       id: uid(),
-      name: "Claude Sonnet 4.5",
-      provider: "Anthropic",
-      model: "claude-sonnet-4-5",
-      thinking: "low",
-      url: "https://api.anthropic.com",
-      key: "",
+      name: "Anthropic",
+      preset: "anthropic",
+      api: "anthropic-messages",
+      baseUrl: "https://api.anthropic.com",
+      authMethod: "oauth",
+      apiKey: "",
+      loginState: "connected",
+      loginAccount: "demo@anthropic.com",
+      models: [claudeModel],
     },
     {
       id: uid(),
-      name: "GPT-5",
-      provider: "OpenAI",
-      model: "gpt-5",
-      thinking: "high",
-      url: "https://api.openai.com/v1",
-      key: "",
+      name: "OpenAI",
+      preset: "openai",
+      api: "openai-completions",
+      baseUrl: "https://api.openai.com/v1",
+      authMethod: "api_key",
+      apiKey: "sk-demo",
+      loginState: "idle",
+      loginAccount: "",
+      models: [gptModel],
     },
   ];
   d.tiers = [
     {
       id: uid(),
       name: "日常对话",
-      routes: [{ modelId: d.models[0].id, thinking: "low" }],
+      routes: [{ modelId: claudeModel.id, thinking: "low" }],
     },
     {
       id: uid(),
       name: "深入分析",
       routes: [
-        { modelId: d.models[1].id, thinking: "high" },
-        { modelId: d.models[0].id, thinking: "low" },
+        { modelId: gptModel.id, thinking: "high" },
+        { modelId: claudeModel.id, thinking: "low" },
       ],
     },
   ];

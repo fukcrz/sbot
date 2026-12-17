@@ -7,7 +7,7 @@ import {
 } from "../../../lib/inherit";
 
 const kindTitles: Record<string, string> = {
-  models: "模型列表",
+  providers: "供应商",
   tiers: "模型挡位",
   skills: "Skill",
   mcp: "MCP",

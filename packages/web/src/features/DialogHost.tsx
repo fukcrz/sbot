@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useAppStore, currentBot } from "../store/appStore";
 import {
   EditModelDialog,
+  EditProviderDialog,
   EditTierDialog,
   ChooseModelDialog,
   MemoryFileDialog,
@@ -134,8 +135,15 @@ export function DialogHost() {
       );
     case "edit-profile":
       return <EditProfileDialog />;
+    case "edit-provider":
+      return <EditProviderDialog providerId={modal.providerId} />;
     case "edit-model":
-      return <EditModelDialog modelId={modal.modelId} />;
+      return (
+        <EditModelDialog
+          providerId={modal.providerId}
+          modelId={modal.modelId}
+        />
+      );
     case "edit-tier":
       return <EditTierDialog tierId={modal.tierId} />;
     case "choose-model":

@@ -1,4 +1,4 @@
-import type { ModelConfig } from "../types";
+import type { Bot, ProviderModel } from "../types";
 
 export function uid(): string {
   if (crypto.randomUUID) return crypto.randomUUID();
@@ -8,8 +8,18 @@ export function uid(): string {
 export const clock = () =>
   new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 
-export const modelLabel = (m: Partial<ModelConfig>) =>
-  `${m.name || m.model || "未命名模型"}（${m.provider || "未指定供应商"}）`;
+export const modelLabel = (
+  m: Pick<ProviderModel, "name" | "model">,
+  provider?: string,
+) => `${provider || "未指定供应商"}/${m.name || m.model || "未命名模型"}`;
+
+export const allModels = (bot: Bot) =>
+  bot.defs.providers.flatMap((provider) =>
+    provider.models.map((model) => ({ provider, model })),
+  );
+
+export const findModel = (bot: Bot, id: string) =>
+  allModels(bot).find((item) => item.model.id === id);
 
 export function fileKind(f: File): string | null {
   if (f.type.startsWith("image/")) return "image";

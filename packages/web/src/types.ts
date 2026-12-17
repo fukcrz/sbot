@@ -1,13 +1,36 @@
 export type Shape = "circle" | "square" | "diamond" | "triangle";
 
-export interface ModelConfig {
+export type ProviderAuthMethod = "api_key" | "oauth";
+
+export type ProviderLoginState = "idle" | "connected";
+
+export interface ProviderModel {
   id: string;
   name: string;
-  provider: string;
   model: string;
   thinking: string;
-  url: string;
-  key: string;
+}
+
+export interface ProviderConfig {
+  id: string;
+  name: string;
+  preset: string;
+  api: string;
+  baseUrl: string;
+  authMethod: ProviderAuthMethod;
+  apiKey: string;
+  loginState: ProviderLoginState;
+  loginAccount: string;
+  models: ProviderModel[];
+}
+
+export interface ProviderPreset {
+  id: string;
+  name: string;
+  api: string;
+  baseUrl: string;
+  auth: ProviderAuthMethod[];
+  models: { name: string; model: string }[];
 }
 
 export interface TierRoute {
@@ -66,7 +89,7 @@ export interface Heartbeat {
 export interface BotDefs {
   soul: string;
   rules: string;
-  models: ModelConfig[];
+  providers: ProviderConfig[];
   tiers: Tier[];
   skills: Skill[];
   mcp: McpServer[];

@@ -1,13 +1,19 @@
 import { useState } from "react";
 import type { IconName } from "../../components/Icon";
-import type { ModelConfig, Routine, TierRoute } from "../../types";
+import type {
+  ProviderAuthMethod,
+  ProviderConfig,
+  Routine,
+  TierRoute,
+} from "../../types";
 import { Icon } from "../../components/Icon";
 import { Avatar } from "../../components/Avatar";
 import { CustomSelect } from "../../components/CustomSelect";
 import { DialogShell } from "../../components/DialogShell";
 import { currentBot, useAppStore, type AppState } from "../../store/appStore";
 import { allBots, ownerOf } from "../../lib/inherit";
-import { modelLabel } from "../../lib/utils";
+import { allModels, findModel, modelLabel } from "../../lib/utils";
+import { customPreset, presetOf, providerPresets } from "../../data/providers";
 
 const coreMemory: Record<string, string> = {
   "USER.md": "用户画像",
@@ -140,13 +146,13 @@ export function HomePanel() {
   const d = bot.defs;
   const server = ownerOf(state, bot.id) || serversOf(state)[0];
   const selectedModel = bot.modelRef?.startsWith("model:")
-    ? d.models.find((m) => m.id === bot.modelRef.slice(6))
-    : null;
+    ? findModel(bot, bot.modelRef.slice(6))
+    : undefined;
   const selectedTier = bot.modelRef?.startsWith("tier:")
     ? d.tiers.find((t) => t.id === bot.modelRef.slice(5))
     : null;
   const selectedLabel = selectedModel
-    ? modelLabel(selectedModel)
+    ? modelLabel(selectedModel.model, selectedModel.provider.name)
     : selectedTier?.name;
 
   const removeBot = () => {
@@ -222,7 +228,7 @@ export function HomePanel() {
         <Row
           symbol="cpu"
           title="模型列表"
-          value={d.models.length}
+          value={allModels(bot).length}
           onClick={() => state.goPanel("models")}
         />
         <Row
@@ -301,62 +307,277 @@ export function DefinitionPanel({ field }: { field: "soul" | "rules" }) {
   );
 }
 
+const authLabel = (provider: ProviderConfig) =>
+  provider.authMethod === "oauth"
+    ? provider.loginState === "connected"
+      ? `已登录 · ${provider.loginAccount}`
+      : "未登录"
+    : provider.apiKey
+      ? "API Key 已配置"
+      : "API Key 未配置";
+
 export function ModelsPanel() {
   const state = useAppStore();
   const bot = currentBot(state);
   if (!bot) return null;
-  const list = bot.defs.models;
+  const providers = bot.defs.providers;
   return (
     <>
-      {list.length ? (
-        <div className="group modelList">
-          {list.map((m) => (
+      {providers.length ? (
+        providers.map((provider) => (
+          <div key={provider.id} className="group modelList providerGroup">
             <button
-              key={m.id}
               type="button"
               className="row"
-              onClick={() => state.openModal({ kind: "edit-model", modelId: m.id })}
+              onClick={() =>
+                state.openModal({
+                  kind: "edit-provider",
+                  providerId: provider.id,
+                })
+              }
             >
               <span className="modelGlyph">
-                <Icon name="cpu" />
+                <Icon name="plug" />
               </span>
               <span className="grow">
-                {modelLabel(m)}
-                <small>{m.model || "未设置模型 ID"}</small>
+                {provider.name}
+                <small>
+                  {authLabel(provider)} · {provider.models.length} 个模型
+                </small>
               </span>
               <Icon name="chevron-right" />
             </button>
-          ))}
-        </div>
+            {provider.models.map((model) => (
+              <button
+                key={model.id}
+                type="button"
+                className="row modelChild"
+                onClick={() =>
+                  state.openModal({
+                    kind: "edit-model",
+                    providerId: provider.id,
+                    modelId: model.id,
+                  })
+                }
+              >
+                <span className="modelGlyph">
+                  <Icon name="cpu" />
+                </span>
+                <span className="grow">
+                  {modelLabel(model, provider.name)}
+                  <small>{model.model || "未设置模型 ID"}</small>
+                </span>
+                <Icon name="chevron-right" />
+              </button>
+            ))}
+          </div>
+        ))
       ) : (
-        <div className="empty">暂无模型</div>
+        <div className="empty">暂无供应商</div>
       )}
       <button
         type="button"
-        className="secondary"
-        onClick={() => state.openModal({ kind: "edit-model" })}
+        className="secondary full"
+        onClick={() => state.openModal({ kind: "edit-provider" })}
       >
         <Icon name="plus" />
-        添加模型
+        添加供应商
       </button>
+      {providers.length > 0 && (
+        <button
+          type="button"
+          className="secondary full"
+          onClick={() =>
+            state.openModal({
+              kind: "edit-model",
+              providerId: providers[0].id,
+            })
+          }
+        >
+          <Icon name="plus" />
+          添加模型
+        </button>
+      )}
     </>
   );
 }
 
-export function EditModelDialog({ modelId }: { modelId?: string }) {
+const presetOptions = [
+  [customPreset.id, customPreset.name],
+  ...providerPresets.map((p) => [p.id, p.name]),
+] as [string, string][];
+
+const authOptions = (
+  auth: ProviderAuthMethod[],
+): [string, string][] =>
+  auth.map((method) => [method, method === "oauth" ? "账号登录" : "API Key"]);
+
+export function EditProviderDialog({ providerId }: { providerId?: string }) {
   const state = useAppStore();
   const bot = currentBot(state);
-  const item = bot?.defs.models.find((m) => m.id === modelId);
-  const v: Partial<ModelConfig> = item || {};
+  const item = bot?.defs.providers.find((p) => p.id === providerId);
+  const [presetId, setPresetId] = useState(item?.preset || customPreset.id);
   const [fields, setFields] = useState({
-    name: v.name || "",
-    provider: v.provider || "",
-    model: v.model || "",
-    url: v.url || "",
-    key: v.key || "",
-    thinking: v.thinking || "medium",
+    name: item?.name || "",
+    baseUrl: item?.baseUrl || "",
+    authMethod: (item?.authMethod || "api_key") as ProviderAuthMethod,
+    apiKey: item?.apiKey || "",
+    loginState: item?.loginState || ("idle" as ProviderConfig["loginState"]),
+    loginAccount: item?.loginAccount || "",
   });
   if (!bot) return null;
+  const preset = presetOf(presetId);
+  const set = (patch: Partial<typeof fields>) =>
+    setFields((prev) => ({ ...prev, ...patch }));
+
+  const choosePreset = (id: string) => {
+    const next = presetOf(id);
+    setPresetId(id);
+    setFields({
+      name: id === customPreset.id ? "" : next.name,
+      baseUrl: next.baseUrl,
+      authMethod: next.auth[0],
+      apiKey: "",
+      loginState: "idle",
+      loginAccount: "",
+    });
+  };
+
+  return (
+    <DialogShell
+      title={item ? "编辑供应商" : "添加供应商"}
+      onSave={() => {
+        state.saveProvider(providerId, {
+          ...fields,
+          preset: presetId,
+          api: preset.api,
+        });
+      }}
+    >
+      {!item && (
+        <div className="field">
+          <span>供应商</span>
+          <CustomSelect
+            label="供应商"
+            options={presetOptions}
+            value={presetId}
+            onChange={choosePreset}
+            searchable={false}
+          />
+        </div>
+      )}
+      <label className="field">
+        <span>名称</span>
+        <input
+          name="name"
+          type="text"
+          required
+          value={fields.name}
+          onChange={(e) => set({ name: e.target.value })}
+        />
+      </label>
+      <label className="field">
+        <span>API 地址</span>
+        <input
+          name="baseUrl"
+          type="text"
+          value={fields.baseUrl}
+          onChange={(e) => set({ baseUrl: e.target.value })}
+        />
+      </label>
+      <div className="field">
+        <span>认证方式</span>
+        <CustomSelect
+          label="认证方式"
+          options={authOptions(preset.auth)}
+          value={fields.authMethod}
+          onChange={(value) => set({ authMethod: value as ProviderAuthMethod })}
+          searchable={false}
+        />
+      </div>
+      {fields.authMethod === "api_key" ? (
+        <label className="field">
+          <span>API Key</span>
+          <input
+            name="apiKey"
+            type="password"
+            autoComplete="new-password"
+            value={fields.apiKey}
+            onChange={(e) => set({ apiKey: e.target.value })}
+          />
+        </label>
+      ) : (
+        <div className="field">
+          <span>账号</span>
+          {fields.loginState === "connected" ? (
+            <div className="line providerLogin">
+              <span className="grow cut">{fields.loginAccount}</span>
+              <button
+                type="button"
+                className="quiet"
+                onClick={() => set({ loginState: "idle", loginAccount: "" })}
+              >
+                退出登录
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              className="secondary full"
+              onClick={() =>
+                set({
+                  loginState: "connected",
+                  loginAccount: `account@${fields.name.toLowerCase() || "provider"}`,
+                })
+              }
+            >
+              <Icon name="user-round" />
+              账号登录
+            </button>
+          )}
+        </div>
+      )}
+      {item && (
+        <button
+          type="button"
+          className="quiet danger"
+          id="removeConfig"
+          onClick={() =>
+            state.confirmDelete(
+              "删除供应商？",
+              `将删除「${item.name}」及其 ${item.models.length} 个模型，并从关联挡位移除。`,
+              () => state.deleteProvider(item.id),
+            )
+          }
+        >
+          删除供应商
+        </button>
+      )}
+    </DialogShell>
+  );
+}
+
+export function EditModelDialog({
+  providerId,
+  modelId,
+}: {
+  providerId?: string;
+  modelId?: string;
+}) {
+  const state = useAppStore();
+  const bot = currentBot(state);
+  const providers = bot?.defs.providers || [];
+  const owner = providers.find((p) => p.id === providerId) || providers[0];
+  const item = owner?.models.find((m) => m.id === modelId);
+  const [targetProvider, setTargetProvider] = useState(owner?.id || "");
+  const [fields, setFields] = useState({
+    name: item?.name || "",
+    model: item?.model || "",
+    thinking: item?.thinking || "medium",
+  });
+  if (!bot) return null;
+  const provider = providers.find((p) => p.id === targetProvider) || owner;
+  if (!provider) return null;
   const set = (patch: Partial<typeof fields>) =>
     setFields((prev) => ({ ...prev, ...patch }));
 
@@ -364,9 +585,44 @@ export function EditModelDialog({ modelId }: { modelId?: string }) {
     <DialogShell
       title={item ? "编辑模型" : "添加模型"}
       onSave={() => {
-        state.saveModel(modelId, fields);
+        state.saveProviderModel(provider.id, modelId, fields);
       }}
     >
+      <div className="field">
+        <span>供应商</span>
+        <CustomSelect
+          label="供应商"
+          options={providers.map((p) => [p.id, p.name] as [string, string])}
+          value={provider.id}
+          onChange={(id) => setTargetProvider(id)}
+          searchable={false}
+        />
+      </div>
+      {!item &&
+        (() => {
+          const catalog = presetOf(provider.preset).models.filter(
+            (m) =>
+              !provider.models.some((existing) => existing.model === m.model),
+          );
+          if (!catalog.length) return null;
+          return (
+            <div className="field">
+              <span>预设模型</span>
+              <CustomSelect
+                label="预设模型"
+                options={[
+                  ["", "选择模型"],
+                  ...catalog.map((m) => [m.model, m.name] as [string, string]),
+                ]}
+                value=""
+                onChange={(modelIdValue) => {
+                  const picked = catalog.find((m) => m.model === modelIdValue);
+                  if (picked) set({ name: picked.name, model: picked.model });
+                }}
+              />
+            </div>
+          );
+        })()}
       <label className="field">
         <span>模型名</span>
         <input
@@ -378,16 +634,6 @@ export function EditModelDialog({ modelId }: { modelId?: string }) {
         />
       </label>
       <label className="field">
-        <span>供应商</span>
-        <input
-          name="provider"
-          type="text"
-          required
-          value={fields.provider}
-          onChange={(e) => set({ provider: e.target.value })}
-        />
-      </label>
-      <label className="field">
         <span>模型 ID</span>
         <input
           name="model"
@@ -395,24 +641,6 @@ export function EditModelDialog({ modelId }: { modelId?: string }) {
           required
           value={fields.model}
           onChange={(e) => set({ model: e.target.value })}
-        />
-      </label>
-      <label className="field">
-        <span>API 地址</span>
-        <input
-          name="url"
-          type="text"
-          value={fields.url}
-          onChange={(e) => set({ url: e.target.value })}
-        />
-      </label>
-      <label className="field">
-        <span>API Key</span>
-        <input
-          name="key"
-          type="password"
-          value={fields.key}
-          onChange={(e) => set({ key: e.target.value })}
         />
       </label>
       <div className="field">
@@ -433,8 +661,8 @@ export function EditModelDialog({ modelId }: { modelId?: string }) {
           onClick={() =>
             state.confirmDelete(
               "删除模型？",
-              `将删除「${modelLabel(item)}」并从关联挡位移除。`,
-              () => state.deleteModel(item.id),
+              `将从「${provider.name}」移除「${modelLabel(item, provider.name)}」并从关联挡位移除。`,
+              () => state.deleteProviderModel(provider.id, item.id),
             )
           }
         >
@@ -450,7 +678,7 @@ export function TiersPanel() {
   const bot = currentBot(state);
   if (!bot) return null;
   const list = bot.defs.tiers;
-  const modelOf = (id: string) => bot.defs.models.find((m) => m.id === id);
+  const modelOf = (id: string) => findModel(bot, id);
   return (
     <>
       {list.length ? (
@@ -472,7 +700,7 @@ export function TiersPanel() {
                     .map((r) => {
                       const m = modelOf(r.modelId);
                       return m
-                        ? `${modelLabel(m)} · ${levelLabel(r.thinking)}`
+                        ? `${modelLabel(m.model, m.provider.name)} · ${levelLabel(r.thinking)}`
                         : "未关联模型";
                     })
                     .join(" → ") || "未关联模型"}
@@ -507,10 +735,9 @@ export function EditTierDialog({ tierId }: { tierId?: string }) {
     (item?.routes || []).map((r) => ({ ...r })),
   );
   if (!bot) return null;
-  const d = bot.defs;
-  const modelOf = (id: string) => d.models.find((m) => m.id === id);
-  const available = d.models.filter(
-    (m) => !routes.some((r) => r.modelId === m.id),
+  const modelOf = (id: string) => findModel(bot, id);
+  const available = allModels(bot).filter(
+    ({ model }) => !routes.some((r) => r.modelId === model.id),
   );
 
   const move = (i: number, kind: "up" | "down" | "remove") => {
@@ -545,8 +772,10 @@ export function EditTierDialog({ tierId }: { tierId?: string }) {
       <div id="routes">
         <div className="routeTitle">候选模型顺序</div>
         {routes.map((route, i) => {
-          const model = modelOf(route.modelId);
-          const label = model ? modelLabel(model) : "未关联模型";
+          const found = modelOf(route.modelId);
+          const label = found
+            ? modelLabel(found.model, found.provider.name)
+            : "未关联模型";
           return (
             <div key={route.modelId} className="routeRow">
               <div className="line">
@@ -595,7 +824,11 @@ export function EditTierDialog({ tierId }: { tierId?: string }) {
             options={[
               ["", "添加模型"],
               ...available.map(
-                (m) => [m.id, modelLabel(m)] as [string, string],
+                ({ provider, model }) =>
+                  [model.id, modelLabel(model, provider.name)] as [
+                    string,
+                    string,
+                  ],
               ),
             ]}
             value=""
@@ -634,8 +867,12 @@ export function ChooseModelDialog() {
   const tiers = bot.defs.tiers.map(
     (t) => ["tier:" + t.id, t.name] as [string, string],
   );
-  const models = bot.defs.models.map(
-    (m) => ["model:" + m.id, modelLabel(m)] as [string, string],
+  const models = allModels(bot).map(
+    ({ provider, model }) =>
+      ["model:" + model.id, modelLabel(model, provider.name)] as [
+        string,
+        string,
+      ],
   );
   return (
     <DialogShell title="使用模型" hideFooter>

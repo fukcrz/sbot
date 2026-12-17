@@ -208,7 +208,7 @@ export function TransferPanel() {
               store.setExportIncludeKey(current.id, e.target.checked)
             }
           />
-          <span>包含模型 API Key</span>
+          <span>包含供应商凭据</span>
         </label>
       </div>
       <button
