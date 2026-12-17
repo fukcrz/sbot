@@ -1,0 +1,313 @@
+/* Bot 头像动效：待机呼吸、眨眼、眼神游移；运行跳动与光晕；闲置打盹；悬停弹跳 */
+
+.face {
+  --tilt: -14deg;
+  --eye-tilt: 0deg;
+  --blob-scale: 1;
+  --avatar-phase: 0s;
+  --blink-phase: 0s;
+  --float-duration: 5.4s;
+  transition: scale 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
+  animation: avatarFloat var(--float-duration) ease-in-out var(--avatar-phase)
+    infinite;
+}
+.face:before {
+  animation: eyesOpen 6.8s ease-in-out var(--blink-phase) infinite;
+}
+.avatarWrap {
+  --avatar-phase: 0s;
+  --glow: 6px;
+}
+.profile .avatarWrap {
+  --glow: 10px;
+}
+
+.face.square {
+  --tilt: 12deg;
+}
+.face.diamond {
+  --tilt: 45deg;
+  --eye-tilt: -28deg;
+  --blob-scale: 0.88;
+}
+.face.triangle {
+  --tilt: 9deg;
+}
+
+/* 运行中：小跳 + 同色光晕 + 睁大眼四处看 */
+.avatarWrap.running {
+  animation: avatarGlow 1.2s ease-in-out var(--avatar-phase) infinite;
+}
+.avatarWrap.running .face {
+  animation: avatarHop 1.2s ease-in-out var(--avatar-phase) infinite;
+}
+.avatarWrap.running .face:before {
+  animation-name: eyesActive;
+  animation-duration: 2.6s;
+}
+
+/* 闲置：缓慢呼吸 + 半睁眼打盹 */
+.avatarWrap.idle .face {
+  animation-name: avatarRest;
+  animation-duration: 6.6s;
+}
+.avatarWrap.idle .face:before {
+  animation-name: eyesRest;
+  animation-duration: 7.8s;
+}
+
+/* 悬停：弹性放大 */
+.row:hover .face,
+.row:focus-visible .face,
+#who:hover .face,
+.profile:hover .face,
+#profilePreview:hover .face,
+.avatarStyleOption:hover .face {
+  scale: 1.08;
+}
+
+/* 不同 Bot 错开相位，避免整列同时眨眼 */
+[style*="#50b9a8"] {
+  --avatar-phase: -0.4s;
+  --blink-phase: -1.1s;
+}
+[style*="#ffa939"] {
+  --avatar-phase: -1.9s;
+  --blink-phase: -3.4s;
+}
+[style*="#875cf6"] {
+  --avatar-phase: -3.1s;
+  --blink-phase: -5.2s;
+}
+[style*="#397cea"] {
+  --avatar-phase: -1.2s;
+  --blink-phase: -2.2s;
+}
+[style*="#f07198"] {
+  --avatar-phase: -2.6s;
+  --blink-phase: -0.3s;
+}
+[style*="#e96635"] {
+  --avatar-phase: -4.2s;
+  --blink-phase: -4.4s;
+}
+#roster .row:nth-child(3n + 2) .face,
+#roster .row:nth-child(3n + 2) .avatarWrap {
+  --avatar-phase: -1.7s;
+  --blink-phase: -2.8s;
+}
+#roster .row:nth-child(3n) .face,
+#roster .row:nth-child(3n) .avatarWrap {
+  --avatar-phase: -3.4s;
+  --blink-phase: -5.1s;
+}
+
+/* 运行中头像光晕，随跳动明暗 */
+@keyframes avatarGlow {
+  0%,
+  100% {
+    filter: drop-shadow(
+      0 0 calc(var(--glow) * 0.25)
+        color-mix(in srgb, var(--color) 30%, transparent)
+    );
+  }
+  45% {
+    filter: drop-shadow(
+      0 0 var(--glow) color-mix(in srgb, var(--color) 70%, transparent)
+    );
+  }
+}
+
+/* 图片头像不参与动效 */
+.face:has(img:not([hidden])),
+.face:has(img:not([hidden])):before {
+  animation: none !important;
+}
+
+@keyframes avatarFloat {
+  0%,
+  100% {
+    transform: translateY(0) rotate(var(--tilt)) scale(var(--blob-scale));
+  }
+  50% {
+    transform: translateY(-5%) rotate(calc(var(--tilt) + 2.5deg))
+      scale(calc(var(--blob-scale) * 1.02));
+  }
+}
+@keyframes avatarRest {
+  0%,
+  100% {
+    transform: translateY(0) rotate(var(--tilt)) scale(var(--blob-scale));
+  }
+  50% {
+    transform: translateY(-3.5%) rotate(calc(var(--tilt) + 1.5deg))
+      scale(calc(var(--blob-scale) * 1.012));
+  }
+}
+@keyframes avatarHop {
+  0%,
+  100% {
+    transform: translateY(0) rotate(var(--tilt))
+      scale(calc(var(--blob-scale) * 1.04), calc(var(--blob-scale) * 0.94));
+  }
+  10% {
+    transform: translateY(0) rotate(var(--tilt))
+      scale(calc(var(--blob-scale) * 0.96), calc(var(--blob-scale) * 1.05));
+  }
+  45% {
+    transform: translateY(-10%) rotate(calc(var(--tilt) - 5deg))
+      scale(calc(var(--blob-scale) * 0.98), calc(var(--blob-scale) * 1.04));
+  }
+  70% {
+    transform: translateY(0) rotate(calc(var(--tilt) + 3deg))
+      scale(calc(var(--blob-scale) * 1.05), calc(var(--blob-scale) * 0.93));
+  }
+  85% {
+    transform: translateY(0) rotate(var(--tilt))
+      scale(calc(var(--blob-scale) * 1.02), calc(var(--blob-scale) * 0.96));
+  }
+}
+@keyframes eyesOpen {
+  0%,
+  5%,
+  100% {
+    transform: rotate(var(--eye-tilt)) translate(0, 0) scaleY(1);
+  }
+  6.4% {
+    transform: rotate(var(--eye-tilt)) translate(0, 0) scaleY(0.08);
+  }
+  8% {
+    transform: rotate(var(--eye-tilt)) translate(0, 0) scaleY(1);
+  }
+  24% {
+    transform: rotate(var(--eye-tilt)) translate(0, 0) scaleY(1);
+  }
+  27% {
+    transform: rotate(var(--eye-tilt)) translate(-0.045em, 0.01em) scaleY(1);
+  }
+  40% {
+    transform: rotate(var(--eye-tilt)) translate(-0.045em, 0.01em) scaleY(1);
+  }
+  43% {
+    transform: rotate(var(--eye-tilt)) translate(0, 0) scaleY(1);
+  }
+  60% {
+    transform: rotate(var(--eye-tilt)) translate(0, 0) scaleY(1);
+  }
+  61.4% {
+    transform: rotate(var(--eye-tilt)) translate(0, 0) scaleY(0.08);
+  }
+  63% {
+    transform: rotate(var(--eye-tilt)) translate(0, 0) scaleY(1);
+  }
+  64.6% {
+    transform: rotate(var(--eye-tilt)) translate(0, 0) scaleY(0.08);
+  }
+  66.2% {
+    transform: rotate(var(--eye-tilt)) translate(0, 0) scaleY(1);
+  }
+  80% {
+    transform: rotate(var(--eye-tilt)) translate(0, 0) scaleY(1);
+  }
+  83% {
+    transform: rotate(var(--eye-tilt)) translate(0.05em, -0.02em) scaleY(1);
+  }
+  93% {
+    transform: rotate(var(--eye-tilt)) translate(0.05em, -0.02em) scaleY(1);
+  }
+  96% {
+    transform: rotate(var(--eye-tilt)) translate(0, 0) scaleY(1);
+  }
+}
+@keyframes eyesRest {
+  0%,
+  8%,
+  100% {
+    transform: rotate(var(--eye-tilt)) translate(0, 0) scaleY(0.72);
+  }
+  12%,
+  20% {
+    transform: rotate(var(--eye-tilt)) translate(0, 0) scaleY(0.07);
+  }
+  25% {
+    transform: rotate(var(--eye-tilt)) translate(0, 0) scaleY(0.72);
+  }
+  50% {
+    transform: rotate(var(--eye-tilt)) translate(0, 0) scaleY(0.72);
+  }
+  55% {
+    transform: rotate(var(--eye-tilt)) translate(0, 0) scaleY(1);
+  }
+  58%,
+  72% {
+    transform: rotate(var(--eye-tilt)) translate(0.05em, -0.015em) scaleY(1);
+  }
+  76% {
+    transform: rotate(var(--eye-tilt)) translate(0, 0) scaleY(1);
+  }
+  82% {
+    transform: rotate(var(--eye-tilt)) translate(0, 0) scaleY(0.72);
+  }
+}
+@keyframes eyesActive {
+  0%,
+  16%,
+  100% {
+    transform: rotate(var(--eye-tilt)) translate(0, -0.02em) scaleY(1.05);
+  }
+  19% {
+    transform: rotate(var(--eye-tilt)) translate(0, -0.02em) scaleY(0.08);
+  }
+  22% {
+    transform: rotate(var(--eye-tilt)) translate(0, -0.02em) scaleY(1.05);
+  }
+  40%,
+  55% {
+    transform: rotate(var(--eye-tilt)) translate(0.05em, -0.03em) scaleY(1.05);
+  }
+  60%,
+  76% {
+    transform: rotate(var(--eye-tilt)) translate(-0.05em, -0.02em) scaleY(1.05);
+  }
+  80% {
+    transform: rotate(var(--eye-tilt)) translate(0, -0.02em) scaleY(1.05);
+  }
+  85% {
+    transform: rotate(var(--eye-tilt)) translate(0, -0.02em) scaleY(0.08);
+  }
+  90% {
+    transform: rotate(var(--eye-tilt)) translate(0, -0.02em) scaleY(1.05);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .face,
+  .face:before,
+  .avatarWrap.running,
+  .avatarWrap.running .face,
+  .avatarWrap.running .face:before,
+  .avatarWrap.idle .face,
+  .avatarWrap.idle .face:before {
+    animation: none;
+  }
+  /* 静止时仍用常亮光晕和半睁眼区分运行与闲置 */
+  .avatarWrap.running {
+    filter: drop-shadow(
+      0 0 var(--glow) color-mix(in srgb, var(--color) 55%, transparent)
+    );
+  }
+  .avatarWrap.idle .face:before {
+    transform: rotate(var(--eye-tilt)) translate(0, 0) scaleY(0.72);
+  }
+  .face {
+    transition: none;
+  }
+  .row:hover .face,
+  .row:focus-visible .face,
+  #who:hover .face,
+  .profile:hover .face,
+  #profilePreview:hover .face,
+  .avatarStyleOption:hover .face {
+    scale: none;
+  }
+}

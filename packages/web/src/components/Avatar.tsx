@@ -18,10 +18,10 @@ export function Avatar({
   return (
     <span
       className={`avatarWrap ${status} ${bot.shape}`}
+      style={{ "--color": bot.color } as React.CSSProperties}
       title={BOT_STATUS_LABEL[status]}
     >
       {face}
-      <i className="statusDot" />
     </span>
   );
 }
