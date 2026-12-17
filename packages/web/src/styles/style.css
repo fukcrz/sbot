@@ -967,7 +967,10 @@ button.attachmentOpen:hover {
 .group > .row + .row {
   border-top: 1px solid var(--line);
 }
-.group .row {
+.tree {
+  padding-block: 5px;
+}
+.tree .row {
   width: calc(100% - 10px);
   margin-inline: 5px;
   border-radius: 10px;

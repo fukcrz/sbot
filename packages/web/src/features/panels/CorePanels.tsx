@@ -145,7 +145,7 @@ function FileTree({
         </details>
       );
     });
-  return <div className="group">{renderRows(root, 0)}</div>;
+  return <div className="group tree">{renderRows(root, 0)}</div>;
 }
 
 const serversOf = (state: AppState) => state.servers;
