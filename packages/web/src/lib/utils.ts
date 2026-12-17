@@ -1,4 +1,10 @@
-import type { Bot, BotStatus, ProviderConfig, ProviderModel } from "../types";
+import type {
+  Bot,
+  BotStatus,
+  ProviderConfig,
+  ProviderModel,
+  TaskKind,
+} from "../types";
 
 export function uid(): string {
   if (crypto.randomUUID) return crypto.randomUUID();
@@ -8,6 +14,14 @@ export function uid(): string {
 export const BOT_STATUS_LABEL: Record<BotStatus, string> = {
   running: "运行中",
   idle: "空闲",
+};
+
+export const TASK_LABEL: Record<TaskKind, string> = {
+  chat: "对话",
+  research: "研究",
+  code: "编码",
+  write: "写作",
+  plan: "规划",
 };
 
 export const clock = () =>

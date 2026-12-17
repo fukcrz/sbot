@@ -369,59 +369,7 @@ small {
   margin: 8px 0;
 }
 .face {
-  display: inline-block;
-  position: relative;
-  width: 1em;
-  height: 1em;
-  flex: none;
   font-size: 32px;
-  background: var(--color);
-  border-radius: 50%;
-  transform: rotate(-14deg);
-}
-.face:before {
-  content: "";
-  position: absolute;
-  top: 32%;
-  left: 41%;
-  width: 10%;
-  height: 21%;
-  border-radius: 55%;
-  background: #181926;
-  box-shadow: 0.24em 0 #181926;
-}
-.face.square {
-  border-radius: 32%;
-  transform: rotate(12deg);
-}
-.face.diamond {
-  border-radius: 35%;
-  transform: rotate(45deg) scale(0.88);
-}
-.face.diamond:before {
-  transform: rotate(-28deg);
-}
-.face.triangle {
-  clip-path: polygon(45% 1%, 55% 1%, 100% 89%, 97% 96%, 5% 96%, 1% 89%);
-  border-radius: 14%;
-  transform: rotate(9deg);
-}
-.face.triangle:before {
-  top: 52%;
-  left: 31%;
-}
-.face:has(img:not([hidden])) {
-  clip-path: none;
-  transform: none;
-  border-radius: 50%;
-  overflow: hidden;
-}
-.face img {
-  position: relative;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  display: block;
 }
 #menu,
 #scrim {

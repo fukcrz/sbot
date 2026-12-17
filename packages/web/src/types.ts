@@ -1,4 +1,27 @@
-export type Shape = "circle" | "square" | "diamond" | "triangle";
+export type Shape =
+  | "circle"
+  | "square"
+  | "diamond"
+  | "triangle"
+  | "hexagon"
+  | "star"
+  | "cat"
+  | "ghost"
+  | "robot"
+  | "cloud"
+  | "bunny"
+  | "flame"
+  | "flower"
+  | "mushroom"
+  | "octopus"
+  | "bear";
+
+export type TaskKind = "chat" | "research" | "code" | "write" | "plan";
+
+export interface BotActivity {
+  task: TaskKind;
+  workers: number;
+}
 
 export type ProviderAuthMethod = "api_key" | "oauth" | "none";
 
@@ -118,6 +141,7 @@ export interface Bot {
   id: string;
   name: string;
   status: BotStatus;
+  activity?: BotActivity;
   role?: string;
   color: string;
   shape: Shape;

@@ -60,10 +60,6 @@
     display: flex;
     justify-content: center;
   }
-  .avatarStylePop {
-    left: 8px;
-    top: 68px;
-  }
   #dialog:has(.transferChoices) {
     width: min(580px, calc(100vw - 32px));
   }
@@ -106,19 +102,14 @@
   stroke-width: 2.2;
 }
 .avatarStylePop {
-  position: absolute;
-  z-index: 5;
-  left: 8px;
-  top: 64px;
+  grid-column: 1 / -1;
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
+  grid-template-columns: repeat(auto-fill, minmax(46px, 1fr));
   gap: 3px;
-  width: 142px;
   padding: 5px;
-  border: 1px solid var(--stroke);
+  border: 1px solid var(--line);
   border-radius: 12px;
-  background: var(--card);
-  box-shadow: 0 12px 34px #0006;
+  background: var(--base);
 }
 .avatarStylePop[hidden] {
   display: none;
@@ -126,11 +117,11 @@
 .avatarStyleOption {
   display: grid;
   place-items: center;
-  height: 52px;
+  height: 46px;
   border-radius: 9px;
 }
 .avatarStyleOption .face {
-  font-size: 28px;
+  font-size: 26px;
 }
 .avatarStyleOption:hover {
   background: var(--hover);

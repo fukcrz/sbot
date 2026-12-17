@@ -61,9 +61,10 @@ function sample(
   role: string,
   messages: Bot["messages"],
   status: Bot["status"] = "idle",
+  activity?: Bot["activity"],
 ): Bot {
   const b = makeBot(name);
-  Object.assign(b, { color, shape, role, messages, status });
+  Object.assign(b, { color, shape, role, messages, status, activity });
   const d = b.defs;
   d.soul = `你是${name}，我的${role}。用简短、自然的中文交流。`;
   d.rules = "优先回答问题，重要结论附上来源。\n项目文件保留在原目录。";
@@ -181,7 +182,7 @@ export function seedServers(): Server[] {
       question: "周末想怎么安排？",
       choices: ["轻松散步，半天往返", "沿湖骑行，一整天", "山景为主，住一晚"],
     },
-  ], "running");
+  ], "running", { task: "plan", workers: 1 });
   seedAutomation(lan);
   const mori = sample("墨里", "#ffa939", "circle", "研究搭档", [
     {
@@ -204,22 +205,22 @@ export function seedServers(): Server[] {
     },
   ]);
   mori.unread = true;
+  const yu = sample("予", "#875cf6", "square", "写作编辑", [
+    { time: "昨天", text: "标题我改了三个版本。" },
+  ], "running", { task: "write", workers: 1 });
+  const ke = sample("柯", "#e96635", "robot", "开发搭档", [
+    { time: "昨天", text: "登录页的改动跑通了，等你验收。" },
+  ], "running", { task: "code", workers: 2 });
   const local: Server = {
     id: uid(),
     name: "本机服务",
     url: "127.0.0.1",
     active: lan.id,
-    bots: [
-      lan,
-      mori,
-      sample("予", "#875cf6", "square", "写作编辑", [
-        { time: "昨天", text: "标题我改了三个版本。" },
-      ]),
-    ],
+    bots: [lan, mori, yu, ke],
   };
   const home = sample("Northstar", "#397cea", "diamond", "产品顾问", [
     { time: "昨天", text: "让 Bot 自主完成工作，用户只需要看反馈。" },
-  ], "running");
+  ], "running", { task: "research", workers: 3 });
   const full = sample("小满", "#f07198", "triangle", "阅读助手", [
     { time: "昨天", text: "书单按主题分好了。" },
   ]);
