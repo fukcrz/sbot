@@ -379,8 +379,18 @@ small {
 #roster small {
   font-size: 12.5px;
 }
+#roster .line {
+  padding-right: 16px;
+}
+#roster .row {
+  position: relative;
+}
 #roster .unread:after {
   content: "";
+  position: absolute;
+  right: 10px;
+  top: 50%;
+  margin-top: -3.5px;
   width: 7px;
   height: 7px;
   border-radius: 50%;
