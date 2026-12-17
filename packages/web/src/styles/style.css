@@ -345,52 +345,21 @@ small {
   display: inline-flex;
   flex: none;
 }
-.statusDot {
-  position: absolute;
-  right: -1px;
-  bottom: -1px;
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  background: #5eb99a;
-  box-shadow: 0 0 0 2px var(--base);
-}
-.avatarWrap.idle .statusDot {
-  background: #8a8a8a;
-}
-#roster .statusDot {
-  box-shadow: 0 0 0 2px var(--side);
-}
-#who .statusDot {
-  width: 8px;
-  height: 8px;
-}
-.profile .statusDot {
-  right: 4px;
-  bottom: 4px;
-  width: 14px;
-  height: 14px;
-  box-shadow: 0 0 0 3px var(--base);
-}
-.avatarWrap.diamond .statusDot {
-  right: 14%;
-  bottom: 14%;
-}
 #roster small {
   font-size: 12.5px;
 }
-#roster .line {
-  padding-right: 16px;
+#roster .sub {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
-#roster .row {
-  position: relative;
+#roster .sub small {
+  flex: 1;
+  min-width: 0;
 }
-#roster .unread:after {
-  content: "";
-  position: absolute;
-  right: 10px;
-  top: 50%;
-  margin-top: -3.5px;
+.unreadDot {
+  flex: none;
+  margin-top: 2px;
   width: 7px;
   height: 7px;
   border-radius: 50%;

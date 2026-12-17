@@ -150,7 +150,10 @@ export function Sidebar() {
                             <span className="grow">{b.name}</span>
                             <time>{m?.time}</time>
                           </span>
-                          <small>{preview}</small>
+                          <span className="sub">
+                            <small>{preview}</small>
+                            {b.unread && <i className="unreadDot" />}
+                          </span>
                         </span>
                       </button>
                     );
