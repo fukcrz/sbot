@@ -54,18 +54,14 @@
   animation: antennaPulse 2.2s ease-in-out infinite;
 }
 .face .acc-petals {
-  transform-box: view-box;
-  transform-origin: 50px 50px;
   animation: spinSlow 46s linear infinite;
 }
 .face .acc-legs {
-  transform-box: view-box;
-  transform-origin: 50px 58px;
+  transform-origin: 50% 0%;
   animation: legsWiggle 2.6s ease-in-out infinite;
 }
 .face .acc-ears {
-  transform-box: view-box;
-  transform-origin: 50px 46px;
+  transform-origin: 50% 85%;
   animation: earsWiggle 3.8s ease-in-out infinite;
 }
 .face .acc-core {

@@ -314,10 +314,10 @@ small {
 .row .muted {
   max-width: 52%;
 }
-.row svg {
+.row > svg {
   color: var(--muted);
 }
-.row svg:last-child {
+.row > svg:last-child {
   width: 15px;
 }
 .row:has(.face),
@@ -1158,7 +1158,7 @@ input.switch:checked:before {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.selectTrigger svg {
+.selectTrigger > svg {
   width: 16px;
   color: var(--muted);
   transition: transform 0.15s;
@@ -1166,7 +1166,7 @@ input.switch:checked:before {
 .customSelect.open .selectTrigger {
   border-color: var(--accent);
 }
-.customSelect.open .selectTrigger svg {
+.customSelect.open .selectTrigger > svg {
   transform: rotate(180deg);
 }
 .selectMenu {
@@ -1202,7 +1202,7 @@ input.switch:checked:before {
 .selectMenu [role="option"][aria-selected="true"] {
   color: var(--accent);
 }
-.selectMenu svg {
+.selectMenu [role="option"] > svg {
   width: 16px;
 }
 @keyframes menuIn {
