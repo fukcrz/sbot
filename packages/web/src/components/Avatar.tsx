@@ -1,15 +1,28 @@
 import type { Bot } from "../types";
+import { BOT_STATUS_LABEL } from "../lib/utils";
 
 export function Avatar({
   bot,
+  status,
 }: {
   bot: Pick<Bot, "shape" | "color">;
+  status?: Bot["status"];
 }) {
-  return (
+  const face = (
     <span
       className={`face ${bot.shape}`}
       style={{ "--color": bot.color } as React.CSSProperties}
     />
+  );
+  if (!status) return face;
+  return (
+    <span
+      className={`avatarWrap ${status} ${bot.shape}`}
+      title={BOT_STATUS_LABEL[status]}
+    >
+      {face}
+      <i className="statusDot" />
+    </span>
   );
 }
 

@@ -3,7 +3,6 @@ import { useAppStore, currentServer } from "../../store/appStore";
 import { allBots, ownerOf } from "../../lib/inherit";
 import { Avatar } from "../../components/Avatar";
 import { Icon } from "../../components/Icon";
-import { BOT_STATUS_LABEL } from "../../lib/utils";
 
 export function Sidebar() {
   const servers = useAppStore((s) => s.servers);
@@ -145,18 +144,13 @@ export function Sidebar() {
                           if (pressTimer.current) clearTimeout(pressTimer.current);
                         }}
                       >
-                        <Avatar bot={b} />
+                        <Avatar bot={b} status={b.status} />
                         <span className="grow">
                           <span className="line">
                             <span className="grow">{b.name}</span>
-                            <span className={`botState ${b.status}`}>
-                              {BOT_STATUS_LABEL[b.status]}
-                            </span>
-                          </span>
-                          <span className="sub">
-                            <small>{preview}</small>
                             <time>{m?.time}</time>
                           </span>
+                          <small>{preview}</small>
                         </span>
                       </button>
                     );

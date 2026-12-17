@@ -340,44 +340,41 @@ small {
   font-size: 11px;
   color: var(--muted);
 }
-.sub {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  margin-top: 2px;
-}
-.sub small {
-  flex: 1;
-  min-width: 0;
-  margin-top: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.sub time {
-  flex: none;
-}
-.botState {
+.avatarWrap {
+  position: relative;
   display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 11px;
-  font-weight: 500;
-  white-space: nowrap;
   flex: none;
 }
-.botState:before {
-  content: "";
-  width: 6px;
-  height: 6px;
+.statusDot {
+  position: absolute;
+  right: -1px;
+  bottom: -1px;
+  width: 9px;
+  height: 9px;
   border-radius: 50%;
-  background: currentColor;
+  background: #5eb99a;
+  box-shadow: 0 0 0 2px var(--base);
 }
-.botState.running {
-  color: #5eb99a;
+.avatarWrap.idle .statusDot {
+  background: #8a8a8a;
 }
-.botState.idle {
-  color: var(--muted);
+#roster .statusDot {
+  box-shadow: 0 0 0 2px var(--side);
+}
+#who .statusDot {
+  width: 8px;
+  height: 8px;
+}
+.profile .statusDot {
+  right: 4px;
+  bottom: 4px;
+  width: 14px;
+  height: 14px;
+  box-shadow: 0 0 0 3px var(--base);
+}
+.avatarWrap.diamond .statusDot {
+  right: 14%;
+  bottom: 14%;
 }
 #roster small {
   font-size: 12.5px;
