@@ -1,0 +1,126 @@
+/**
+ * packages/bot-core 对 backend 暴露的服务契约（由 backend 的路由直接调用）。
+ * 数据与语义以 docs/接口契约.md、docs/产品规则.md、docs/技术方案.md 为准。
+ */
+import type {
+  AnswerQuestionRequest,
+  Attachment,
+  BotDefinitionExport,
+  BotSummary,
+  CreateBotRequest,
+  CreateProviderRequest,
+  Heartbeat,
+  InheritanceView,
+  LoginStartResponse,
+  LoginAction,
+  MemoryFileView,
+  MessagesPage,
+  ProviderAuthMethod,
+  ProviderModelInput,
+  ProviderView,
+  RoutineView,
+  SaveInheritanceRequest,
+  SendMessageRequest,
+  SendMessageResponse,
+  SkillView,
+  ThinkingLevel,
+  UpdateBotProfileRequest,
+  UpdateProviderRequest,
+  UsageRange,
+  UsageSummary,
+  WatchEvent,
+} from "@sbot/protocol";
+
+export interface SbotServiceOptions {
+  dataDir: string;
+  /** 后端标识（健康检查返回，重启后保持稳定：写在 dataDir/server.json） */
+  version?: string;
+}
+
+export interface UploadFileInput {
+  name: string;
+  data: Buffer;
+  mime?: string;
+}
+
+export interface RegisterFileRequest {
+  path: string;
+  copy?: boolean;
+  name?: string;
+  size?: number;
+  kind?: string;
+}
+
+export interface SbotService {
+  start(): Promise<void>;
+  stop(): Promise<void>;
+
+  // ---- Bot ----
+  listBots(): BotSummary[];
+  getBot(botId: string): BotSummary;
+  createBot(req: CreateBotRequest): Promise<BotSummary>;
+  updateBotProfile(botId: string, req: UpdateBotProfileRequest): Promise<BotSummary>;
+  deleteBot(botId: string): Promise<void>;
+
+  // ---- 定义文件 ----
+  getDefinition(botId: string, key: "soul" | "rules"): Promise<{ key: "soul" | "rules"; content: string }>;
+  saveDefinition(botId: string, key: "soul" | "rules", content: string): Promise<void>;
+  listMemory(botId: string): Promise<MemoryFileView[]>;
+  saveMemory(botId: string, input: { name: string; content: string; oldName?: string }): Promise<MemoryFileView[]>;
+  deleteMemory(botId: string, name: string): Promise<MemoryFileView[]>;
+  listSkills(botId: string): Promise<SkillView[]>;
+  listRoutines(botId: string): Promise<RoutineView[]>;
+  getHeartbeat(botId: string): Promise<Heartbeat>;
+  saveHeartbeat(botId: string, heartbeat: Heartbeat): Promise<Heartbeat>;
+
+  // ---- 供应商与模型 ----
+  listProviders(botId: string): Promise<ProviderView[]>;
+  createProvider(botId: string, req: CreateProviderRequest): Promise<ProviderView>;
+  updateProvider(botId: string, providerId: string, req: UpdateProviderRequest): Promise<ProviderView>;
+  deleteProvider(botId: string, providerId: string): Promise<void>;
+  setProviderAuth(botId: string, providerId: string, authMethod: ProviderAuthMethod): Promise<ProviderView>;
+  setProviderApiKey(botId: string, providerId: string, apiKey: string): Promise<ProviderView>;
+  providerLogin(
+    botId: string,
+    providerId: string,
+    action: LoginAction,
+    body?: { code?: string },
+  ): Promise<LoginStartResponse>;
+  addProviderModel(botId: string, providerId: string, input: ProviderModelInput): Promise<ProviderView>;
+  updateProviderModel(
+    botId: string,
+    providerId: string,
+    modelId: string,
+    input: ProviderModelInput,
+  ): Promise<ProviderView>;
+  deleteProviderModel(botId: string, providerId: string, modelId: string): Promise<ProviderView>;
+  setBotModel(botId: string, input: { modelRef?: string; thinking?: ThinkingLevel }): Promise<BotSummary>;
+
+  // ---- 继承与导出 ----
+  getInheritance(botId: string): Promise<InheritanceView>;
+  saveInheritance(botId: string, req: SaveInheritanceRequest): Promise<InheritanceView>;
+  resetInheritanceItem(botId: string, key: string): Promise<InheritanceView>;
+  exportBot(botId: string, options: { includeKey?: boolean; keys?: string[] }): Promise<BotDefinitionExport>;
+
+  // ---- 对话 ----
+  listMessages(botId: string, options: { before?: string; limit?: number }): Promise<MessagesPage>;
+  sendMessage(botId: string, req: SendMessageRequest): Promise<SendMessageResponse>;
+  answerQuestion(botId: string, messageId: string, req: AnswerQuestionRequest): Promise<{ ok: true }>;
+  abortBot(botId: string): Promise<{ ok: true }>;
+
+  // ---- 附件 ----
+  uploadFiles(botId: string, files: UploadFileInput[]): Promise<Attachment[]>;
+  registerFile(botId: string, req: RegisterFileRequest): Promise<Attachment>;
+  /** 返回附件字节流信息；id 可为 Attachment.id 或 bot 相对/登记路径的受控标识 */
+  resolveFile(botId: string, fileId: string): Promise<{ path: string; name: string; kind: string } | null>;
+
+  // ---- 用量 ----
+  queryUsage(botId: string, range: UsageRange): Promise<UsageSummary>;
+
+  // ---- watch 事件流 ----
+  subscribe(listener: (event: WatchEvent) => void): () => void;
+  /** 当前最新序号（用于客户端断线重连） */
+  currentSeq(): number;
+  /** 返回 seq > since 的缓存事件（环形缓冲）；缓冲不足时返回 null 表示需全量重取 */
+  eventsSince(since: number): WatchEvent[] | null;
+}

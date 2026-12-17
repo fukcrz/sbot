@@ -1,0 +1,165 @@
+import { createHash } from "node:crypto";
+import { existsSync } from "node:fs";
+import { hostname } from "node:os";
+import { resolve } from "node:path";
+import Fastify, { type FastifyInstance } from "fastify";
+import cors from "@fastify/cors";
+import multipart from "@fastify/multipart";
+import fastifyStatic from "@fastify/static";
+import type { SbotService } from "@sbot/bot-core";
+import type { HealthResponse } from "@sbot/protocol";
+import { installErrorHandler } from "./errors.ts";
+import { registerRoutes } from "./routes.ts";
+import { attachWatch } from "./watch.ts";
+
+export const VERSION = "0.1.0";
+export const DEFAULT_PORT = 37459;
+export const DEFAULT_HOST = "127.0.0.1";
+export const DEFAULT_DATA_DIR = "sbot-data";
+export const DEFAULT_CORS_ORIGINS = [
+  "http://127.0.0.1:37458",
+  "http://localhost:37458",
+];
+
+export interface BackendOptions {
+  port?: number;
+  host?: string;
+  dataDir?: string;
+  secret?: string;
+  /** 静态目录（web dist）。null 表示不托管静态文件 */
+  staticDir?: string | null;
+  corsOrigins?: string[];
+  /** false 关闭请求日志（测试用） */
+  logger?: boolean;
+}
+
+export interface ResolvedOptions {
+  port: number;
+  host: string;
+  dataDir: string;
+  secret?: string;
+  staticDir: string | null;
+  corsOrigins: string[];
+  logger: boolean;
+}
+
+export function resolveOptions(options: BackendOptions = {}): ResolvedOptions {
+  const port = options.port ?? (Number(process.env.SBOT_PORT) || DEFAULT_PORT);
+  const host = options.host ?? (process.env.SBOT_HOST || DEFAULT_HOST);
+  const dataDir = resolve(options.dataDir ?? (process.env.SBOT_DATA_DIR || DEFAULT_DATA_DIR));
+  const secret = options.secret ?? (process.env.SBOT_SECRET || undefined);
+  const staticDirSource =
+    options.staticDir !== undefined ? options.staticDir : (process.env.SBOT_STATIC_DIR || resolve("packages/web/dist"));
+  const staticDir = staticDirSource === null || staticDirSource === "" ? null : resolve(staticDirSource);
+  const corsOrigins = options.corsOrigins ?? DEFAULT_CORS_ORIGINS;
+  const logger = options.logger ?? true;
+  return { port, host, dataDir, secret: secret || undefined, staticDir, corsOrigins, logger };
+}
+
+function serverId(dataDir: string, host: string, port: number): string {
+  return createHash("sha256").update(`${host}:${port}:${dataDir}`).digest("hex").slice(0, 12);
+}
+
+/**
+ * 创建 Fastify 应用（不 listen）。用于生产入口与测试注入 service。
+ */
+export async function createApp(service: SbotService, options: BackendOptions = {}): Promise<FastifyInstance> {
+  const opts = resolveOptions(options);
+
+  const app = Fastify({
+    logger: opts.logger,
+    bodyLimit: 10 * 1024 * 1024,
+    trustProxy: false,
+  });
+
+  installErrorHandler(app);
+
+  // CORS：开发时 Web 跑在 37458，直连 37459；生产同源不需要但无害。
+  await app.register(cors, {
+    origin: (origin, cb) => {
+      if (!origin) return cb(null, true);
+      if (opts.corsOrigins.includes(origin)) return cb(null, true);
+      return cb(null, false);
+    },
+    methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allowedHeaders: ["Authorization", "Content-Type"],
+    credentials: false,
+    maxAge: 600,
+  });
+
+  await app.register(multipart, {
+    limits: {
+      fileSize: 50 * 1024 * 1024,
+      files: 20,
+      fields: 50,
+    },
+  });
+
+  // 鉴权：配置 secret 后，除 /api/health 外都要 Bearer 或 ?secret=。
+  app.addHook("onRequest", async (req, reply) => {
+    if (!opts.secret) return;
+    if (req.method === "OPTIONS") return;
+    const pathname = req.url.split("?")[0] || "/";
+    if (pathname === "/api/health") return;
+    if (!pathname.startsWith("/api/")) return;
+    const header = req.headers.authorization || "";
+    const bearer = header.startsWith("Bearer ") ? header.slice(7).trim() : "";
+    const query = (req.query as { secret?: string } | undefined)?.secret;
+    if (bearer === opts.secret || query === opts.secret) return;
+    return reply.code(401).send({ error: "unauthorized", code: "UNAUTHORIZED" });
+  });
+
+  // 健康检查（免鉴权）
+  app.get("/api/health", async () => {
+    const health: HealthResponse = {
+      ok: true,
+      name: "sbot-backend",
+      version: VERSION,
+      hostname: hostname(),
+      serverId: serverId(opts.dataDir, opts.host, opts.port),
+      time: new Date().toISOString(),
+    };
+    return health;
+  });
+
+  registerRoutes(app, service);
+
+  // 静态资源（web dist）+ SPA fallback
+  const staticDir = opts.staticDir;
+  const hasStatic = !!staticDir && existsSync(staticDir) && existsSync(resolve(staticDir, "index.html"));
+  if (staticDir && hasStatic) {
+    await app.register(fastifyStatic, {
+      root: staticDir,
+      prefix: "/",
+      wildcard: false,
+      index: ["index.html"],
+      cacheControl: false,
+    });
+    app.setNotFoundHandler((req, reply) => {
+      const pathname = req.url.split("?")[0] || "/";
+      if (pathname.startsWith("/api/")) {
+        return reply.code(404).send({ error: "not_found", code: "NOT_FOUND" });
+      }
+      if (req.method !== "GET" && req.method !== "HEAD") {
+        return reply.code(404).send({ error: "not_found", code: "NOT_FOUND" });
+      }
+      reply.header("Cache-Control", "no-cache");
+      return reply.type("text/html; charset=utf-8").sendFile("index.html");
+    });
+  } else {
+    app.setNotFoundHandler((req, reply) => {
+      return reply.code(404).send({ error: "not_found", code: "NOT_FOUND" });
+    });
+  }
+
+  // WebSocket watch + 关闭时清理
+  let cleanupWatch: (() => void) | null = attachWatch(app, service, { secret: opts.secret });
+  app.addHook("onClose", async () => {
+    if (cleanupWatch) {
+      cleanupWatch();
+      cleanupWatch = null;
+    }
+  });
+
+  return app;
+}

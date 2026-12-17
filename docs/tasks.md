@@ -1,4 +1,6 @@
-# Sbot 原型 UI
+# Sbot 实现任务
+
+## 原型（已完成）
 
 - [x] 聊天主界面与 Grok Bot 深色视觉
 - [x] 多服务器 Bot 分组、筛选与切换
@@ -7,3 +9,18 @@
 - [x] 自定义选择菜单、键盘及外部点击行为
 - [x] 桌面/移动端浏览器交互和截图验收（1440×900、390×844；新建、继承、设置、主题和选择菜单）
 - [x] 迁移为 React + TypeScript + Vite 工程（`packages/web`），保留原有视觉与交互
+
+## 正式产品
+
+- [x] 工作区与依赖（npm workspaces、pi-durable/pi-ai/pi-coding-agent 1.10.0、fastify、ws、tsx）
+- [x] 接口契约 `docs/接口契约.md` 与 `packages/protocol` 类型
+- [x] 运行时契约 `packages/runtime/src/types.ts`
+- [x] 服务契约 `packages/bot-core/src/service.ts`
+- [ ] `packages/runtime`：Harness 生命周期、provider/model 接线、用量采集、消息投影与流式、Worker anchor 与删除
+- [ ] `packages/backend`：HTTP 路由、watch、上传与文件、静态资源
+- [ ] `packages/bot-core`：Bot 定义/文件/继承/工具/Routine/心跳/服务
+- [ ] `packages/web`：接入真实 API + watch、清除原型数据
+- [ ] 端到端联调：真实模型 Bot 对话、流式、Worker、提问、重启恢复、删除、继承、Routine、附件、用量
+- [ ] 视觉验收：桌面 1440×900 与移动 390×844 截图
+- [ ] `packages/desktop`：Electron 客户端（低优先级）
+- [ ] 文档同步（README、技术方案、运行验证记录、验收记录、未确认业务规则）

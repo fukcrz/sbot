@@ -1,0 +1,304 @@
+/** Worker 后台 anchor 任务、Worker 元数据文档与 Worker↔Bot 回复信号。 */
+import type { JsonValue } from "@earendil-works/chord/json";
+import { defineDoc, defineSignal, defineTask, configure, SubmissionSettled } from "@earendil-works/pi-durable";
+import type {
+  AgentChange,
+  Conversation,
+  ConversationId,
+  RegistrySnapshot,
+  TaskId,
+  TaskRuntime,
+  Tx,
+} from "@earendil-works/pi-durable";
+import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
+import { obj, str } from "@earendil-works/pi-schema";
+import { InternalInputEntry, extractText, firstModelMessage } from "./entries.ts";
+
+export const WORKER_ANCHOR_NAME = "sbot.worker.anchor";
+
+/** Worker 的 ask_bot 工具 park 时等待该信号；Bot 回复经 harness.signal 投递。 */
+export const WorkerBotReplySignal = defineSignal({
+  name: "sbot.worker.bot_reply",
+  version: 1,
+  schema: obj({ text: str() }),
+});
+export const WORKER_BOT_REPLY_KEY = "bot_reply";
+
+export interface WorkerMeta {
+  conversationId: string;
+  title: string;
+  anchorTaskId?: string;
+  createdAt: string;
+  updatedAt: string;
+  cwd?: string;
+  lastStatus?: string;
+}
+
+export type WorkerIndexState = { workers: { [key: string]: JsonValue } };
+
+/** Bot 级 Worker 索引（Durable session 文档，随 Bot SQLite 一起删除）。 */
+export const WorkerIndexDoc = defineDoc<WorkerIndexState>({
+  kind: "sbot.worker_index",
+  version: 1,
+  scope: "session",
+  initial: () => ({ workers: {} }),
+  checkpointWhen: () => false,
+});
+
+export interface WorkerAnchorInput {
+  /** 已有 Worker 会话（继续执行）；缺省时在 spawn 阶段新建会话 */
+  conversationId?: string;
+  title: string;
+  message: string;
+  model?: { provider: string; modelId: string } | null;
+  thinking?: string;
+  cwd?: string;
+  workerExtensions?: string[];
+  workerTools?: string[];
+  requestId?: string;
+}
+
+export type WorkerAnchorState =
+  | { phase: "spawn" }
+  | { phase: "launch"; workerId: string }
+  | { phase: "report"; workerId: string };
+
+export interface WorkerAnchorResult {
+  workerId: string;
+  status: string;
+}
+
+export interface AgentSelection {
+  extensions: import("@earendil-works/pi-durable").Extension[];
+  tools: import("@earendil-works/pi-durable").ToolRegistration[];
+}
+
+export interface WorkerAnchorHost {
+  /** 从 registry 按名字解析出扩展与工具对象（Bot 与 Worker 都显式选择，不默认全选） */
+  resolveSelection(registry: RegistrySnapshot, extensionNames: string[], toolNames: string[]): AgentSelection;
+  /** 读取 Worker 会话最后一条 assistant 文本（用于通知 Bot 的结果摘要） */
+  lastAssistantText(workerId: string): Promise<string | undefined>;
+}
+
+export function registerWorkerMeta(
+  tx: Tx,
+  meta: {
+    conversationId: string;
+    anchorTaskId: string;
+    title?: string;
+    cwd?: string;
+    createdAt?: string;
+  },
+): Promise<void> {
+  return (async () => {
+    const draft = await tx.doc(WorkerIndexDoc);
+    const workers = (draft.workers ?? {}) as Record<string, JsonValue>;
+    const existing = workers[meta.conversationId] as unknown as WorkerMeta | undefined;
+    const now = new Date().toISOString();
+    workers[meta.conversationId] = {
+      ...(existing ?? {}),
+      conversationId: meta.conversationId,
+      title: meta.title ?? existing?.title ?? "Worker",
+      anchorTaskId: meta.anchorTaskId,
+      createdAt: meta.createdAt ?? existing?.createdAt ?? now,
+      updatedAt: now,
+      ...(meta.cwd ?? existing?.cwd ? { cwd: meta.cwd ?? existing?.cwd } : {}),
+    };
+    draft.workers = workers;
+  })();
+}
+
+export function updateWorkerMetaStatus(tx: Tx, conversationId: string, status: string): Promise<void> {
+  return (async () => {
+    const draft = await tx.doc(WorkerIndexDoc);
+    const workers = (draft.workers ?? {}) as Record<string, JsonValue>;
+    const existing = workers[conversationId] as unknown as WorkerMeta | undefined;
+    if (!existing) return;
+    workers[conversationId] = { ...existing, lastStatus: status, updatedAt: new Date().toISOString() };
+    draft.workers = workers;
+  })();
+}
+
+function buildReportText(input: {
+  title: string;
+  workerId: string;
+  status: string;
+  reason?: string;
+  detail?: string;
+  answer?: string;
+}): string {
+  const lines: string[] = [];
+  const head = `Worker「${input.title}」(会话 ${input.workerId})`;
+  if (input.status === "done") {
+    lines.push(`${head} 已完成本次执行。`);
+  } else if (input.status === "missing") {
+    lines.push(`${head} 的执行结果不可用（未收到结算信号）。`);
+  } else {
+    lines.push(`${head} 的执行未得到结果：${input.reason ?? "unanswered"}${input.detail ? `（${input.detail}）` : ""}。`);
+  }
+  if (input.answer && input.answer.trim()) {
+    lines.push("最后的回复内容：");
+    lines.push(input.answer.trim());
+  }
+  lines.push("如需继续该 Worker，可给它发送新消息；它保留原会话上下文。");
+  return lines.join("\n");
+}
+
+export function createWorkerAnchorTask(host: WorkerAnchorHost) {
+  return defineTask<WorkerAnchorInput, WorkerAnchorState, WorkerAnchorResult>({
+    name: WORKER_ANCHOR_NAME,
+    version: 1,
+    initial: () => ({ phase: "spawn" }),
+    phases: {
+      spawn: async (task, runtime, ctx) => {
+        const input = task.input;
+        if (input.conversationId) {
+          await runtime.commit(async (tx) => {
+            await registerWorkerMeta(tx, {
+              conversationId: input.conversationId!,
+              anchorTaskId: String(runtime.taskId),
+              title: input.title,
+            });
+            return { status: "running", checkpoint: { phase: "launch", workerId: input.conversationId! } };
+          }, ctx);
+          return;
+        }
+        const selection = host.resolveSelection(
+          runtime.registry,
+          input.workerExtensions ?? [],
+          input.workerTools ?? [],
+        );
+        const agentChange: AgentChange = {
+          model: input.model ?? null,
+          thinkingLevel: (input.thinking ?? "low") as ModelThinkingLevel,
+          extensions: selection.extensions,
+          tools: selection.tools,
+          ...(input.cwd ? { cwd: input.cwd } : {}),
+        };
+        await runtime.commit(async (tx) => {
+          const conv = await tx.createConversation({ ownership: { kind: "task", taskId: runtime.taskId } });
+          await configure(tx, conv.id, agentChange);
+          const workerId = String(conv.id);
+          await registerWorkerMeta(tx, {
+            conversationId: workerId,
+            anchorTaskId: String(runtime.taskId),
+            title: input.title,
+            cwd: input.cwd,
+            createdAt: new Date().toISOString(),
+          });
+          return { status: "running", checkpoint: { phase: "launch", workerId } };
+        }, ctx);
+      },
+
+      launch: async (task, runtime, ctx) => {
+        const workerId = task.state.checkpoint.workerId;
+        const convIdNum = Number(workerId);
+        if (!Number.isFinite(convIdNum)) throw new Error(`invalid worker conversation id: ${workerId}`);
+        const handle = await runtime.conversation(convIdNum as unknown as ConversationId, ctx);
+        if (!handle) throw new Error(`worker conversation missing: ${workerId}`);
+        const requestId = task.input.requestId ?? `worker:${task.id}`;
+        await handle.submit(
+          {
+            type: "input",
+            content: task.input.message,
+            requestId,
+            notify: { taskId: runtime.taskId, key: "answered" },
+            onAbort: "keep",
+          },
+          ctx,
+        );
+        await runtime.commit(
+          () => ({
+            status: "sleeping" as const,
+            signals: [SubmissionSettled.key("answered")],
+            checkpoint: { phase: "report" as const, workerId },
+          }),
+          ctx,
+        );
+      },
+
+      report: async (task, runtime, ctx) => {
+        const workerId = task.state.checkpoint.workerId;
+        const sig = await runtime.readSignal(SubmissionSettled, "answered", ctx);
+        let status = "missing";
+        let reason: string | undefined;
+        let detail: string | undefined;
+        if (sig?.kind === "value") {
+          status = sig.value.status;
+          if (sig.value.status === "unanswered") {
+            reason = sig.value.reason;
+            const d = sig.value.detail;
+            detail = d === undefined ? undefined : typeof d === "string" ? d : JSON.stringify(d);
+          }
+        }
+        const answer = await host.lastAssistantText(workerId).catch(() => undefined);
+        const text = buildReportText({ title: task.input.title, workerId, status, reason, detail, answer });
+        const bot = await runtime.conversation(runtime.conversationId, ctx);
+        if (bot) {
+          await bot.submit(
+            {
+              type: "input",
+              content: text,
+              requestId: `worker-report:${task.id}`,
+              onAbort: "keep",
+              entry: {
+                kind: InternalInputEntry.kind,
+                data: {
+                  from: "worker",
+                  workerId,
+                  title: task.input.title,
+                  status: reason ? `${status}:${reason}` : status,
+                  time: Date.now(),
+                },
+              },
+            },
+            ctx,
+          );
+        }
+        await runtime.commit(async (tx) => {
+          await updateWorkerMetaStatus(tx, workerId, status === "done" ? "completed" : "failed");
+          return {
+            status: "terminal",
+            outcome: { status: "completed", result: { workerId, status: reason ? `${status}:${reason}` : status } },
+          };
+        }, ctx);
+      },
+    },
+    abort: async (task, runtime, ctx) => {
+      const checkpoint = task.state.checkpoint as Partial<WorkerAnchorState>;
+      const workerId = (checkpoint as { workerId?: string }).workerId;
+      if (workerId && Number.isFinite(Number(workerId))) {
+        const handle = await runtime
+          .conversation(Number(workerId) as unknown as ConversationId, ctx)
+          .catch(() => undefined);
+        await handle?.abort(ctx).catch(() => undefined);
+      }
+      await runtime.commit(
+        () => ({ status: "terminal", outcome: { status: "aborted", result: workerId ? { workerId, status: "aborted" } : undefined } }),
+        ctx,
+      );
+    },
+  });
+}
+
+/** 读取 Worker 最后一条 assistant 文本（供 host 实现参考）。 */
+export async function readLastAssistantText(conv: Conversation | undefined, ctx: import("@earendil-works/chord/context").Context): Promise<string | undefined> {
+  if (!conv) return undefined;
+  try {
+    const page = await conv.entries({ order: "descending" }, 60, undefined, ctx);
+    for (const entry of page.items) {
+      if (entry.kind !== "pi.assistant") continue;
+      const msg = firstModelMessage(entry);
+      if (!msg) continue;
+      const stopReason = msg.stopReason ?? "stop";
+      if (stopReason !== "stop" && stopReason !== "length") continue;
+      const text = extractText(msg.content).trim();
+      if (text) return text.length > 4000 ? `${text.slice(0, 4000)}…` : text;
+    }
+  } catch {
+    /* ignore */
+  }
+  return undefined;
+}
+
+export type { TaskRuntime, TaskId };

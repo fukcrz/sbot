@@ -1,0 +1,1164 @@
+/** BotRuntime 实现：单个 Bot 的 Pi Durable Harness、消息投影、Worker 与用量。 */
+import fs from "node:fs";
+import path from "node:path";
+import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import type { JsonValue } from "@earendil-works/chord/json";
+import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
+import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
+import {
+  Harness,
+  LiveDoc,
+  ProviderDoc,
+  defineDoc,
+  defineExtension,
+  SubmissionSettled,
+} from "@earendil-works/pi-durable";
+import type {
+  AgentChange,
+  Conversation,
+  ConversationId,
+  ConversationView,
+  ConversationWatch,
+  EntryRecord,
+  Extension,
+  LiveState,
+  RegistrySnapshot,
+  Task,
+  TaskGraph,
+  TaskGraphWatch,
+  TaskId,
+  TaskRecord,
+  ToolRegistration,
+} from "@earendil-works/pi-durable";
+import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
+import type {
+  Attachment,
+  BotStatus,
+  MessageView,
+  MessagesPage,
+  ProviderLoginState,
+  ThinkingLevel,
+  UsageRange,
+  UsageSummary,
+} from "@sbot/protocol";
+import type {
+  BackgroundTaskInfo,
+  BotInputDraft,
+  BotRuntime,
+  OpenBotRuntimeOptions,
+  ResumeResult,
+  RuntimeEvent,
+  RuntimeProviderInput,
+  WorkerInfo,
+} from "./types.ts";
+import {
+  AnswerEntry,
+  BotMessageEntry,
+  InternalInputEntry,
+  QuestionEntry,
+  SystemStatusEntry,
+  UserMessageEntry,
+  extractText,
+  firstModelMessage,
+  projectAll,
+  projectEntry,
+  entryData,
+} from "./entries.ts";
+import { UsageStore, wrapModelsWithUsage } from "./usage.ts";
+import { ProviderManager } from "./providers.ts";
+import { deleteWorkerRows } from "./delete-worker.ts";
+import {
+  WORKER_BOT_REPLY_KEY,
+  WORKER_ANCHOR_NAME,
+  WorkerBotReplySignal,
+  WorkerIndexDoc,
+  createWorkerAnchorTask,
+  readLastAssistantText,
+  type WorkerAnchorInput,
+  type WorkerMeta,
+} from "./worker-task.ts";
+import { createLogger, redact, type Logger } from "./log.ts";
+
+const DB_FILE = "runtime.sqlite";
+const PENDING_DELETE_FILE = "deleting-workers.json";
+const ROOT = BACKGROUND_CONTEXT;
+
+const TaskKeysDoc = defineDoc<{ keys: { [key: string]: JsonValue } }>({
+  kind: "sbot.task_keys",
+  version: 1,
+  scope: "session",
+  initial: () => ({ keys: {} }),
+  checkpointWhen: () => false,
+});
+
+const delay = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+const iso = (ms?: number) => new Date(ms ?? Date.now()).toISOString();
+
+function failureText(reason: string, detail?: string): string {
+  const labels: Record<string, string> = {
+    model_error: "模型请求失败",
+    no_model: "没有可用的模型（未配置模型、模型不存在或凭据不可用）",
+    interrupted: "模型请求被中断",
+    restart_limit: "任务连续中断达到上限",
+    faulted: "运行任务发生内部错误",
+    orphaned: "运行任务无法恢复",
+    reset: "上下文已重置",
+    nothing_to_answer: "没有可回答的内容",
+    turn_limit: "达到工具轮次上限",
+  };
+  const label = labels[reason] ?? reason;
+  return `Bot 运行失败：${label}${detail ? `（${redact(String(detail))}）` : ""}`;
+}
+
+function extractAssistantText(message: unknown): string {
+  if (!message || typeof message !== "object") return "";
+  return extractText((message as { content?: unknown }).content);
+}
+
+function isImageAttachment(a: Attachment): boolean {
+  const kind = (a.kind ?? "").toLowerCase();
+  if (kind.startsWith("image/")) return true;
+  const name = (a.name ?? a.path ?? "").toLowerCase();
+  return /\.(png|jpe?g|gif|webp|bmp)$/.test(name);
+}
+
+function mimeOf(nameOrPath: string, kind?: string): string {
+  if (kind && kind.includes("/")) return kind;
+  const ext = nameOrPath.toLowerCase().split(".").pop() ?? "";
+  const map: Record<string, string> = {
+    png: "image/png",
+    jpg: "image/jpeg",
+    jpeg: "image/jpeg",
+    gif: "image/gif",
+    webp: "image/webp",
+    bmp: "image/bmp",
+  };
+  return map[ext] ?? "image/png";
+}
+
+export class Runtime implements BotRuntime {
+  readonly botId: string;
+  rootConversationId: string;
+
+  private readonly options: OpenBotRuntimeOptions;
+  private readonly logger: Logger;
+  private readonly providers: ProviderManager;
+  private readonly usageStore: UsageStore;
+  private harness: Harness | null = null;
+  private root: Conversation | null = null;
+  private rootWatch: ConversationWatch | null = null;
+  private taskWatch: TaskGraphWatch | null = null;
+  private graph: TaskGraph = { tasks: {} };
+  private workerAnchorTask: ReturnType<typeof createWorkerAnchorTask>;
+  private trackedTaskDefs = new Map<string, Task<never, never, never, never>>();
+
+  private knownEntries = new Set<string>();
+  private answers = new Map<string, string>();
+  private streaming: { pendingId: string; text: string } | null = null;
+  private lastRunFailureKey: string | null = null;
+  private initialSyncDone = false;
+  private busy = false;
+  private cachedStatus: { status: BotStatus; workers: number } = { status: "idle", workers: 0 };
+  private sessionConversations = new Map<string, string>();
+  private sessionResolved = new Set<string>();
+  private refreshChain: Promise<void> = Promise.resolve();
+  private serial: Promise<void> = Promise.resolve();
+  private closing = false;
+
+  constructor(options: OpenBotRuntimeOptions) {
+    this.options = options;
+    this.botId = options.botId;
+    this.rootConversationId = "";
+    this.logger = createLogger({ botId: options.botId, component: "runtime" });
+    this.providers = new ProviderManager({
+      botId: options.botId,
+      botDir: options.botDir,
+      logger: this.logger,
+      onLoginState: (providerId, state, extra) => {
+        this.emit({
+          type: "provider.login",
+          botId: this.botId,
+          providerId,
+          loginState: state,
+          ...(extra?.authUrl ? { authUrl: extra.authUrl } : {}),
+          ...(extra?.instructions ? { instructions: extra.instructions } : {}),
+        });
+        this.options.onProviderLogin?.(providerId, state, extra);
+      },
+    });
+    this.usageStore = new UsageStore(path.join(options.botDir, "usage.jsonl"), (sessionId) =>
+      this.sessionConversations.get(sessionId),
+    );
+    this.workerAnchorTask = createWorkerAnchorTask({
+      resolveSelection: (registry, extNames, toolNames) => this.resolveSelection(registry, extNames, toolNames),
+      lastAssistantText: async (workerId) => this.readWorkerLastAnswer(workerId),
+    });
+  }
+
+  // ------------------------------------------------------------------
+  // 生命周期
+  // ------------------------------------------------------------------
+
+  async init(): Promise<void> {
+    fs.mkdirSync(this.options.botDir, { recursive: true });
+    this.processPendingDeletions();
+    await this.providers.init(this.options.providers);
+    this.usageStore.load();
+    this.installRuntimeTasks();
+    await this.openHarness();
+  }
+
+  private installRuntimeTasks(): void {
+    const snapshot = this.options.registry.snapshot();
+    const tasks: Task<never, never, never, never>[] = [];
+    const addIfAbsent = (name: string, def: Task<never, never, never, never>) => {
+      if (snapshot.task(name)) return; // 已由 bot-core 的扩展注册
+      tasks.push(def);
+    };
+    addIfAbsent(WORKER_ANCHOR_NAME, this.workerAnchorTask as unknown as Task<never, never, never, never>);
+    for (const [name, def] of Object.entries(this.options.taskDefs ?? {})) {
+      if (!def || typeof def !== "object") continue;
+      const candidate = def as { definition?: { name?: string; phases?: unknown } };
+      if (!candidate.definition || typeof candidate.definition.name !== "string") continue;
+      const taskName = candidate.definition.name;
+      this.trackedTaskDefs.set(name, def as Task<never, never, never, never>);
+      addIfAbsent(taskName, def as Task<never, never, never, never>);
+    }
+    if (tasks.length === 0) return;
+    this.options.registry.install(
+      defineExtension({
+        name: "sbot-runtime",
+        tasks: tasks as unknown as NonNullable<Extension["tasks"]>,
+      }),
+    );
+  }
+
+  private async openHarness(): Promise<void> {
+    const dbPath = this.dbPath;
+    const storage = await openNodeSqliteStorage(dbPath);
+    const harness = await Harness.open(
+      storage,
+      {
+        models: () => wrapModelsWithUsage(this.providers.models, this.usageStore, this.botId),
+        registry: this.options.registry,
+        settings: { followUpMode: "all", afterFailedRun: "keep" },
+        env: ({ cwd }) => new NodeExecutionEnv({ cwd: cwd || this.options.botDir }),
+        onReport: (report) => {
+          const err = (report as { error?: unknown })?.error;
+          this.logger.warn("durable report", {
+            kind: (report as { kind?: string })?.kind,
+            reason: (report as { reason?: string })?.reason,
+            error: err,
+            stack: err instanceof Error ? String(err.stack ?? "").split("\n").slice(0, 16).join("\n") : undefined,
+          });
+        },
+      },
+      ROOT,
+    );
+    this.harness = harness;
+    this.root = await harness.root(ROOT);
+    this.rootConversationId = String(this.root.id);
+    this.initialSyncDone = false;
+    this.knownEntries.clear();
+    this.streaming = null;
+    this.lastRunFailureKey = null;
+    this.busy = false;
+    this.sessionResolved.clear();
+    await this.attachWatchers();
+    await this.rememberSessionId(this.root.id);
+  }
+
+  private async attachWatchers(): Promise<void> {
+    const root = this.root!;
+    const harness = this.harness!;
+    const rootWatch = await root.watch(ROOT, { min: 100, max: 400 });
+    this.rootWatch = rootWatch;
+    rootWatch.start(async (call) => {
+      if (call.kind !== "value") return;
+      try {
+        const initial = !this.initialSyncDone;
+        this.initialSyncDone = true;
+        await this.handleView(call.value, initial);
+      } catch (err) {
+        this.logger.error("root watch handler failed", { error: err });
+      }
+    });
+    const taskWatch = await harness.watchTaskGraph(ROOT);
+    this.taskWatch = taskWatch;
+    this.graph = taskWatch.value;
+    taskWatch.start(async (call) => {
+      if (call.kind !== "value") return;
+      try {
+        this.graph = call.value;
+        this.refreshStatus();
+        this.scheduleSessionRefresh();
+      } catch (err) {
+        this.logger.error("task graph watch handler failed", { error: err });
+      }
+    });
+    this.refreshStatus();
+  }
+
+  private async teardownHarness(): Promise<void> {
+    try {
+      await this.rootWatch?.stop();
+    } catch {
+      /* ignore */
+    }
+    try {
+      await this.taskWatch?.stop();
+    } catch {
+      /* ignore */
+    }
+    this.rootWatch = null;
+    this.taskWatch = null;
+    try {
+      await this.harness?.close(ROOT);
+    } catch (err) {
+      this.logger.warn("harness close failed", { error: err });
+    }
+    this.harness = null;
+    this.root = null;
+  }
+
+  async resume(): Promise<ResumeResult> {
+    const harness = this.requireHarness();
+    harness.resume();
+    await this.refreshGraph();
+    this.refreshStatus();
+    let failedTasks = 0;
+    try {
+      const inspection = await harness.inspect(ROOT);
+      failedTasks = inspection.tasks.filter((t) => t.state.kind === "blocked").length;
+    } catch {
+      /* ignore */
+    }
+    return { activeWorkers: this.countActiveWorkers(), failedTasks, dueScheduled: 0 };
+  }
+
+  async close(): Promise<void> {
+    if (this.closing) return;
+    this.closing = true;
+    this.providers.dispose();
+    await this.teardownHarness();
+  }
+
+  // ------------------------------------------------------------------
+  // 供应商与模型
+  // ------------------------------------------------------------------
+
+  updateProviders(providers: RuntimeProviderInput[]): void {
+    this.providers.update(providers);
+  }
+
+  hasUsableCredential(providerId: string): boolean {
+    return this.providers.hasUsableCredential(providerId);
+  }
+
+  getLoginState(providerId: string): ProviderLoginState {
+    return this.providers.getLoginState(providerId);
+  }
+
+  async startProviderLogin(providerId: string) {
+    return this.providers.startLogin(providerId);
+  }
+
+  async finishProviderLogin(providerId: string, code?: string) {
+    return this.providers.finishLogin(providerId, code);
+  }
+
+  async cancelProviderLogin(providerId: string): Promise<void> {
+    this.providers.cancelLogin(providerId);
+  }
+
+  async logoutProvider(providerId: string): Promise<void> {
+    await this.providers.logout(providerId);
+  }
+
+  async configureRoot(input: { modelRef: string; thinking: ThinkingLevel }): Promise<void> {
+    const root = this.requireRoot();
+    const resolved = this.providers.resolveModel(input.modelRef);
+    const selection = this.resolveSelection(
+      this.options.registry.snapshot(),
+      this.options.botExtensions,
+      this.options.botTools,
+    );
+    const change: AgentChange = {
+      model: resolved ? { provider: resolved.provider, modelId: resolved.modelId } : null,
+      thinkingLevel: input.thinking as ModelThinkingLevel,
+      extensions: selection.extensions,
+      tools: selection.tools,
+      cwd: this.options.botDir,
+    };
+    await root.configure(change, ROOT);
+  }
+
+  private resolveSelection(
+    registry: RegistrySnapshot,
+    extensionNames: string[],
+    toolNames: string[],
+  ): { extensions: Extension[]; tools: ToolRegistration[] } {
+    const extensions: Extension[] = [];
+    for (const name of extensionNames ?? []) {
+      const ext = registry.extension(name);
+      if (ext) extensions.push(ext);
+      else this.logger.warn("extension not found in registry", { extension: name });
+    }
+    const wanted = new Set(toolNames ?? []);
+    const tools: ToolRegistration[] = [];
+    for (const item of registry.tools()) {
+      if (!extensions.includes(item.extension)) continue;
+      if (wanted.has(item.tool.name)) tools.push(item.tool);
+    }
+    return { extensions, tools };
+  }
+
+  // ------------------------------------------------------------------
+  // Bot 主会话：输入与消息条目
+  // ------------------------------------------------------------------
+
+  async submitInput(input: BotInputDraft): Promise<{ submissionId: string; messageId?: string }> {
+    const root = this.requireRoot();
+    const attachments = input.attachments ?? [];
+    const content = buildUserContent(input.text ?? "", attachments);
+    const kind = input.visible ? UserMessageEntry.kind : InternalInputEntry.kind;
+    const data = input.visible
+      ? {
+          text: input.text ?? "",
+          time: Date.now(),
+          ...(input.from ? { from: input.from } : {}),
+          ...(input.wake ? { wake: input.wake } : {}),
+          ...(attachments.length ? { attachments: attachments as unknown as JsonValue } : {}),
+        }
+      : { from: input.from ?? "system", time: Date.now() };
+    const submission = await root.submit(
+      {
+        type: "input",
+        content: content as never,
+        ...(input.requestId ? { requestId: input.requestId } : {}),
+        ...(input.visible ? {} : { onAbort: "keep" as const }),
+        entry: { kind, data },
+      },
+      ROOT,
+    );
+    return { submissionId: String(submission.id) };
+  }
+
+  async appendBotMessage(text: string, opts?: { wake?: string }): Promise<{ messageId: string }> {
+    const root = this.requireRoot();
+    const entry = await root.commit(
+      (tx) =>
+        tx.appendEntry(BotMessageEntry, root.id, {
+          data: { text, time: Date.now(), ...(opts?.wake ? { wake: opts.wake } : {}) },
+        }),
+      ROOT,
+    );
+    return { messageId: String(entry.id) };
+  }
+
+  async appendQuestion(input: { question: string; choices: string[] }): Promise<{ messageId: string }> {
+    const root = this.requireRoot();
+    const entry = await root.commit(
+      (tx) =>
+        tx.appendEntry(QuestionEntry, root.id, {
+          data: { question: input.question, choices: input.choices.map(String), time: Date.now() },
+        }),
+      ROOT,
+    );
+    return { messageId: String(entry.id) };
+  }
+
+  async appendSystemStatus(text: string): Promise<{ messageId: string }> {
+    const root = this.requireRoot();
+    const entry = await root.commit(
+      (tx) => tx.appendEntry(SystemStatusEntry, root.id, { data: { text, time: Date.now() } }),
+      ROOT,
+    );
+    return { messageId: String(entry.id) };
+  }
+
+  async answerQuestion(messageId: string, choice: string, requestId?: string): Promise<void> {
+    const root = this.requireRoot();
+    const entries = await this.allRootEntries();
+    const question = entries.find((e) => String(e.id) === messageId && e.kind === QuestionEntry.kind);
+    if (!question) {
+      const idNum = Number(messageId);
+      if (!Number.isFinite(idNum)) throw new Error(`提问消息不存在：${messageId}`);
+      const match = entries.find((e) => Number(e.id) === idNum && e.kind === QuestionEntry.kind);
+      if (!match) throw new Error(`提问消息不存在：${messageId}`);
+    }
+    const answered = entries.some((e) => {
+      if (e.kind !== AnswerEntry.kind) return false;
+      const data = entryData<{ messageId?: string }>(e);
+      return data?.messageId === messageId || data?.messageId === String(Number(messageId));
+    });
+    if (answered) return;
+    await root.commit(
+      (tx) => tx.appendEntry(AnswerEntry, root.id, { data: { messageId, choice, time: Date.now() } }),
+      ROOT,
+    );
+    await root.submit(
+      {
+        type: "input",
+        content: choice,
+        requestId: requestId ?? `answer:${messageId}`,
+        entry: { kind: UserMessageEntry.kind, data: { text: choice, time: Date.now(), from: "user" } },
+      },
+      ROOT,
+    );
+  }
+
+  async abortRoot(): Promise<void> {
+    await this.requireRoot().abort(ROOT);
+  }
+
+  async listMessages(input: { before?: string; limit?: number }): Promise<MessagesPage> {
+    const entries = await this.allRootEntries();
+    const all = projectAll(entries);
+    const limit = Math.max(1, Math.min(500, input.limit ?? 50));
+    let list = all;
+    if (input.before) {
+      const idx = all.findIndex((m) => m.id === input.before);
+      if (idx >= 0) list = all.slice(0, idx);
+    }
+    const hasMore = list.length > limit;
+    return { items: hasMore ? list.slice(list.length - limit) : list, hasMore };
+  }
+
+  async getMessage(messageId: string): Promise<MessageView | null> {
+    const entries = await this.allRootEntries();
+    const all = projectAll(entries);
+    return all.find((m) => m.id === messageId) ?? null;
+  }
+
+  private async allRootEntries(): Promise<EntryRecord[]> {
+    const root = this.requireRoot();
+    const items: EntryRecord[] = [];
+    let cursor: import("@earendil-works/pi-durable").Cursor | undefined;
+    for (let guard = 0; guard < 10_000; guard++) {
+      const page = await root.entries({ order: "ascending" }, 500, cursor, ROOT);
+      items.push(...page.items);
+      if (!page.next) break;
+      cursor = page.next;
+    }
+    return items;
+  }
+
+  // ------------------------------------------------------------------
+  // 状态与任务图
+  // ------------------------------------------------------------------
+
+  getStatus(): { status: BotStatus; workers: number } {
+    return { ...this.cachedStatus };
+  }
+
+  private countActiveWorkers(): number {
+    let count = 0;
+    for (const node of Object.values(this.graph.tasks)) {
+      if (node.kind === WORKER_ANCHOR_NAME && String(node.conversationId) === this.rootConversationId) count += 1;
+    }
+    return count;
+  }
+
+  private refreshStatus(): void {
+    const status: BotStatus = this.busy ? "running" : "idle";
+    const workers = this.countActiveWorkers();
+    if (status === this.cachedStatus.status && workers === this.cachedStatus.workers) return;
+    this.cachedStatus = { status, workers };
+    this.emit({ type: "bot.status", botId: this.botId, status, workers });
+  }
+
+  private async refreshGraph(): Promise<void> {
+    try {
+      const watch = await this.requireHarness().watchTaskGraph(ROOT);
+      this.graph = watch.value;
+      await watch.stop();
+    } catch {
+      /* ignore */
+    }
+  }
+
+  private scheduleSessionRefresh(): void {
+    this.refreshChain = this.refreshChain
+      .then(() => this.refreshSessionMap())
+      .catch((err) => this.logger.warn("session map refresh failed", { error: err }));
+  }
+
+  private async refreshSessionMap(): Promise<void> {
+    const harness = this.harness;
+    if (!harness) return;
+    const candidates = new Set<number>();
+    if (this.root) candidates.add(this.root.id as unknown as number);
+    for (const node of Object.values(this.graph.tasks)) {
+      candidates.add(node.conversationId as unknown as number);
+      for (const id of node.conversations) candidates.add(id as unknown as number);
+    }
+    for (const id of candidates) {
+      if (this.sessionResolved.has(String(id))) continue;
+      this.sessionResolved.add(String(id));
+      await this.rememberSessionId(id as unknown as ConversationId);
+    }
+  }
+
+  private async rememberSessionId(conversationId: ConversationId): Promise<void> {
+    try {
+      const doc = await this.requireHarness().snapshot(ProviderDoc, conversationId, ROOT);
+      const sessionId = (doc as { sessionId?: string } | undefined)?.sessionId;
+      if (sessionId) this.sessionConversations.set(sessionId, String(conversationId));
+    } catch {
+      /* ignore */
+    }
+  }
+
+  // ------------------------------------------------------------------
+  // Worker
+  // ------------------------------------------------------------------
+
+  private async createAnchorTask(input: WorkerAnchorInput): Promise<string> {
+    const root = this.requireRoot();
+    const taskId = await root.commit(
+      (tx) =>
+        tx.createTask(this.workerAnchorTask, input, {
+          ownership: { kind: "conversation" },
+          conversationId: root.id,
+          background: true,
+        }),
+      ROOT,
+    );
+    return String(taskId);
+  }
+
+  async createWorker(input: {
+    modelRef: string;
+    thinking: ThinkingLevel;
+    cwd: string;
+    title: string;
+    message: string;
+    requestId?: string;
+  }): Promise<{ conversationId: string; taskId: string }> {
+    const resolved = this.providers.resolveModel(input.modelRef);
+    const anchorInput: WorkerAnchorInput = {
+      title: input.title || "Worker",
+      message: input.message,
+      model: resolved ? { provider: resolved.provider, modelId: resolved.modelId } : null,
+      thinking: input.thinking,
+      cwd: input.cwd,
+      workerExtensions: this.options.workerExtensions,
+      workerTools: this.options.workerTools,
+      ...(input.requestId ? { requestId: input.requestId } : {}),
+    };
+    const taskId = await this.createAnchorTask(anchorInput);
+    // 等待 spawn 阶段在任务图里登记 Worker 会话
+    const deadline = Date.now() + 10_000;
+    while (Date.now() < deadline) {
+      const fresh = await this.freshGraph();
+      const node = fresh.tasks[taskId];
+      if (node && node.conversations.length > 0) {
+        const conversationId = String(node.conversations[0]);
+        await this.rememberSessionId(node.conversations[0]);
+        return { conversationId, taskId };
+      }
+      const meta = await this.getWorkerMetaByTask(taskId);
+      if (meta) return { conversationId: meta.conversationId, taskId };
+      await delay(40);
+    }
+    this.logger.warn("worker conversation not observed after createWorker", { taskId });
+    throw new Error("Worker 会话创建超时");
+  }
+
+  private async freshGraph(): Promise<TaskGraph> {
+    try {
+      const watch = await this.requireHarness().watchTaskGraph(ROOT);
+      const value = watch.value;
+      await watch.stop();
+      return value;
+    } catch {
+      return this.graph;
+    }
+  }
+
+  async sendWorkerMessage(conversationId: string, text: string, requestId?: string): Promise<void> {
+    const harness = this.requireHarness();
+    const convNum = Number(conversationId);
+    if (!Number.isFinite(convNum)) throw new Error(`无效的 Worker 会话：${conversationId}`);
+    const graph = await this.freshGraph();
+    const parked = Object.values(graph.tasks).find(
+      (node) =>
+        node.kind === "pi.tool" &&
+        Number(node.conversationId) === convNum &&
+        node.state.status === "sleeping" &&
+        (node.state as { signals?: Array<{ signal: string; key: string }> }).signals?.some(
+          (s) => s.signal === WorkerBotReplySignal.name && s.key === WORKER_BOT_REPLY_KEY,
+        ),
+    );
+    if (parked) {
+      const result = await harness.signal(
+        parked.id,
+        WorkerBotReplySignal,
+        WORKER_BOT_REPLY_KEY,
+        { text },
+        ROOT,
+      );
+      this.logger.info("worker reply delivered as signal", { conversationId, taskId: String(parked.id), result });
+      if (result === "delivered" || result === "duplicate") return;
+    }
+    const meta = await this.getWorkerMeta(conversationId);
+    await this.createAnchorTask({
+      conversationId,
+      title: meta?.title ?? "Worker",
+      message: text,
+      workerExtensions: this.options.workerExtensions,
+      workerTools: this.options.workerTools,
+      ...(requestId ? { requestId } : {}),
+    });
+  }
+
+  async abortWorker(conversationId: string): Promise<void> {
+    const convNum = Number(conversationId);
+    if (!Number.isFinite(convNum)) return;
+    const conv = await this.requireHarness().conversation(convNum as unknown as ConversationId, ROOT);
+    if (conv) await conv.abort(ROOT);
+  }
+
+  async deleteWorker(conversationId: string): Promise<void> {
+    const convNum = Number(conversationId);
+    if (!Number.isFinite(convNum)) throw new Error(`无效的 Worker 会话：${conversationId}`);
+    const harness = this.requireHarness();
+
+    // 1. 中止与该 Worker 相关的任务并等待结束
+    const graph = await this.freshGraph();
+    const related = Object.values(graph.tasks).filter(
+      (node) =>
+        Number(node.conversationId) === convNum || node.conversations.some((c) => Number(c) === convNum),
+    );
+    for (const node of related) {
+      await harness.abortTask(node.id, ROOT).catch(() => undefined);
+    }
+    await Promise.all(
+      related.map((node) =>
+        Promise.race([harness.waitForTask(node.id, ROOT).catch(() => undefined), delay(5000)]),
+      ),
+    );
+    const workerConv = await harness.conversation(convNum as unknown as ConversationId, ROOT);
+    if (workerConv) await workerConv.abort(ROOT).catch(() => undefined);
+
+    // 2. 写入待删标记
+    this.addPendingDelete(conversationId);
+
+    // 3. 关闭 Harness（单写者），清理 SQLite 行，再重开
+    await this.teardownHarness();
+    const result = deleteWorkerRows(this.dbPath, convNum);
+    if (result.integrity !== "ok") {
+      throw new Error(`Worker 删除后 SQLite integrity_check 未通过：${result.integrity}`);
+    }
+    this.logger.info("worker rows deleted", {
+      conversationId,
+      tasks: result.taskIds.length,
+      entries: result.deletedEntries,
+      submissions: result.deletedSubmissions,
+      documents: result.deletedDocuments,
+    });
+
+    await this.openHarness();
+    await this.requireRoot()
+      .commit(async (tx) => {
+        const draft = await tx.doc(WorkerIndexDoc);
+        const workers = { ...((draft.workers ?? {}) as Record<string, JsonValue>) };
+        delete workers[conversationId];
+        draft.workers = workers;
+      }, ROOT)
+      .catch((err) => this.logger.warn("failed to drop worker meta", { error: err }));
+    this.removePendingDelete(conversationId);
+    try {
+      this.requireHarness().resume();
+    } catch (err) {
+      this.logger.warn("resume after worker delete failed", { error: err });
+    }
+  }
+
+  async listWorkers(): Promise<WorkerInfo[]> {
+    const harness = this.requireHarness();
+    const doc = await harness.snapshot(WorkerIndexDoc, ROOT);
+    const workers = ((doc?.workers ?? {}) as unknown as Record<string, WorkerMeta>) ?? {};
+    const infos: WorkerInfo[] = [];
+    for (const meta of Object.values(workers)) {
+      infos.push(await this.workerInfoOf(harness, meta));
+    }
+    infos.sort((a, b) => (b.lastActiveAt ?? "").localeCompare(a.lastActiveAt ?? ""));
+    return infos;
+  }
+
+  async getWorker(conversationId: string): Promise<WorkerInfo | null> {
+    const harness = this.requireHarness();
+    const meta = await this.getWorkerMeta(conversationId);
+    if (!meta) return null;
+    return this.workerInfoOf(harness, meta);
+  }
+
+  private async workerInfoOf(harness: Harness, meta: WorkerMeta): Promise<WorkerInfo> {
+    let status: WorkerInfo["status"] = "idle";
+    let lastActiveAt: string | undefined = meta.updatedAt;
+    let taskId: string | undefined;
+    if (meta.anchorTaskId) {
+      taskId = meta.anchorTaskId;
+      const rec = await harness
+        .getTask(Number(meta.anchorTaskId) as unknown as TaskId, ROOT)
+        .catch(() => undefined as TaskRecord<JsonValue, JsonValue, unknown> | undefined);
+      if (rec) {
+        lastActiveAt = iso(rec.endedAt ?? rec.startedAt);
+        if (rec.state.status === "terminal") {
+          const outcome = rec.state.outcome?.status;
+          if (outcome === "completed") status = meta.lastStatus === "failed" ? "failed" : "completed";
+          else if (outcome === "aborted") status = "aborted";
+          else status = "failed";
+        } else {
+          const node = this.graph.tasks[meta.anchorTaskId];
+          const nodeStatus = node?.state.status;
+          if (nodeStatus === "sleeping" || nodeStatus === "waiting") status = "sleeping";
+          else status = "running";
+        }
+      } else if (meta.lastStatus === "failed") status = "failed";
+      else if (meta.lastStatus === "completed") status = "completed";
+    } else if (meta.lastStatus === "failed") status = "failed";
+    else if (meta.lastStatus === "completed") status = "completed";
+    return {
+      conversationId: meta.conversationId,
+      ...(taskId ? { taskId } : {}),
+      title: meta.title,
+      status,
+      ...(lastActiveAt ? { lastActiveAt } : {}),
+    };
+  }
+
+  private async getWorkerMeta(conversationId: string): Promise<WorkerMeta | undefined> {
+    const doc = await this.requireHarness().snapshot(WorkerIndexDoc, ROOT);
+    const workers = (doc?.workers ?? {}) as unknown as Record<string, WorkerMeta>;
+    return workers[conversationId];
+  }
+
+  private async getWorkerMetaByTask(taskId: string): Promise<WorkerMeta | undefined> {
+    const doc = await this.requireHarness().snapshot(WorkerIndexDoc, ROOT);
+    const workers = (doc?.workers ?? {}) as unknown as Record<string, WorkerMeta>;
+    return Object.values(workers).find((w) => w.anchorTaskId === taskId);
+  }
+
+  private async readWorkerLastAnswer(workerId: string): Promise<string | undefined> {
+    const harness = this.harness;
+    if (!harness) return undefined;
+    const conv = await harness.conversation(Number(workerId) as unknown as ConversationId, ROOT);
+    return readLastAssistantText(conv, ROOT);
+  }
+
+  // ------------------------------------------------------------------
+  // 通用后台任务
+  // ------------------------------------------------------------------
+
+  async createBackgroundTask(input: {
+    taskName: string;
+    input: unknown;
+    key?: string;
+  }): Promise<{ taskId: string }> {
+    const def = this.trackedTaskDefs.get(input.taskName);
+    if (!def) throw new Error(`未注册的后台任务：${input.taskName}`);
+    const root = this.requireRoot();
+    const harness = this.requireHarness();
+    if (input.key) {
+      const doc = await harness.snapshot(TaskKeysDoc, ROOT);
+      const existing = (doc?.keys ?? {})[input.key];
+      if (typeof existing === "number") {
+        const rec = await harness.getTask(existing as unknown as TaskId, ROOT).catch(() => undefined);
+        if (rec && rec.state.status !== "terminal") return { taskId: String(existing) };
+      }
+    }
+    const taskId = await root.commit(async (tx) => {
+      const id = await tx.createTask(def, input.input as never, {
+        ownership: { kind: "conversation" },
+        conversationId: root.id,
+        background: true,
+      });
+      if (input.key) {
+        const draft = await tx.doc(TaskKeysDoc);
+        draft.keys = { ...((draft.keys ?? {}) as Record<string, JsonValue>), [input.key]: Number(id) };
+      }
+      return id;
+    }, ROOT);
+    return { taskId: String(taskId) };
+  }
+
+  async abortTask(taskId: string): Promise<void> {
+    const id = Number(taskId);
+    if (!Number.isFinite(id)) return;
+    await this.requireHarness().abortTask(id as unknown as TaskId, ROOT);
+  }
+
+  async listTasks(): Promise<BackgroundTaskInfo[]> {
+    const harness = this.requireHarness();
+    const doc = await harness.snapshot(TaskKeysDoc, ROOT);
+    const ids = new Set<number>();
+    for (const value of Object.values((doc?.keys ?? {}) as Record<string, JsonValue>)) {
+      if (typeof value === "number") ids.add(value);
+    }
+    for (const key of Object.keys(this.graph.tasks)) {
+      const n = Number(key);
+      if (Number.isFinite(n)) ids.add(n);
+    }
+    const infos: BackgroundTaskInfo[] = [];
+    for (const id of ids) {
+      const rec = await harness.getTask(id as unknown as TaskId, ROOT).catch(() => undefined);
+      if (!rec) continue;
+      if (rec.kind === WORKER_ANCHOR_NAME) continue;
+      const state = rec.state;
+      let status: BackgroundTaskInfo["status"] = "pending";
+      if (state.status === "running") status = "running";
+      else if (state.status === "sleeping") status = "sleeping";
+      else if (state.status === "waiting") status = "waiting";
+      else if (state.status === "terminal") status = "terminal";
+      else if (state.status === "completing") status = "running";
+      else status = "pending";
+      const info: BackgroundTaskInfo = { taskId: String(rec.id), kind: rec.kind, status };
+      if (state.status === "terminal") {
+        const outcome = state.outcome;
+        info.outcomeStatus = outcome.status === "completed" ? "completed" : outcome.status === "aborted" ? "aborted" : "failed";
+        if (outcome.status === "completed") info.result = outcome.result as unknown;
+      }
+      infos.push(info);
+    }
+    return infos;
+  }
+
+  queryUsage(range: UsageRange, now?: Date): UsageSummary {
+    return this.usageStore.query(range, now ?? new Date());
+  }
+
+  // ------------------------------------------------------------------
+  // watch 视图 → 消息投影与事件
+  // ------------------------------------------------------------------
+
+  private emit(event: RuntimeEvent): void {
+    try {
+      this.options.onEvent(event);
+    } catch (err) {
+      this.logger.warn("event listener failed", { error: err, type: event.type });
+    }
+  }
+
+  private async handleView(view: ConversationView, initial: boolean): Promise<void> {
+    const newEntries = view.entries
+      .filter((e) => !this.knownEntries.has(String(e.id)))
+      .sort((a, b) => Number(a.id) - Number(b.id));
+    for (const entry of newEntries) {
+      this.knownEntries.add(String(entry.id));
+      this.handleEntry(entry, initial);
+    }
+
+    const live = view.docs["pi.live"] as LiveState | undefined;
+    this.busy = !!live?.run;
+    this.refreshStatus();
+
+    if (!initial) this.updateStreamingFromLive(live);
+    this.handleRunFailure(live, initial);
+  }
+
+  private handleEntry(entry: EntryRecord, initial: boolean): void {
+    if (entry.kind === AnswerEntry.kind) {
+      const data = entryData<{ messageId?: string; choice?: string }>(entry);
+      if (data?.messageId && typeof data.choice === "string") {
+        this.answers.set(data.messageId, data.choice);
+        if (!initial) {
+          this.emit({ type: "message.answered", botId: this.botId, messageId: data.messageId, choice: data.choice });
+        }
+      }
+      return;
+    }
+
+    if (entry.kind === "pi.assistant") {
+      const projected = projectEntry(entry, this.answers);
+      const stream = this.streaming;
+      this.streaming = null;
+      if (projected) {
+        if (stream) {
+          if (!initial) {
+            this.emit({
+              type: "message.done",
+              botId: this.botId,
+              messageId: stream.pendingId,
+              message: { ...projected, id: stream.pendingId, streaming: false },
+            });
+          }
+        } else if (!initial) {
+          this.emit({ type: "message.append", botId: this.botId, message: projected });
+          this.emit({ type: "message.done", botId: this.botId, messageId: projected.id, message: projected });
+        }
+      } else if (stream && !initial) {
+        // 流式片段最终不是用户可见消息（工具调用中间文本 / 失败 / 中止）：清掉流式气泡
+        this.emit({
+          type: "message.done",
+          botId: this.botId,
+          messageId: stream.pendingId,
+          message: { id: stream.pendingId, time: iso(), role: "bot", kind: "message", text: "", streaming: false },
+        });
+      }
+      return;
+    }
+
+    const projected = projectEntry(entry, this.answers);
+    if (!projected) return;
+    if (!initial) this.emit({ type: "message.append", botId: this.botId, message: projected });
+  }
+
+  private updateStreamingFromLive(live: LiveState | undefined): void {
+    const partial = extractAssistantText(live?.generation?.message);
+    if (!partial) return;
+    if (!this.streaming) {
+      const pendingId = `stream:${this.rootConversationId}`;
+      this.streaming = { pendingId, text: "" };
+      this.emit({
+        type: "message.append",
+        botId: this.botId,
+        message: { id: pendingId, time: iso(), role: "bot", kind: "message", text: "", streaming: true },
+      });
+    }
+    if (partial === this.streaming.text) return;
+    const delta = partial.startsWith(this.streaming.text)
+      ? partial.slice(this.streaming.text.length)
+      : partial;
+    this.streaming.text = partial;
+    if (delta) {
+      this.emit({ type: "message.delta", botId: this.botId, messageId: this.streaming.pendingId, delta });
+    }
+  }
+
+  private handleRunFailure(live: LiveState | undefined, initial: boolean): void {
+    const failure = live?.runFailure;
+    if (!failure) return;
+    const key = `${String(failure.taskId)}|${failure.reason}|${failure.detail ?? ""}|${(failure.inputs ?? []).join(",")}`;
+    if (key === this.lastRunFailureKey) return;
+    this.lastRunFailureKey = key;
+    if (initial) return;
+    if (failure.reason === "aborted") return;
+    const detail = typeof failure.detail === "string" ? failure.detail : failure.detail === undefined ? undefined : JSON.stringify(failure.detail);
+    const text = failureText(failure.reason, detail);
+    this.logger.warn("bot run failed", { reason: failure.reason, detail });
+    try {
+      this.options.onRunFailure?.({ reason: failure.reason, detail, conversationId: this.rootConversationId });
+    } catch (err) {
+      this.logger.warn("onRunFailure callback failed", { error: err });
+    }
+    this.serial = this.serial
+      .then(async () => {
+        await this.appendSystemStatus(text);
+      })
+      .catch((err) => this.logger.error("append system status failed", { error: err }));
+  }
+
+  // ------------------------------------------------------------------
+  // 待删 Worker 的启动补清
+  // ------------------------------------------------------------------
+
+  private get dbPath(): string {
+    return path.join(this.options.botDir, DB_FILE);
+  }
+
+  private get pendingDeleteFile(): string {
+    return path.join(this.options.botDir, PENDING_DELETE_FILE);
+  }
+
+  private readPendingDeletes(): string[] {
+    try {
+      const raw = JSON.parse(fs.readFileSync(this.pendingDeleteFile, "utf8")) as unknown;
+      if (Array.isArray(raw)) return raw.map(String);
+      if (raw && typeof raw === "object" && Array.isArray((raw as { conversations?: unknown[] }).conversations)) {
+        return ((raw as { conversations: unknown[] }).conversations ?? []).map(String);
+      }
+      return [];
+    } catch {
+      return [];
+    }
+  }
+
+  private writePendingDeletes(list: string[]): void {
+    try {
+      if (list.length === 0) {
+        fs.rmSync(this.pendingDeleteFile, { force: true });
+      } else {
+        fs.writeFileSync(this.pendingDeleteFile, JSON.stringify({ conversations: list }), "utf8");
+      }
+    } catch (err) {
+      this.logger.warn("failed to update pending delete file", { error: err });
+    }
+  }
+
+  private addPendingDelete(conversationId: string): void {
+    const list = this.readPendingDeletes();
+    if (!list.includes(conversationId)) list.push(conversationId);
+    this.writePendingDeletes(list);
+  }
+
+  private removePendingDelete(conversationId: string): void {
+    this.writePendingDeletes(this.readPendingDeletes().filter((id) => id !== conversationId));
+  }
+
+  /** 启动时扫描残留删除标记，补做 SQL 清理（Harness 尚未打开）。 */
+  private processPendingDeletions(): void {
+    if (!fs.existsSync(this.pendingDeleteFile)) return;
+    const list = this.readPendingDeletes();
+    if (list.length === 0) {
+      this.writePendingDeletes([]);
+      return;
+    }
+    if (!fs.existsSync(this.dbPath)) {
+      this.writePendingDeletes([]);
+      return;
+    }
+    for (const id of list) {
+      const convNum = Number(id);
+      if (!Number.isFinite(convNum)) continue;
+      try {
+        const result = deleteWorkerRows(this.dbPath, convNum);
+        this.logger.info("pending worker delete completed on startup", {
+          conversationId: id,
+          integrity: result.integrity,
+          entries: result.deletedEntries,
+        });
+      } catch (err) {
+        this.logger.error("pending worker delete failed on startup", { conversationId: id, error: err });
+      }
+    }
+    this.writePendingDeletes([]);
+  }
+
+  private requireHarness(): Harness {
+    if (!this.harness) throw new Error("runtime 未打开或已关闭");
+    return this.harness;
+  }
+
+  private requireRoot(): Conversation {
+    if (!this.root) throw new Error("runtime 未打开或已关闭");
+    return this.root;
+  }
+}
+
+/** 组装模型可见的用户输入内容：图片进 image block，其余只给引用文本。 */
+export function buildUserContent(text: string, attachments: Attachment[]): unknown {
+  if (!attachments || attachments.length === 0) return text;
+  const blocks: Array<Record<string, unknown>> = [];
+  const refs: string[] = [];
+  for (const att of attachments) {
+    if (isImageAttachment(att)) {
+      let data: string | null = null;
+      try {
+        data = fs.readFileSync(att.path).toString("base64");
+      } catch {
+        data = null;
+      }
+      if (data) blocks.push({ type: "image", data, mimeType: mimeOf(att.name || att.path, att.kind) });
+      refs.push(`[图片] ${att.name}（${att.size ?? 0} 字节）路径：${att.path}`);
+    } else {
+      refs.push(`[附件] ${att.name}（${att.size ?? 0} 字节，${att.kind || "未知类型"}）路径：${att.path}`);
+    }
+  }
+  const fullText = refs.length ? `${text ? `${text}\n` : ""}${refs.join("\n")}` : text;
+  blocks.unshift({ type: "text", text: fullText });
+  return blocks;
+}

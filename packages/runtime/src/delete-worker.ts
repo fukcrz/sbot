@@ -1,0 +1,175 @@
+/**
+ * Worker 物理删除：在 Harness 关闭后，按闭包清理 Durable 1.10.0 SQLite 行。
+ * 依赖固定 1.10.0 表结构（见 docs/技术方案.md §7、.tmp/verify/t9.mjs）。
+ */
+import { DatabaseSync } from "node:sqlite";
+
+interface ConversationRow {
+  id: number;
+  owner_conversation_id: number | null;
+  owner_task_id: number | null;
+}
+interface TaskRow {
+  id: number;
+  conversation_id: number;
+  record: string;
+}
+
+export interface DeleteWorkerResult {
+  conversationIds: number[];
+  taskIds: number[];
+  deletedEntries: number;
+  deletedSubmissions: number;
+  deletedDocuments: number;
+  integrity: string;
+}
+
+function placeholders(n: number): string {
+  return Array.from({ length: n }, () => "?").join(",");
+}
+
+function computeClosure(db: DatabaseSync, workerConversationId: number): { convIds: number[]; taskIds: number[] } {
+  const conversations = db
+    .prepare("SELECT id, owner_conversation_id, owner_task_id FROM conversations")
+    .all() as unknown as ConversationRow[];
+  const tasks = db.prepare("SELECT id, conversation_id, record FROM tasks").all() as unknown as TaskRow[];
+  const convSet = new Set<number>([workerConversationId]);
+  const taskSet = new Set<number>();
+
+  // 反向映射：task → 它拥有的会话（用于找 anchor 任务的子会话）
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const c of conversations) {
+      if (c.owner_conversation_id != null && convSet.has(c.owner_conversation_id) && !convSet.has(c.id)) {
+        convSet.add(c.id);
+        changed = true;
+      }
+      if (c.owner_task_id != null && taskSet.has(c.owner_task_id) && !convSet.has(c.id)) {
+        convSet.add(c.id);
+        changed = true;
+      }
+      if (convSet.has(c.id) && c.owner_task_id != null && !taskSet.has(c.owner_task_id)) {
+        taskSet.add(c.owner_task_id);
+        changed = true;
+      }
+    }
+    for (const t of tasks) {
+      let owner: number | null = null;
+      try {
+        const parsed = JSON.parse(t.record) as { owner?: number | null };
+        owner = typeof parsed.owner === "number" ? parsed.owner : null;
+      } catch {
+        owner = null;
+      }
+      if (convSet.has(t.conversation_id) && !taskSet.has(t.id)) {
+        taskSet.add(t.id);
+        changed = true;
+      }
+      if (owner != null && taskSet.has(owner) && !taskSet.has(t.id)) {
+        taskSet.add(t.id);
+        changed = true;
+      }
+    }
+    for (const t of tasks) {
+      if (!taskSet.has(t.id)) continue;
+      for (const c of conversations) {
+        if (c.owner_task_id === t.id && !convSet.has(c.id)) {
+          convSet.add(c.id);
+          changed = true;
+        }
+      }
+    }
+  }
+  return { convIds: [...convSet], taskIds: [...taskSet] };
+}
+
+/**
+ * 在单事务中删除 Worker 会话及其闭包（会话、entries、submissions、tasks、documents、document_revisions、record_ids）。
+ * 不触碰 Bot 主会话、其他 Worker、session 级文档、durable_metadata 与 durable_schema。
+ */
+export function deleteWorkerRows(dbPath: string, workerConversationId: number): DeleteWorkerResult {
+  const db = new DatabaseSync(dbPath);
+  try {
+    const exists = db
+      .prepare("SELECT count(*) AS c FROM conversations WHERE id = ?")
+      .all(workerConversationId) as unknown as Array<{ c: number }>;
+    let result: DeleteWorkerResult = {
+      conversationIds: [],
+      taskIds: [],
+      deletedEntries: 0,
+      deletedSubmissions: 0,
+      deletedDocuments: 0,
+      integrity: "skipped",
+    };
+    if (!exists[0] || Number(exists[0].c) === 0) {
+      const integrity = db.prepare("PRAGMA integrity_check").all() as unknown as Array<Record<string, string>>;
+      result.integrity = Object.values(integrity[0] ?? { integrity_check: "unknown" })[0] ?? "unknown";
+      return result;
+    }
+
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      const closure = computeClosure(db, workerConversationId);
+      const { convIds, taskIds } = closure;
+
+      const docRows = db
+        .prepare(
+          `SELECT id FROM documents WHERE (scope_kind='conversation' AND owner_id IN (${placeholders(convIds.length)})) OR (scope_kind='task' AND owner_id IN (${placeholders(taskIds.length)}))`,
+        )
+        .all(...convIds, ...taskIds) as unknown as Array<{ id: number }>;
+      const docIds = docRows.map((r) => r.id);
+      const entryIds = (
+        db
+          .prepare(`SELECT id FROM entries WHERE conversation_id IN (${placeholders(convIds.length)})`)
+          .all(...convIds) as unknown as Array<{ id: number }>
+      ).map((r) => r.id);
+      const submissionIds = (
+        db
+          .prepare(`SELECT id FROM submissions WHERE conversation_id IN (${placeholders(convIds.length)})`)
+          .all(...convIds) as unknown as Array<{ id: number }>
+      ).map((r) => r.id);
+
+      if (docIds.length) {
+        db.prepare(`DELETE FROM document_revisions WHERE document_id IN (${placeholders(docIds.length)})`).run(...docIds);
+        db.prepare(`DELETE FROM documents WHERE id IN (${placeholders(docIds.length)})`).run(...docIds);
+      }
+      if (entryIds.length) {
+        db.prepare(`DELETE FROM entries WHERE id IN (${placeholders(entryIds.length)})`).run(...entryIds);
+      }
+      if (submissionIds.length) {
+        db.prepare(`DELETE FROM submissions WHERE id IN (${placeholders(submissionIds.length)})`).run(...submissionIds);
+      }
+      if (taskIds.length) {
+        db.prepare(`DELETE FROM tasks WHERE id IN (${placeholders(taskIds.length)})`).run(...taskIds);
+      }
+      db.prepare(`DELETE FROM conversations WHERE id IN (${placeholders(convIds.length)})`).run(...convIds);
+      const recordIds = [...new Set([...docIds, ...entryIds, ...submissionIds, ...taskIds, ...convIds])];
+      if (recordIds.length) {
+        db.prepare(`DELETE FROM record_ids WHERE id IN (${placeholders(recordIds.length)})`).run(...recordIds);
+      }
+      db.exec("COMMIT");
+
+      const integrityRows = db.prepare("PRAGMA integrity_check").all() as unknown as Array<Record<string, string>>;
+      const integrity = Object.values(integrityRows[0] ?? { integrity_check: "unknown" })[0] ?? "unknown";
+      result = {
+        conversationIds: convIds,
+        taskIds,
+        deletedEntries: entryIds.length,
+        deletedSubmissions: submissionIds.length,
+        deletedDocuments: docIds.length,
+        integrity,
+      };
+    } catch (err) {
+      try {
+        db.exec("ROLLBACK");
+      } catch {
+        /* ignore */
+      }
+      throw err;
+    }
+    return result;
+  } finally {
+    db.close();
+  }
+}

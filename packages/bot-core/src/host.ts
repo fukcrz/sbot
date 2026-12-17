@@ -1,0 +1,79 @@
+import type { BotRuntime } from "@sbot/runtime";
+import type { Heartbeat, ProviderView, RoutineView, SkillView, ThinkingLevel, BotSummary } from "@sbot/protocol";
+import type { StoredBot } from "./botData.ts";
+
+export type DefinitionScope =
+  | "soul"
+  | "rules"
+  | "memory"
+  | "skills"
+  | "providers"
+  | "models"
+  | "routines"
+  | "heartbeat"
+  | "inheritance";
+
+export interface ConfigUpdatePatch {
+  model?: string;
+  providerId?: string;
+  modelId?: string;
+  thinking?: ThinkingLevel;
+  heartbeat?: Heartbeat;
+  provider?: {
+    id?: string;
+    name: string;
+    preset?: string;
+    api: string;
+    baseUrl: string;
+    headers?: Array<{ name: string; value: string }>;
+    authMethod?: "api_key" | "oauth" | "none";
+    apiKey?: string;
+  };
+  providerModel?: {
+    providerId: string;
+    id?: string;
+    name: string;
+    model: string;
+    contextWindow: number;
+    image?: boolean;
+  };
+  deleteProvider?: string;
+  deleteProviderModel?: { providerId: string; modelId: string };
+}
+
+/** bot-core 内部由工具/任务使用的宿主能力（由 service 实现） */
+export interface CoreHost {
+  readBot(botId: string): StoredBot;
+  botDirOf(botId: string): string;
+  runtimeOf(botId: string): BotRuntime;
+  emitBotUpdated(botId: string): void;
+  emitDefinition(botId: string, scope: DefinitionScope): void;
+  emitRoutines(botId: string): void;
+
+  /** Bot 文件工具写入后调用：标记覆盖、通知后代同步、发事件 */
+  afterDefinitionFileChange(botId: string, relPath: string): Promise<void>;
+  /** 供应商/模型变更后的同步（runtime providers、主模型配置、后代继承、事件） */
+  afterProvidersChanged(botId: string): Promise<void>;
+
+  /** 把供应商配置转成给模型看的文本（API Key 打码） */
+  describeConfig(botId: string): Promise<string>;
+  /** 应用 bot_config_update 的补丁 */
+  applyConfigUpdate(botId: string, patch: ConfigUpdatePatch): Promise<string>;
+  /** worker_create 的模型解析：缺省返回当前主模型 modelRef */
+  resolveWorkerModel(botId: string, spec?: string): string;
+  /** 解析主模型选择并设置 */
+  setBotModel(botId: string, input: { modelRef?: string; thinking?: ThinkingLevel }): Promise<BotSummary>;
+
+  listRoutineViews(botId: string): RoutineView[];
+  createRoutine(botId: string, input: { name: string; schedule: string; prompt: string; enabled?: boolean }): Promise<RoutineView>;
+  updateRoutine(botId: string, id: string, patch: { name?: string; schedule?: string; prompt?: string; enabled?: boolean }): Promise<RoutineView>;
+  deleteRoutine(botId: string, id: string): Promise<void>;
+  runRoutineNow(botId: string, id: string): Promise<void>;
+
+  /** 同一后端上的其他 Bot（公开身份） */
+  listOtherBots(botId: string): Array<{ id: string; name: string; role: string }>;
+  sendBotMessage(fromBotId: string, toBotId: string, message: string): Promise<void>;
+
+  providerViews(botId: string): Promise<ProviderView[]>;
+  skillViews(botId: string): Promise<SkillView[]>;
+}

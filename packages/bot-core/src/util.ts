@@ -1,0 +1,166 @@
+import { randomUUID } from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+
+export class HttpError extends Error {
+  readonly statusCode: number;
+  readonly code?: string;
+  constructor(statusCode: number, message: string, code?: string) {
+    super(message);
+    this.name = "HttpError";
+    this.statusCode = statusCode;
+    this.code = code;
+  }
+}
+
+export function badRequest(message: string, code = "bad_request"): HttpError {
+  return new HttpError(400, message, code);
+}
+
+export function notFound(message: string, code = "not_found"): HttpError {
+  return new HttpError(404, message, code);
+}
+
+export function conflict(message: string, code = "conflict"): HttpError {
+  return new HttpError(409, message, code);
+}
+
+export function newId(prefix: string): string {
+  return `${prefix}${randomUUID().replace(/-/g, "").slice(0, 12)}`;
+}
+
+export function nowIso(): string {
+  return new Date().toISOString();
+}
+
+export function ensureDir(dir: string): void {
+  fs.mkdirSync(dir, { recursive: true });
+}
+
+export function readJsonFile<T>(file: string, fallback: T): T {
+  try {
+    const text = fs.readFileSync(file, "utf8");
+    return JSON.parse(text) as T;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return fallback;
+    throw error;
+  }
+}
+
+export function writeJsonFile(file: string, value: unknown): void {
+  writeTextFileAtomic(file, `${JSON.stringify(value, null, 2)}\n`);
+}
+
+export function writeTextFileAtomic(file: string, text: string): void {
+  ensureDir(path.dirname(file));
+  const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
+  fs.writeFileSync(tmp, text, "utf8");
+  fs.renameSync(tmp, file);
+}
+
+export function copyDirRecursive(src: string, dest: string): void {
+  ensureDir(dest);
+  for (const entry of fs.readdirSync(src, { withFileTypes: true })) {
+    const from = path.join(src, entry.name);
+    const to = path.join(dest, entry.name);
+    if (entry.isDirectory()) copyDirRecursive(from, to);
+    else if (entry.isFile()) fs.copyFileSync(from, to);
+  }
+}
+
+/** 列出目录下所有文件（相对路径，/ 分隔），忽略不存在 */
+export function listFilesRecursive(root: string, prefix = ""): string[] {
+  if (!fs.existsSync(root)) return [];
+  const out: string[] = [];
+  for (const entry of fs.readdirSync(root, { withFileTypes: true })) {
+    if (entry.name.startsWith(".")) continue;
+    const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
+    const abs = path.join(root, entry.name);
+    if (entry.isDirectory()) out.push(...listFilesRecursive(abs, rel));
+    else if (entry.isFile()) out.push(rel);
+  }
+  return out;
+}
+
+/**
+ * 将相对路径解析到 root 内。拒绝绝对路径、盘符、UNC、`..`、NUL 与指向外部的 symlink。
+ * 不依赖 conversation cwd。
+ */
+export function resolveInside(root: string, rel: string): string {
+  if (typeof rel !== "string" || rel.trim() === "") throw badRequest("路径为空", "invalid_path");
+  if (rel.includes("\0")) throw badRequest("路径包含非法字符", "invalid_path");
+  if (path.isAbsolute(rel) || /^[a-zA-Z]:/.test(rel) || rel.startsWith("\\\\") || rel.startsWith("//")) {
+    throw badRequest("只接受相对路径", "invalid_path");
+  }
+  const parts = rel.split(/[\\/]+/).filter((part) => part.length > 0);
+  if (parts.length === 0) throw badRequest("路径为空", "invalid_path");
+  if (parts.some((part) => part === "..")) throw badRequest("路径不能包含 ..", "invalid_path");
+  if (parts.some((part) => part === ".")) throw badRequest("路径不能包含 .", "invalid_path");
+  const rootAbs = path.resolve(root);
+  ensureDir(rootAbs);
+  const rootReal = fs.realpathSync(rootAbs);
+  const target = path.resolve(rootAbs, ...parts);
+  // 找最近存在的祖先做 realpath 校验
+  let probe = target;
+  while (!fs.existsSync(probe) && probe !== rootAbs) probe = path.dirname(probe);
+  let real: string;
+  try {
+    real = fs.realpathSync(probe);
+  } catch {
+    throw badRequest("路径不可访问", "invalid_path");
+  }
+  if (real !== rootReal && !real.startsWith(rootReal + path.sep)) {
+    throw badRequest("路径越界", "path_escape");
+  }
+  return target;
+}
+
+export function isDirectory(p: string): boolean {
+  try {
+    return fs.statSync(p).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+export function isFile(p: string): boolean {
+  try {
+    return fs.statSync(p).isFile();
+  } catch {
+    return false;
+  }
+}
+
+export function classifyKind(name: string, mime?: string): string {
+  const ext = path.extname(name).toLowerCase();
+  if (mime?.startsWith("image/")) return "image";
+  if (mime?.startsWith("video/")) return "video";
+  if (mime?.startsWith("audio/")) return "audio";
+  if (ext === ".png" || ext === ".jpg" || ext === ".jpeg" || ext === ".gif" || ext === ".webp" || ext === ".bmp" || ext === ".svg") {
+    return "image";
+  }
+  if (ext === ".mp4" || ext === ".webm" || ext === ".mov" || ext === ".mkv") return "video";
+  if (ext === ".mp3" || ext === ".wav" || ext === ".ogg" || ext === ".m4a" || ext === ".flac") return "audio";
+  if (ext === ".pdf") return "pdf";
+  if (ext === ".md" || ext === ".txt" || ext === ".json" || ext === ".ts" || ext === ".js" || ext === ".py" || ext === ".html" || ext === ".css") {
+    return "text";
+  }
+  return "file";
+}
+
+/** 清理上传文件名：去掉路径分隔与控制字符 */
+export function sanitizeFileName(name: string): string {
+  const base = name.replace(/[\\/]+/g, "_").replace(/[\x00-\x1f\x7f]/g, "").replace(/^\.+/, "").trim();
+  return base.length > 0 ? base.slice(0, 200) : "file";
+}
+
+export function sleepMs(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+export function logJson(level: "info" | "warn" | "error", event: string, fields: Record<string, unknown> = {}): void {
+  const line = JSON.stringify({ ts: nowIso(), level, event, ...fields });
+  if (level === "error") console.error(line);
+  else if (level === "warn") console.warn(line);
+  else console.log(line);
+}

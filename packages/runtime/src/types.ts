@@ -1,0 +1,181 @@
+/**
+ * packages/runtime 对外契约（由 bot-core 使用）。
+ * runtime 负责单个 Bot 的 Pi Durable Harness 生命周期、provider/model 接线、
+ * 逐请求用量采集、conversation 消息投影与实时事件、Worker anchor task 与删除。
+ * 产品定义文件 / 继承 / 工具语义属于 bot-core，不在 runtime。
+ */
+import type { Registry } from "@earendil-works/pi-durable";
+import type {
+  Attachment,
+  BotStatus,
+  MessageView,
+  MessagesPage,
+  ProviderAuthMethod,
+  ProviderHeader,
+  ProviderLoginState,
+  ProviderModel,
+  ThinkingLevel,
+  UsageRange,
+  UsageSummary,
+  WatchEventPayload,
+} from "@sbot/protocol";
+
+export interface RuntimeProviderInput {
+  id: string;
+  name: string;
+  preset: string;
+  api: string;
+  baseUrl: string;
+  headers: ProviderHeader[];
+  authMethod: ProviderAuthMethod;
+  apiKey: string;
+  loginState: ProviderLoginState;
+  models: Array<ProviderModel & { reasoning?: boolean }>;
+}
+
+/** runtime 发出的 watch 事件（不含 seq，由 bot-core 服务层分配序号） */
+export type RuntimeEvent = Extract<
+  WatchEventPayload,
+  {
+    type:
+      | "message.append"
+      | "message.delta"
+      | "message.done"
+      | "message.answered"
+      | "bot.status"
+      | "provider.login";
+  }
+>;
+
+export interface WorkerInfo {
+  conversationId: string;
+  taskId?: string;
+  title: string;
+  status: "running" | "sleeping" | "idle" | "completed" | "failed" | "aborted";
+  lastActiveAt?: string;
+}
+
+export interface BotInputDraft {
+  text: string;
+  attachments?: Attachment[];
+  /** 是否投影到用户可见消息列表；Worker 内部通信等为 false */
+  visible: boolean;
+  /** 唤醒标记文本（定时唤醒、心跳、启动检查、其他 Bot 消息） */
+  wake?: string;
+  from?: "user" | "wake" | "worker" | "bot";
+  requestId?: string;
+}
+
+export interface OpenBotRuntimeOptions {
+  botId: string;
+  /** <dataDir>/bots/<botId>，内含 runtime.sqlite 与 files/ 等 */
+  botDir: string;
+  providers: RuntimeProviderInput[];
+  /** bot-core 构建的注册表：Bot 扩展、Worker 扩展与工具都在其中 */
+  registry: Registry;
+  /** Bot 主会话允许的 extension 名与 tool 名（显式隔离，不能默认全选） */
+  botExtensions: string[];
+  botTools: string[];
+  /** Worker 会话允许的 extension 名与 tool 名 */
+  workerExtensions: string[];
+  workerTools: string[];
+  onEvent: (event: RuntimeEvent) => void;
+  /** bot-core 定义的 Durable 任务（Routine/心跳等），按名字供 createBackgroundTask 使用 */
+  taskDefs?: Record<string, unknown>;
+  onProviderLogin?: (
+    providerId: string,
+    loginState: ProviderLoginState,
+    extra?: { authUrl?: string; instructions?: string },
+  ) => void;
+  /** Bot 主会话 run 失败时回调（runtime 内部同时负责兜底写系统状态消息） */
+  onRunFailure?: (failure: { reason: string; detail?: string; conversationId: string }) => void;
+}
+
+export interface ResumeResult {
+  /** 恢复后仍存在/未结束的 Worker 数量 */
+  activeWorkers: number;
+  /** 恢复失败或达到 restartLimit 的任务数 */
+  failedTasks: number;
+  /** 当前已到期的 Routine/定时任务数量（若可判定） */
+  dueScheduled: number;
+}
+
+export interface BackgroundTaskInfo {
+  taskId: string;
+  kind: string;
+  status: "pending" | "running" | "sleeping" | "waiting" | "terminal";
+  outcomeStatus?: "completed" | "failed" | "aborted";
+  result?: unknown;
+  state?: unknown;
+}
+
+export interface BotRuntime {
+  readonly botId: string;
+  readonly rootConversationId: string;
+
+  resume(): Promise<ResumeResult>;
+  close(): Promise<void>;
+
+  // ---- 供应商与模型 ----
+  /** 定义中 provider 变化后重建 pi-ai providers；OAuth 进行中的 provider 保留运行态 */
+  updateProviders(providers: RuntimeProviderInput[]): void;
+  hasUsableCredential(providerId: string): boolean;
+  getLoginState(providerId: string): ProviderLoginState;
+  startProviderLogin(providerId: string): Promise<{ loginState: ProviderLoginState; authUrl?: string; instructions?: string }>;
+  finishProviderLogin(providerId: string, code?: string): Promise<{ loginState: ProviderLoginState }>;
+  cancelProviderLogin(providerId: string): Promise<void>;
+  logoutProvider(providerId: string): Promise<void>;
+
+  // ---- Bot 主会话 ----
+  /** 设置 Bot 主会话使用的模型与思考等级；模型来自 Bot 定义中的 modelRef（"model:<modelId>" 或 ""） */
+  configureRoot(input: { modelRef: string; thinking: ThinkingLevel }): Promise<void>;
+  submitInput(input: BotInputDraft): Promise<{ submissionId: string; messageId?: string }>;
+  /** Bot 对用户发出的可见消息（send_user_message 工具用）；立即追加，不触发推理 */
+  appendBotMessage(text: string, opts?: { wake?: string }): Promise<{ messageId: string }>;
+  /** 追加一条结构化提问消息（Bot 工具用），返回消息 id */
+  appendQuestion(input: { question: string; choices: string[] }): Promise<{ messageId: string }>;
+  /** 追加一条无 model 的系统状态消息（run 失败、恢复提示等），不进入模型上下文 */
+  appendSystemStatus(text: string): Promise<{ messageId: string }>;
+  /** 标记提问已答并向 Bot 提交所选文本 */
+  answerQuestion(messageId: string, choice: string, requestId?: string): Promise<void>;
+  abortRoot(): Promise<void>;
+  listMessages(input: { before?: string; limit?: number }): Promise<MessagesPage>;
+
+  // ---- 状态 ----
+  getStatus(): { status: BotStatus; workers: number };
+
+  // ---- Worker ----
+  createWorker(input: {
+    modelRef: string;
+    thinking: ThinkingLevel;
+    cwd: string;
+    title: string;
+    message: string;
+    requestId?: string;
+  }): Promise<{ conversationId: string; taskId: string }>;
+  /**
+   * 给 Worker 发消息：若该 Worker 会话当前有等待 `WorkerBotReplySignal`（key `bot_reply`）的挂起工具任务，
+   * 则通过 `harness.signal(...)` 投递 `{ text }`（不额外 submit）；否则走正常 submit（新建后台 followup 任务以便完成后回报 Bot）。
+   */
+  sendWorkerMessage(conversationId: string, text: string, requestId?: string): Promise<void>;
+  abortWorker(conversationId: string): Promise<void>;
+  deleteWorker(conversationId: string): Promise<void>;
+  listWorkers(): Promise<WorkerInfo[]>;
+  getWorker(conversationId: string): Promise<WorkerInfo | null>;
+
+  // ---- 通用后台任务（Routine/定时/心跳由 bot-core 定义任务类型并在此调度） ----
+  createBackgroundTask(input: {
+    taskName: string;
+    input: unknown;
+    /** 用于去重：同 key 已存在未结束任务时直接返回已有 taskId */
+    key?: string;
+  }): Promise<{ taskId: string }>;
+  abortTask(taskId: string): Promise<void>;
+  listTasks(): Promise<BackgroundTaskInfo[]>;
+
+  // ---- 用量 ----
+  queryUsage(range: UsageRange, now?: Date): UsageSummary;
+
+  // ---- 消息查询（供 bot-core 工具读取历史等） ----
+  getMessage(messageId: string): Promise<MessageView | null>;
+}
