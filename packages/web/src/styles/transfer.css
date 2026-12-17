@@ -85,9 +85,13 @@
   border-radius: 14px;
   transition: background 0.15s;
 }
-#profilePreview:hover,
 #profilePreview[aria-expanded="true"] {
   background: var(--hover);
+}
+@media (hover: hover) and (pointer: fine) {
+  #profilePreview:hover {
+    background: var(--hover);
+  }
 }
 #profilePreview > svg {
   position: absolute;
@@ -123,8 +127,10 @@
 .avatarStyleOption .face {
   font-size: 26px;
 }
-.avatarStyleOption:hover {
-  background: var(--hover);
+@media (hover: hover) and (pointer: fine) {
+  .avatarStyleOption:hover {
+    background: var(--hover);
+  }
 }
 .avatarStyleOption.selected {
   background: var(--hover);
@@ -224,9 +230,11 @@
     background 0.12s,
     color 0.12s;
 }
-.transferAll:hover {
-  background: var(--hover);
-  color: var(--ink);
+@media (hover: hover) and (pointer: fine) {
+  .transferAll:hover {
+    background: var(--hover);
+    color: var(--ink);
+  }
 }
 .transferChoiceGrid {
   display: grid;
@@ -304,9 +312,11 @@
     background 0.12s,
     color 0.12s;
 }
-.transferItem:hover {
-  background: var(--hover);
-  color: var(--ink);
+@media (hover: hover) and (pointer: fine) {
+  .transferItem:hover {
+    background: var(--hover);
+    color: var(--ink);
+  }
 }
 .transferItem:has(input:checked) {
   color: var(--ink);
@@ -352,10 +362,14 @@
     border-color 0.14s,
     background 0.14s;
 }
-.transferFileField:hover,
 .transferFileField:focus-within,
 .transferFileField.dragging {
   border-color: color-mix(in srgb, var(--accent) 55%, var(--stroke));
+}
+@media (hover: hover) and (pointer: fine) {
+  .transferFileField:hover {
+    border-color: color-mix(in srgb, var(--accent) 55%, var(--stroke));
+  }
 }
 .transferFileField.dragging {
   background: color-mix(in srgb, var(--accent) 9%, var(--base));
@@ -425,10 +439,15 @@
     background 0.14s,
     color 0.14s;
 }
-.transferFileField:hover .transferFileAction,
 .transferFileField.dragging .transferFileAction {
   background: var(--hover);
   color: var(--ink);
+}
+@media (hover: hover) and (pointer: fine) {
+  .transferFileField:hover .transferFileAction {
+    background: var(--hover);
+    color: var(--ink);
+  }
 }
 .transferParentCard,
 .transferExportHero {

@@ -218,13 +218,17 @@
 }
 
 /* 悬停：弹性放大 */
-.row:hover .face:not(.copy),
-.row:focus-visible .face:not(.copy),
-#who:hover .face:not(.copy),
-.profile:hover .face:not(.copy),
-#profilePreview:hover .face:not(.copy),
-.avatarStyleOption:hover .face:not(.copy) {
+.row:focus-visible .face:not(.copy) {
   scale: 1.08;
+}
+@media (hover: hover) and (pointer: fine) {
+  .row:hover .face:not(.copy),
+  #who:hover .face:not(.copy),
+  .profile:hover .face:not(.copy),
+  #profilePreview:hover .face:not(.copy),
+  .avatarStyleOption:hover .face:not(.copy) {
+    scale: 1.08;
+  }
 }
 
 /* 不同 Bot 错开相位，避免整列同时眨眼 */

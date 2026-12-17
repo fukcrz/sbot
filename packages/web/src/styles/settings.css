@@ -126,8 +126,10 @@ body {
   border-radius: 8px;
   font-size: 13px;
 }
-#contextMenu button:hover {
-  background: var(--hover);
+@media (hover: hover) and (pointer: fine) {
+  #contextMenu button:hover {
+    background: var(--hover);
+  }
 }
 #contextMenu svg {
   width: 16px;
@@ -379,6 +381,7 @@ body {
   .settingsNav button {
     justify-content: center;
     font-size: 0;
+    gap: 0;
     padding: 0;
   }
   .settingsNav button svg {

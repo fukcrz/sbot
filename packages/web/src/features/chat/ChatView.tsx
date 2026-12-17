@@ -6,7 +6,7 @@ import {
   type KeyboardEvent,
 } from "react";
 import { useAppStore, currentBot } from "../../store/appStore";
-import { fileKind, fileURL } from "../../lib/utils";
+import { fileKind, fileURL, usableModels } from "../../lib/utils";
 import { Avatar } from "../../components/Avatar";
 import { Icon, type IconName } from "../../components/Icon";
 import { Markdown } from "./Markdown";
@@ -28,6 +28,7 @@ export function ChatView() {
   const panelPath = useAppStore((s) => s.panelPath);
   const toggleSidebar = useAppStore((s) => s.toggleSidebar);
   const openPanel = useAppStore((s) => s.openPanel);
+  const setPanel = useAppStore((s) => s.setPanel);
   const closePanel = useAppStore((s) => s.closePanel);
   const openModal = useAppStore((s) => s.openModal);
   const openViewer = useAppStore((s) => s.openViewer);
@@ -66,6 +67,23 @@ export function ChatView() {
     box.style.height = "auto";
     box.style.height = box.scrollHeight + "px";
   }, [draft, bot?.id]);
+
+  useEffect(() => {
+    const composer = document.getElementById("composer");
+    if (!composer) return;
+    const sync = () => {
+      document.documentElement.style.setProperty(
+        "--composerSpace",
+        composer.offsetHeight + "px",
+      );
+      const log = logRef.current;
+      if (log && nearBottom.current) log.scrollTop = log.scrollHeight;
+    };
+    sync();
+    const observer = new ResizeObserver(sync);
+    observer.observe(composer);
+    return () => observer.disconnect();
+  }, [bot?.id]);
 
   useEffect(() => {
     const hasFiles = (e: DragEvent) =>
@@ -135,6 +153,10 @@ export function ChatView() {
   const handleSend = () => {
     if (!bot) return;
     if (!draftFiles.length && !draft.trim()) return;
+    if (!usableModels(bot).length) {
+      setPanel("models");
+      return;
+    }
     nearBottom.current = true;
     if (draftFiles.length) sendWithFiles();
     else sendMessage();
@@ -357,6 +379,18 @@ export function ChatView() {
         <span>松开添加</span>
       </div>
       <div id="composer" className="chatOnly">
+        {bot && !usableModels(bot).length && (
+          <button
+            type="button"
+            className="composerNotice"
+            onClick={() => setPanel("models")}
+          >
+            <Icon name="cpu" />
+            <span className="grow">未配置可用模型，无法回复</span>
+            <span>去配置</span>
+            <Icon name="chevron-right" />
+          </button>
+        )}
         <div id="attachmentTray" hidden={!draftFiles.length}>
           {bot &&
             draftFiles.map((f, i) => {

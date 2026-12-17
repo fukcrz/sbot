@@ -12,9 +12,11 @@
   --stroke: #ffffff30;
   --accent: #66a9ff;
   --red: #ff8881;
+  --warn: #ffa939;
   --check: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path d='M20 6 9 17l-5-5' fill='none' stroke='black' stroke-width='3.4' stroke-linecap='round' stroke-linejoin='round'/></svg>");
   --dash: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path d='M5 12h14' fill='none' stroke='black' stroke-width='3.4' stroke-linecap='round'/></svg>");
   --text: 15px;
+  --composerSpace: 104px;
   font:
     14px/1.5 "Segoe UI",
     "Microsoft YaHei",
@@ -39,6 +41,7 @@
 }
 * {
   box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
   scrollbar-width: thin;
   scrollbar-color: var(--stroke) transparent;
 }
@@ -100,6 +103,7 @@ main,
 }
 main {
   flex: 1;
+  position: relative;
   background: var(--base);
 }
 header,
@@ -185,14 +189,16 @@ small {
 .treeFolder > summary {
   transition: background-color 0.15s;
 }
-.row:hover,
-.treeFolder > summary:hover,
-.quiet:hover,
-.ib:hover,
-.secondary:hover,
-.tabs button:hover,
-.selectTrigger:hover {
-  background: var(--hover);
+@media (hover: hover) and (pointer: fine) {
+  .row:hover,
+  .treeFolder > summary:hover,
+  .quiet:hover,
+  .ib:hover,
+  .secondary:hover,
+  .tabs button:hover,
+  .selectTrigger:hover {
+    background: var(--hover);
+  }
 }
 .primary,
 #send,
@@ -200,9 +206,11 @@ small {
   color: var(--side);
   background: var(--ink);
 }
-.primary:hover,
-#send:hover {
-  filter: brightness(0.9);
+@media (hover: hover) and (pointer: fine) {
+  .primary:hover,
+  #send:hover {
+    filter: brightness(0.9);
+  }
 }
 .danger {
   color: var(--red);
@@ -298,9 +306,11 @@ small {
   background: transparent;
   border: 0;
 }
-.addServerBot:hover {
-  color: var(--ink);
-  background: var(--hover);
+@media (hover: hover) and (pointer: fine) {
+  .addServerBot:hover {
+    color: var(--ink);
+    background: var(--hover);
+  }
 }
 
 .serverEmpty {
@@ -399,6 +409,9 @@ small {
   margin: auto;
   padding: 16px 22px;
 }
+main:has(> #composer.chatOnly) #messages {
+  padding-bottom: calc(var(--composerSpace, 0px) + 16px);
+}
 .stamp {
   text-align: center;
   font-size: 12px;
@@ -420,6 +433,34 @@ article {
 article.out {
   margin-left: auto;
   max-width: 78%;
+}
+article[data-flash] .bubble,
+article[data-flash] .gallery,
+article[data-flash] .file,
+article[data-flash] .msgMedia {
+  animation: flashMsg 2s cubic-bezier(0.22, 0.61, 0.36, 1);
+}
+@keyframes flashMsg {
+  0% {
+    box-shadow:
+      0 0 0 0 color-mix(in srgb, var(--accent) 0%, transparent),
+      0 0 0 0 color-mix(in srgb, var(--accent) 0%, transparent);
+  }
+  14% {
+    box-shadow:
+      0 0 0 1.5px color-mix(in srgb, var(--accent) 52%, transparent),
+      0 0 24px 1px color-mix(in srgb, var(--accent) 26%, transparent);
+  }
+  58% {
+    box-shadow:
+      0 0 0 1.5px color-mix(in srgb, var(--accent) 34%, transparent),
+      0 0 24px 1px color-mix(in srgb, var(--accent) 15%, transparent);
+  }
+  100% {
+    box-shadow:
+      0 0 0 1.5px color-mix(in srgb, var(--accent) 0%, transparent),
+      0 0 24px 1px color-mix(in srgb, var(--accent) 0%, transparent);
+  }
 }
 .bubble {
   background: var(--bubble);
@@ -578,11 +619,26 @@ article.out {
   top: 50%;
   transform: translateY(-50%);
 }
-article:hover > .tools,
-article:hover .bubbleRow .tools,
+.out .bubbleRow::before {
+  left: auto;
+  right: 100%;
+}
+.out .bubbleRow .tools {
+  left: auto;
+  right: 100%;
+  margin-left: 0;
+  margin-right: 6px;
+}
 .tools:focus-within {
   opacity: 1;
   pointer-events: auto;
+}
+@media (hover: hover) and (pointer: fine) {
+  article:hover > .tools,
+  article:hover .bubbleRow .tools {
+    opacity: 1;
+    pointer-events: auto;
+  }
 }
 .tools .ib {
   width: 28px;
@@ -640,15 +696,20 @@ article:has(.gallery) {
   margin-top: 8px;
 }
 #composer {
+  position: absolute;
+  left: 50%;
+  bottom: max(15px, env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  z-index: 2;
   width: min(900px, calc(100% - 44px));
-  margin: 6px auto max(15px, env(safe-area-inset-bottom));
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 4px;
   padding: 10px 12px 8px;
   border: 1px solid var(--stroke);
   border-radius: 23px;
-  background: var(--panel);
+  background: color-mix(in srgb, var(--panel) 86%, transparent);
+  backdrop-filter: blur(14px) saturate(130%);
   box-shadow: 0 6px 26px #0002;
   transition:
     border-color 0.15s,
@@ -712,6 +773,27 @@ article:has(.gallery) {
   color: var(--muted);
   padding-left: 4px;
 }
+.composerNotice {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--warn) 35%, var(--stroke));
+  background: color-mix(in srgb, var(--warn) 8%, transparent);
+  color: var(--ink);
+  font-size: 13px;
+  text-align: left;
+}
+.composerNotice svg {
+  flex: none;
+  color: var(--warn);
+}
+.composerNotice > span:not(.grow) {
+  color: var(--warn);
+  white-space: nowrap;
+}
 .attachmentChip {
   display: inline-flex;
   align-items: center;
@@ -741,8 +823,10 @@ article:has(.gallery) {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-button.attachmentOpen:hover {
-  color: var(--ink);
+@media (hover: hover) and (pointer: fine) {
+  button.attachmentOpen:hover {
+    color: var(--ink);
+  }
 }
 .attachmentThumb {
   position: relative;
@@ -811,9 +895,13 @@ button.attachmentOpen:hover {
   grid-row: 1;
   color: var(--accent);
 }
-.modelChoice.selected,
-.modelChoice:hover {
+.modelChoice.selected {
   background: var(--hover);
+}
+@media (hover: hover) and (pointer: fine) {
+  .modelChoice:hover {
+    background: var(--hover);
+  }
 }
 
 #composer .ib {
@@ -822,9 +910,11 @@ button.attachmentOpen:hover {
   border-radius: 10px;
   color: var(--muted);
 }
-#composer .ib:hover {
-  color: var(--ink);
-  background: var(--hover);
+@media (hover: hover) and (pointer: fine) {
+  #composer .ib:hover {
+    color: var(--ink);
+    background: var(--hover);
+  }
 }
 #composer .ib:first-child {
   background: transparent;
@@ -1106,8 +1196,10 @@ input[type="checkbox"]:not(.switch) {
     border-color 0.12s,
     background 0.12s;
 }
-input[type="checkbox"]:not(.switch):hover {
-  border-color: color-mix(in srgb, var(--accent) 55%, var(--stroke));
+@media (hover: hover) and (pointer: fine) {
+  input[type="checkbox"]:not(.switch):hover {
+    border-color: color-mix(in srgb, var(--accent) 55%, var(--stroke));
+  }
 }
 input[type="checkbox"]:not(.switch):checked,
 input[type="checkbox"]:not(.switch):indeterminate {
@@ -1234,10 +1326,15 @@ input.switch:checked:before {
 .selectMenu [role="option"] span {
   flex: 1;
 }
-.selectMenu [role="option"]:hover,
 .selectMenu [role="option"]:focus {
   outline: none;
   background: var(--hover);
+}
+@media (hover: hover) and (pointer: fine) {
+  .selectMenu [role="option"]:hover {
+    outline: none;
+    background: var(--hover);
+  }
 }
 .selectMenu [role="option"][aria-selected="true"] {
   color: var(--accent);
@@ -1588,11 +1685,14 @@ footer {
     padding: 14px 12px;
   }
   article {
-    max-width: 94%;
+    max-width: calc(100% - 40px);
+  }
+  .bubbleRow::before {
+    display: none;
   }
   #composer {
     width: calc(100% - 20px);
-    margin-bottom: max(10px, env(safe-area-inset-bottom));
+    bottom: max(10px, env(safe-area-inset-bottom));
     padding: 9px;
     border-radius: 20px;
   }
@@ -1687,10 +1787,11 @@ footer {
 
   #dialog[open] {
     position: fixed;
-    inset: 3dvh 0 auto;
+    inset: 0;
     width: calc(100vw - 20px);
     max-width: 500px;
     max-height: 94dvh;
+    height: fit-content;
     margin: auto;
     padding: 0;
   }
