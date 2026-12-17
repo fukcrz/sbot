@@ -134,15 +134,10 @@ function FileTree({
           />
         );
       return (
-        <details key={name} open>
-          <summary
-            style={{
-              cursor: "pointer",
-              padding: "10px 14px",
-              overflowWrap: "anywhere",
-            }}
-          >
-            {name.slice(0, -1)}
+        <details key={name} open className="treeFolder">
+          <summary>
+            <Icon name="chevron-down" />
+            <span>{name.slice(0, -1)}</span>
           </summary>
           <div style={{ paddingLeft: `${depth < 4 ? 14 : 0}px` }}>
             {renderRows(child, depth + 1)}

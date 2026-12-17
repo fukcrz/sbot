@@ -318,7 +318,9 @@ small {
   color: var(--muted);
 }
 .row > svg:last-child {
-  width: 15px;
+  width: 16px;
+  height: 16px;
+  stroke-width: 1.6;
 }
 .row:has(.face),
 .account {
@@ -959,6 +961,29 @@ button.attachmentOpen:hover {
 }
 .group > .row + .row {
   border-top: 1px solid var(--line);
+}
+.treeFolder > summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+  list-style: none;
+  padding: 12px;
+  overflow-wrap: anywhere;
+}
+.treeFolder > summary::-webkit-details-marker {
+  display: none;
+}
+.treeFolder > summary > svg {
+  width: 16px;
+  height: 16px;
+  margin: 0 1px;
+  stroke-width: 1.6;
+  color: var(--muted);
+  transition: transform 0.15s;
+}
+.treeFolder:not([open]) > summary > svg {
+  transform: rotate(-90deg);
 }
 .profile {
   text-align: center;
