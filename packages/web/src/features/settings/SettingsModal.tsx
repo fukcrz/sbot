@@ -318,36 +318,47 @@ function SettingsDialog() {
         </button>
       </>
     ),
-    storage: () =>
-      group(
-        <>
-          <Row label="下载位置">
-            <button
-              className="secondary cut"
-              type="button"
-              onClick={() => store.openModal({ kind: "download-path" })}
-            >
-              {prefs.path}
-            </button>
-          </Row>
-          {switchRow("下载前询问保存位置", "ask", prefs.ask)}
-          <Row label={`临时缓存 · ${prefs.cache}`}>
-            <button
-              className="secondary"
-              type="button"
-              onClick={() =>
-                store.confirmDelete(
-                  "清除缓存？",
-                  "将删除临时图片和文件缓存。",
-                  () => store.updatePrefs({ cache: "0 MB" }),
-                )
-              }
-            >
-              清除缓存
-            </button>
-          </Row>
-        </>,
-      ),
+    storage: () => (
+      <>
+        {group(
+          <>
+            <Row label="Bot 附件目录">
+              <span className="muted">Bot 目录 / files</span>
+            </Row>
+            {switchRow("复制本机文件到 Bot 附件目录", "copyFiles", prefs.copyFiles)}
+          </>,
+        )}
+        {group(
+          <>
+            <Row label="下载位置">
+              <button
+                className="secondary cut"
+                type="button"
+                onClick={() => store.openModal({ kind: "download-path" })}
+              >
+                {prefs.path}
+              </button>
+            </Row>
+            {switchRow("下载前询问保存位置", "ask", prefs.ask)}
+            <Row label={`临时缓存 · ${prefs.cache}`}>
+              <button
+                className="secondary"
+                type="button"
+                onClick={() =>
+                  store.confirmDelete(
+                    "清除缓存？",
+                    "将删除临时图片和文件缓存。",
+                    () => store.updatePrefs({ cache: "0 MB" }),
+                  )
+                }
+              >
+                清除缓存
+              </button>
+            </Row>
+          </>,
+        )}
+      </>
+    ),
     keys: () =>
       group(
         [
