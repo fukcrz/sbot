@@ -582,6 +582,14 @@ article.out {
   position: relative;
   width: fit-content;
 }
+.bubbleRow::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 100%;
+  width: 72px;
+}
 .out .bubbleRow {
   margin-left: auto;
 }
