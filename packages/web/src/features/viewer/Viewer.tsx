@@ -52,6 +52,13 @@ function ViewerDialog() {
   const [dragging, setDragging] = useState(false);
   const pointers = useRef(new Map<number, { x: number; y: number }>());
   const gesture = useRef<Gesture | null>(null);
+  const tap = useRef<{
+    x: number;
+    y: number;
+    target: EventTarget | null;
+    moved: boolean;
+    multi: boolean;
+  } | null>(null);
 
   const item = viewer.items[viewer.index] || viewer.items[0];
   const kind = item?.kind || "image";
@@ -86,6 +93,7 @@ function ViewerDialog() {
     audioRef.current?.pause();
     pointers.current.clear();
     gesture.current = null;
+    tap.current = null;
     setDragging(false);
     resetView();
   }, [viewer.index, viewer.items]);
@@ -127,8 +135,20 @@ function ViewerDialog() {
   };
 
   const onPointerDown = (e: PointerEvent<HTMLDivElement>) => {
-    if (e.button || kind !== "image") return;
+    if (e.button) return;
     pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pointers.current.size === 1) {
+      tap.current = {
+        x: e.clientX,
+        y: e.clientY,
+        target: e.target,
+        moved: false,
+        multi: false,
+      };
+    } else if (tap.current) {
+      tap.current.multi = true;
+    }
+    if (kind !== "image") return;
     e.currentTarget.setPointerCapture(e.pointerId);
     setDragging(true);
     startGesture();
@@ -137,6 +157,12 @@ function ViewerDialog() {
   const onPointerMove = (e: PointerEvent<HTMLDivElement>) => {
     const p = pointers.current.get(e.pointerId);
     if (!p) return;
+    if (
+      tap.current &&
+      Math.hypot(e.clientX - tap.current.x, e.clientY - tap.current.y) > 6
+    ) {
+      tap.current.moved = true;
+    }
     p.x = e.clientX;
     p.y = e.clientY;
     const pts = [...pointers.current.values()];
@@ -167,10 +193,17 @@ function ViewerDialog() {
 
   const endPointer = (e: PointerEvent<HTMLDivElement>) => {
     if (!pointers.current.delete(e.pointerId)) return;
-    if (pointers.current.size) startGesture();
-    else {
+    const t = tap.current;
+    if (pointers.current.size) {
+      if (t) t.multi = true;
+      startGesture();
+    } else {
       gesture.current = null;
+      tap.current = null;
       setDragging(false);
+      if (t && !t.moved && !t.multi && t.target === stageRef.current) {
+        closeViewer();
+      }
     }
   };
 
@@ -184,7 +217,11 @@ function ViewerDialog() {
         closeViewer();
       }}
     >
-      <header>
+      <header
+        onClick={(e) => {
+          if (e.target === e.currentTarget) closeViewer();
+        }}
+      >
         <a className="ib" download={item.name || ""} title="保存图片" href={item.url}>
           <Icon name="download" />
         </a>
