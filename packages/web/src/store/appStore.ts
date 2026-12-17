@@ -37,7 +37,6 @@ export type PanelKey =
   | "memory"
   | "skills"
   | "skillFiles"
-  | "mcp"
   | "routines"
   | "heartbeat"
   | "runs"
@@ -55,7 +54,6 @@ export const panelTitles: Record<PanelKey, string> = {
   memory: "记忆",
   skills: "Skill",
   skillFiles: "Skill 详情",
-  mcp: "MCP",
   routines: "Routine",
   heartbeat: "心跳",
   runs: "运行记录",

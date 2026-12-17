@@ -10,7 +10,7 @@ const providerSnapshot = (provider: any) => ({
 });
 
 export const definitionKeys = ["soul", "rules"];
-export const kinds = ["providers", "tiers", "skills", "mcp"] as const;
+export const kinds = ["providers", "tiers", "skills"] as const;
 
 export const allBots = (state: { servers: Server[] }) =>
   state.servers.flatMap((s) => s.bots);
@@ -213,7 +213,6 @@ export function importedDefinition(data: any): BotDefs {
         }))
       : [],
     skills: Array.isArray(data?.defs?.skills) ? data.defs.skills : [],
-    mcp: Array.isArray(data?.defs?.mcp) ? data.defs.mcp : [],
   };
 }
 

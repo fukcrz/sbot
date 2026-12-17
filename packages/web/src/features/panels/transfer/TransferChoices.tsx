@@ -10,7 +10,6 @@ const kindTitles: Record<string, string> = {
   providers: "供应商",
   tiers: "模型挡位",
   skills: "Skill",
-  mcp: "MCP",
 };
 
 interface Props {

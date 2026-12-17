@@ -8,7 +8,6 @@ import {
   MemoryPanel,
   SkillsPanel,
   SkillFilesPanel,
-  McpPanel,
   RoutinesPanel,
   HeartbeatPanel,
   RunsPanel,
@@ -37,8 +36,6 @@ function PanelContent({ panelKey }: { panelKey: string }) {
       return <SkillsPanel />;
     case "skillFiles":
       return <SkillFilesPanel />;
-    case "mcp":
-      return <McpPanel />;
     case "routines":
       return <RoutinesPanel />;
     case "heartbeat":

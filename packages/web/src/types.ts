@@ -64,15 +64,6 @@ export interface Skill {
   files: Record<string, string>;
 }
 
-export interface McpServer {
-  id: string;
-  name: string;
-  command: string;
-  args: string[];
-  env: Record<string, string>;
-  enabled: boolean;
-}
-
 export interface MemoryFile {
   id: string;
   name: string;
@@ -105,7 +96,6 @@ export interface BotDefs {
   providers: ProviderConfig[];
   tiers: Tier[];
   skills: Skill[];
-  mcp: McpServer[];
 }
 
 export interface MessageFile {

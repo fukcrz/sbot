@@ -233,12 +233,6 @@ export function HomePanel() {
           value={d.skills.length}
           onClick={() => state.goPanel("skills")}
         />
-        <Row
-          symbol="plug"
-          title="MCP"
-          value={d.mcp.length}
-          onClick={() => state.goPanel("mcp")}
-        />
       </div>
       <div className="group">
         <Row
@@ -1518,50 +1512,6 @@ export function SkillFileDialog({
     >
       <div className="fileView">{skill.files[path] || ""}</div>
     </DialogShell>
-  );
-}
-
-export function McpPanel() {
-  const state = useAppStore();
-  const bot = currentBot(state);
-  if (!bot) return null;
-  const mcpCommand = (server: (typeof bot.defs.mcp)[number]) =>
-    [server.command, ...(server.args || [])].join(" ");
-  const rows = bot.defs.mcp.map((server) => {
-    const key = `mcp:${server.id}`;
-    const status = bot.overrides.includes(key)
-      ? "本地覆盖"
-      : bot.links.includes(key)
-        ? "继承"
-        : "";
-    return (
-      <div key={server.id} className="row">
-        <Icon name="plug" />
-        <span className="grow" style={{ overflowWrap: "anywhere" }}>
-          {server.name}
-          <small>{mcpCommand(server)}</small>
-        </span>
-        {server.enabled === false ? <span className="tag">已停用</span> : null}
-        {status ? <span className="tag">{status}</span> : null}
-      </div>
-    );
-  });
-  return (
-    <>
-      {rows.length ? (
-        <div className="group">{rows}</div>
-      ) : (
-        <div className="empty">这个 Bot 还没有 MCP</div>
-      )}
-      {addButton("添加 MCP", () =>
-        askBotInChat(
-          state,
-          bot.id,
-          bot.draft || "",
-          "添加一个 MCP 服务器：",
-        ),
-      )}
-    </>
   );
 }
 

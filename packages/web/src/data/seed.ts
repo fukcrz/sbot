@@ -22,7 +22,6 @@ export function makeBot(name: string): Bot {
       rules: "",
       providers: [],
       skills: [],
-      mcp: [],
       tiers: [],
     },
     parentId: "",
@@ -142,24 +141,6 @@ function sample(
       name: "中文润色",
       description: "保留原意并调整语气",
       files: { "SKILL.md": "核对事实与专有名词，精简重复表达。" },
-    },
-  ];
-  d.mcp = [
-    {
-      id: uid(),
-      name: "浏览器",
-      command: "npx",
-      args: ["-y", "@playwright/mcp@latest"],
-      env: {},
-      enabled: true,
-    },
-    {
-      id: uid(),
-      name: "GitHub",
-      command: "npx",
-      args: ["-y", "@modelcontextprotocol/server-github"],
-      env: { GITHUB_PERSONAL_ACCESS_TOKEN: "" },
-      enabled: false,
     },
   ];
   b.memory = ["USER.md", "MEMORY.md", "项目/sbot.md", "旅行/周末.md"].map(
