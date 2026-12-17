@@ -800,6 +800,18 @@ button.attachmentOpen:hover {
 .headerRow .secondary {
   flex: none;
 }
+.field.checkField {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  color: var(--ink);
+  min-height: 34px;
+}
+.field.checkField input {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--accent);
+}
 .ib.addServerBot {
   border-radius: 50%;
 }

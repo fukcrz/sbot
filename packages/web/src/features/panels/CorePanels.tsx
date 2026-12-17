@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { IconName } from "../../components/Icon";
 import type {
+  InputModality,
   ProviderAuthMethod,
   ProviderConfig,
   ProviderHeader,
@@ -37,6 +38,16 @@ const levels: [string, string][] = [
 ];
 const levelLabel = (value: string) =>
   levels.find(([v]) => v === value)?.[1] || value;
+
+const formatContext = (value: number) =>
+  value >= 1000000 && value % 1000000 === 0
+    ? `${value / 1000000}M`
+    : value >= 1000 && value % 1000 === 0
+      ? `${value / 1000}K`
+      : String(value);
+
+const modalityLabel = (modalities: InputModality[]) =>
+  modalities.includes("image") ? "文本、图片" : "文本";
 
 function Row({
   symbol,
@@ -634,7 +645,12 @@ export function ProviderPanel() {
   const provider = bot?.defs.providers.find((p) => p.id === state.providerId);
   const [apiKey, setApiKey] = useState("");
   const [catalog, setCatalog] = useState<
-    { name: string; model: string }[] | null
+    {
+      name: string;
+      model: string;
+      contextWindow: number;
+      inputModalities: InputModality[];
+    }[] | null
   >(null);
   if (!bot || !provider)
     return <div className="empty">内容已移除，请返回列表。</div>;
@@ -774,6 +790,9 @@ export function ProviderPanel() {
                   {model.model || "未设置模型 ID"} · {
                     levelLabel(model.thinking)
                   }
+                  {model.contextWindow
+                    ? ` · ${formatContext(model.contextWindow)}`
+                    : ""}
                 </small>
               </span>
               <Icon name="chevron-right" />
@@ -806,6 +825,8 @@ export function ProviderPanel() {
                       name: m.name,
                       model: m.model,
                       thinking: "medium",
+                      contextWindow: m.contextWindow,
+                      inputModalities: m.inputModalities,
                     });
                     state.showToast("已添加 " + m.name);
                   }}
@@ -870,10 +891,16 @@ export function EditModelDialog({
     name: item?.name || "",
     model: item?.model || "",
     thinking: item?.thinking || "medium",
+    contextWindow: item?.contextWindow ? String(item.contextWindow) : "",
+    image: !!item?.inputModalities?.includes("image"),
   });
   if (!bot || !provider) return null;
   const set = (patch: Partial<typeof fields>) =>
     setFields((prev) => ({ ...prev, ...patch }));
+  const presetEntry = item
+    ? presetOf(provider.preset).models.find((m) => m.model === item.model)
+    : undefined;
+  const fixed = !!(item && presetEntry && item.contextWindow > 0);
 
   return (
     <DialogShell
@@ -883,10 +910,26 @@ export function EditModelDialog({
           state.showToast("请填写模型名和模型 ID");
           return false;
         }
+        const contextWindow = Number(fields.contextWindow);
+        if (
+          !fixed &&
+          (!Number.isFinite(contextWindow) || contextWindow <= 0)
+        ) {
+          state.showToast("请填写上下文窗口");
+          return false;
+        }
         state.saveProviderModel(provider.id, modelId, {
           name: fields.name.trim(),
           model: fields.model.trim(),
           thinking: fields.thinking,
+          contextWindow: fixed
+            ? item!.contextWindow
+            : Math.round(contextWindow),
+          inputModalities: fixed
+            ? item!.inputModalities
+            : fields.image
+              ? ["text", "image"]
+              : ["text"],
         });
       }}
     >
@@ -924,6 +967,41 @@ export function EditModelDialog({
           searchable={false}
         />
       </div>
+      {fixed ? (
+        <>
+          <div className="field">
+            <span>上下文窗口</span>
+            <strong>{formatContext(item!.contextWindow)}</strong>
+          </div>
+          <div className="field">
+            <span>输入模态</span>
+            <strong>{modalityLabel(item!.inputModalities)}</strong>
+          </div>
+        </>
+      ) : (
+        <>
+          <label className="field">
+            <span>上下文窗口</span>
+            <input
+              name="contextWindow"
+              type="number"
+              min="1"
+              step="1"
+              required
+              value={fields.contextWindow}
+              onChange={(e) => set({ contextWindow: e.target.value })}
+            />
+          </label>
+          <label className="field checkField">
+            <input
+              type="checkbox"
+              checked={fields.image}
+              onChange={(e) => set({ image: e.target.checked })}
+            />
+            <span>支持图片输入</span>
+          </label>
+        </>
+      )}
       {item && (
         <button
           type="button"

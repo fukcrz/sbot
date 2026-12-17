@@ -15,8 +15,18 @@ export const providerPresets: ProviderPreset[] = [
     baseUrl: "https://api.anthropic.com",
     auth: ["api_key", "oauth"],
     models: [
-      { name: "Claude Sonnet 4.5", model: "claude-sonnet-4-5" },
-      { name: "Claude Haiku 4.5", model: "claude-haiku-4-5" },
+      {
+        name: "Claude Sonnet 4.5",
+        model: "claude-sonnet-4-5",
+        contextWindow: 200000,
+        inputModalities: ["text", "image"],
+      },
+      {
+        name: "Claude Haiku 4.5",
+        model: "claude-haiku-4-5",
+        contextWindow: 200000,
+        inputModalities: ["text", "image"],
+      },
     ],
   },
   {
@@ -26,8 +36,18 @@ export const providerPresets: ProviderPreset[] = [
     baseUrl: "https://api.openai.com/v1",
     auth: ["api_key", "oauth"],
     models: [
-      { name: "GPT-5", model: "gpt-5" },
-      { name: "GPT-5 mini", model: "gpt-5-mini" },
+      {
+        name: "GPT-5",
+        model: "gpt-5",
+        contextWindow: 400000,
+        inputModalities: ["text", "image"],
+      },
+      {
+        name: "GPT-5 mini",
+        model: "gpt-5-mini",
+        contextWindow: 400000,
+        inputModalities: ["text", "image"],
+      },
     ],
   },
   {
@@ -37,8 +57,18 @@ export const providerPresets: ProviderPreset[] = [
     baseUrl: "https://generativelanguage.googleapis.com",
     auth: ["api_key", "oauth"],
     models: [
-      { name: "Gemini 2.5 Pro", model: "gemini-2.5-pro" },
-      { name: "Gemini 2.5 Flash", model: "gemini-2.5-flash" },
+      {
+        name: "Gemini 2.5 Pro",
+        model: "gemini-2.5-pro",
+        contextWindow: 1000000,
+        inputModalities: ["text", "image"],
+      },
+      {
+        name: "Gemini 2.5 Flash",
+        model: "gemini-2.5-flash",
+        contextWindow: 1000000,
+        inputModalities: ["text", "image"],
+      },
     ],
   },
   {
@@ -47,7 +77,14 @@ export const providerPresets: ProviderPreset[] = [
     api: "openai-completions",
     baseUrl: "https://openrouter.ai/api/v1",
     auth: ["api_key"],
-    models: [{ name: "Claude Sonnet 4.5", model: "anthropic/claude-sonnet-4.5" }],
+    models: [
+      {
+        name: "Claude Sonnet 4.5",
+        model: "anthropic/claude-sonnet-4.5",
+        contextWindow: 200000,
+        inputModalities: ["text", "image"],
+      },
+    ],
   },
   {
     id: "deepseek",
@@ -55,7 +92,14 @@ export const providerPresets: ProviderPreset[] = [
     api: "openai-completions",
     baseUrl: "https://api.deepseek.com/v1",
     auth: ["api_key"],
-    models: [{ name: "DeepSeek Chat", model: "deepseek-chat" }],
+    models: [
+      {
+        name: "DeepSeek Chat",
+        model: "deepseek-chat",
+        contextWindow: 128000,
+        inputModalities: ["text"],
+      },
+    ],
   },
   {
     id: "ollama",
@@ -64,8 +108,18 @@ export const providerPresets: ProviderPreset[] = [
     baseUrl: "http://127.0.0.1:11434/v1",
     auth: ["none"],
     models: [
-      { name: "Qwen3 8B", model: "qwen3:8b" },
-      { name: "Llama 3.3", model: "llama3.3" },
+      {
+        name: "Qwen3 8B",
+        model: "qwen3:8b",
+        contextWindow: 32768,
+        inputModalities: ["text"],
+      },
+      {
+        name: "Llama 3.3",
+        model: "llama3.3",
+        contextWindow: 128000,
+        inputModalities: ["text"],
+      },
     ],
   },
 ];

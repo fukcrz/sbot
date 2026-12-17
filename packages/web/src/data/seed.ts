@@ -73,12 +73,16 @@ function sample(
     name: "Claude Sonnet 4.5",
     model: "claude-sonnet-4-5",
     thinking: "low",
+    contextWindow: 200000,
+    inputModalities: ["text", "image"] as ("text" | "image")[],
   };
   const gptModel = {
     id: uid(),
     name: "GPT-5",
     model: "gpt-5",
     thinking: "high",
+    contextWindow: 400000,
+    inputModalities: ["text", "image"] as ("text" | "image")[],
   };
   d.providers = [
     {

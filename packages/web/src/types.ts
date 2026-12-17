@@ -4,11 +4,15 @@ export type ProviderAuthMethod = "api_key" | "oauth" | "none";
 
 export type ProviderLoginState = "idle" | "waiting" | "connected";
 
+export type InputModality = "text" | "image";
+
 export interface ProviderModel {
   id: string;
   name: string;
   model: string;
   thinking: string;
+  contextWindow: number;
+  inputModalities: InputModality[];
 }
 
 export interface ProviderHeader {
@@ -35,7 +39,12 @@ export interface ProviderPreset {
   api: string;
   baseUrl: string;
   auth: ProviderAuthMethod[];
-  models: { name: string; model: string }[];
+  models: {
+    name: string;
+    model: string;
+    contextWindow: number;
+    inputModalities: InputModality[];
+  }[];
 }
 
 export interface TierRoute {
