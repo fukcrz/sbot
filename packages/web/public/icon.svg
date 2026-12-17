@@ -4,17 +4,13 @@
       <stop offset="0" stop-color="#12161d" />
       <stop offset="1" stop-color="#0a0c10" />
     </linearGradient>
-    <linearGradient id="nest" x1="0" y1="1" x2="0" y2="0">
-      <stop offset="0" stop-color="#3f7bff" />
-      <stop offset="1" stop-color="#8fbeff" />
-    </linearGradient>
-    <linearGradient id="egg" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#f6faff" />
-      <stop offset="1" stop-color="#b6d2ff" />
+    <linearGradient id="mark" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2ff0ee" />
+      <stop offset="0.55" stop-color="#3fb4ff" />
+      <stop offset="1" stop-color="#5b8dff" />
     </linearGradient>
   </defs>
   <rect width="512" height="512" rx="116" fill="url(#tile)" />
   <rect x="4" y="4" width="504" height="504" rx="112" fill="none" stroke="#ffffff" stroke-opacity="0.08" stroke-width="8" />
-  <path d="M96 244 A160 160 0 0 0 416 244" fill="none" stroke="url(#nest)" stroke-width="44" stroke-linecap="round" />
-  <ellipse cx="256" cy="300" rx="56" ry="70" fill="url(#egg)" />
+  <path d="M156 362 V146 L356 360 V146" fill="none" stroke="url(#mark)" stroke-width="66" stroke-linecap="round" stroke-linejoin="round" />
 </svg>
