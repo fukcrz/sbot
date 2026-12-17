@@ -11,6 +11,8 @@ export type UserMessageData = {
   from?: string;
   wake?: string;
   attachments?: JsonValue;
+  /** 发送时预分配的消息 id（与 POST /messages 返回值一致，requestId 去重时稳定） */
+  messageId?: string;
 };
 export const UserMessageEntry = defineEntry<JsonValue>("sbot.user_message");
 
@@ -93,8 +95,9 @@ export function projectEntry(entry: EntryRecord, answers: Map<string, string>): 
       const role = from === "wake" ? "system" : from === "bot" ? "bot" : "user";
       const text = data?.text ?? extractText(firstModelMessage(entry)?.content);
       const attachments = attachmentsFrom(data?.attachments);
+      const viewId = typeof data?.messageId === "string" && data.messageId !== "" ? data.messageId : String(entry.id);
       return {
-        id,
+        id: viewId,
         time: isoFrom(data?.time ?? firstModelMessage(entry)?.timestamp),
         role,
         kind: "message",

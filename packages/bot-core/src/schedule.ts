@@ -50,12 +50,12 @@ export function parseSchedule(text: string): ParsedSchedule {
     return { kind: "once", at };
   }
 
-  // N 分钟后
+  // N 分钟后：一次性，锚定在解析（创建/编辑）时刻
   m = /^(\d+)\s*分钟后$/.exec(normalized);
   if (m) {
     const n = Number(m[1]);
     if (n <= 0) throw new Error(SCHEDULE_HELP);
-    return { kind: "everyMinutes", minutes: n };
+    return { kind: "once", at: Date.now() + n * 60_000 };
   }
 
   // 每 N 分钟

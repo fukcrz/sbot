@@ -56,6 +56,11 @@ export function resolveOptions(options: BackendOptions = {}): ResolvedOptions {
   return { port, host, dataDir, secret: secret || undefined, staticDir, corsOrigins, logger };
 }
 
+/** 日志脱敏：URL 查询串中的 secret 参数值替换为 ***（不隐藏参数名与路径）。 */
+export function redactSecretInUrl(url: string): string {
+  return url.replace(/([?&])(secret)=([^&#]*)/gi, (_match, sep: string, name: string) => `${sep}${name}=***`);
+}
+
 function serverId(dataDir: string, host: string, port: number): string {
   return createHash("sha256").update(`${host}:${port}:${dataDir}`).digest("hex").slice(0, 12);
 }
@@ -67,7 +72,29 @@ export async function createApp(service: SbotService, options: BackendOptions = 
   const opts = resolveOptions(options);
 
   const app = Fastify({
-    logger: opts.logger,
+    logger: opts.logger
+      ? {
+          level: process.env.SBOT_LOG_LEVEL || "info",
+          serializers: {
+            // 访问日志不记录凭据：去掉 URL 查询串里的 secret 值（保留路径与参数名）
+            req(request: {
+              method?: string;
+              url?: string;
+              hostname?: string;
+              ip?: string;
+              socket?: { remoteAddress?: string; remotePort?: number };
+            }) {
+              return {
+                method: request.method,
+                url: redactSecretInUrl(request.url ?? ""),
+                host: request.hostname,
+                remoteAddress: request.ip ?? request.socket?.remoteAddress,
+                remotePort: request.socket?.remotePort,
+              };
+            },
+          },
+        }
+      : false,
     bodyLimit: 10 * 1024 * 1024,
     trustProxy: false,
   });
@@ -131,7 +158,7 @@ export async function createApp(service: SbotService, options: BackendOptions = 
     await app.register(fastifyStatic, {
       root: staticDir,
       prefix: "/",
-      wildcard: false,
+      wildcard: true,
       index: ["index.html"],
       cacheControl: false,
     });

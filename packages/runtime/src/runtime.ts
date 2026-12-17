@@ -1,6 +1,7 @@
 /** BotRuntime 实现：单个 Bot 的 Pi Durable Harness、消息投影、Worker 与用量。 */
 import fs from "node:fs";
 import path from "node:path";
+import { createHash, randomUUID } from "node:crypto";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { JsonValue } from "@earendil-works/chord/json";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
@@ -93,6 +94,12 @@ const TaskKeysDoc = defineDoc<{ keys: { [key: string]: JsonValue } }>({
 
 const delay = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
+/** 可见用户消息 id：带 requestId 时确定性生成（重试/去重稳定），否则新生成。 */
+function messageIdFor(requestId: string | undefined): string {
+  const seed = requestId && requestId !== "" ? requestId : randomUUID();
+  return "msg_" + createHash("sha1").update(seed).digest("hex").slice(0, 16);
+}
+
 const iso = (ms?: number) => new Date(ms ?? Date.now()).toISOString();
 
 function failureText(reason: string, detail?: string): string {
@@ -164,6 +171,9 @@ export class Runtime implements BotRuntime {
   private sessionResolved = new Set<string>();
   private refreshChain: Promise<void> = Promise.resolve();
   private serial: Promise<void> = Promise.resolve();
+  private pendingDeletes = new Set<string>();
+  private finalizeChain: Promise<void> = Promise.resolve();
+  private finalizeTimer: NodeJS.Timeout | null = null;
   private closing = false;
 
   constructor(options: OpenBotRuntimeOptions) {
@@ -240,7 +250,12 @@ export class Runtime implements BotRuntime {
     const harness = await Harness.open(
       storage,
       {
-        models: () => wrapModelsWithUsage(this.providers.models, this.usageStore, this.botId),
+        models: () =>
+          wrapModelsWithUsage(this.providers.models, this.usageStore, this.botId, {
+            getConversationBySession: (sessionId) => this.sessionConversations.get(sessionId),
+            resolveConversation: (sessionId) => this.resolveSessionConversation(sessionId),
+            onTextDelta: (conversationId, delta) => this.handleModelTextDelta(conversationId, delta),
+          }),
         registry: this.options.registry,
         settings: { followUpMode: "all", afterFailedRun: "keep" },
         env: ({ cwd }) => new NodeExecutionEnv({ cwd: cwd || this.options.botDir }),
@@ -423,10 +438,12 @@ export class Runtime implements BotRuntime {
     const attachments = input.attachments ?? [];
     const content = buildUserContent(input.text ?? "", attachments);
     const kind = input.visible ? UserMessageEntry.kind : InternalInputEntry.kind;
+    const messageId = input.visible ? messageIdFor(input.requestId) : undefined;
     const data = input.visible
       ? {
           text: input.text ?? "",
           time: Date.now(),
+          ...(messageId ? { messageId } : {}),
           ...(input.from ? { from: input.from } : {}),
           ...(input.wake ? { wake: input.wake } : {}),
           ...(attachments.length ? { attachments: attachments as unknown as JsonValue } : {}),
@@ -442,7 +459,7 @@ export class Runtime implements BotRuntime {
       },
       ROOT,
     );
-    return { submissionId: String(submission.id) };
+    return { submissionId: String(submission.id), ...(messageId ? { messageId } : {}) };
   }
 
   async appendBotMessage(text: string, opts?: { wake?: string }): Promise<{ messageId: string }> {
@@ -498,12 +515,16 @@ export class Runtime implements BotRuntime {
       (tx) => tx.appendEntry(AnswerEntry, root.id, { data: { messageId, choice, time: Date.now() } }),
       ROOT,
     );
+    const answerRequestId = requestId ?? `answer:${messageId}`;
     await root.submit(
       {
         type: "input",
         content: choice,
-        requestId: requestId ?? `answer:${messageId}`,
-        entry: { kind: UserMessageEntry.kind, data: { text: choice, time: Date.now(), from: "user" } },
+        requestId: answerRequestId,
+        entry: {
+          kind: UserMessageEntry.kind,
+          data: { text: choice, time: Date.now(), from: "user", messageId: messageIdFor(answerRequestId) },
+        },
       },
       ROOT,
     );
@@ -599,6 +620,46 @@ export class Runtime implements BotRuntime {
       this.sessionResolved.add(String(id));
       await this.rememberSessionId(id as unknown as ConversationId);
     }
+  }
+
+  /**
+   * 由 pi-ai sessionId 反查所属会话（ProviderDoc.sessionId 为权威）：
+   * 首次生成会在 ProviderDoc 写入 sessionId，streamSimple 返回后、事件被消费前调用本函数，
+   * 扫描 root 与任务图中的全部会话并缓存映射；供流式增量只投影 Bot 主会话。
+   */
+  private async resolveSessionConversation(sessionId: string): Promise<string | undefined> {
+    const cached = this.sessionConversations.get(sessionId);
+    if (cached) return cached;
+    const harness = this.harness;
+    if (!harness) return undefined;
+    const ids = new Set<number>();
+    if (this.root) ids.add(Number(this.root.id));
+    for (const node of Object.values(this.graph.tasks)) {
+      ids.add(Number(node.conversationId));
+      for (const c of node.conversations) ids.add(Number(c));
+    }
+    try {
+      const graph = await this.freshGraph();
+      for (const node of Object.values(graph.tasks)) {
+        ids.add(Number(node.conversationId));
+        for (const c of node.conversations) ids.add(Number(c));
+      }
+    } catch {
+      /* ignore */
+    }
+    for (const id of ids) {
+      if (!Number.isFinite(id)) continue;
+      try {
+        const doc = await harness.snapshot(ProviderDoc, id as unknown as ConversationId, ROOT);
+        const sid = (doc as { sessionId?: string } | undefined)?.sessionId;
+        if (sid) this.sessionConversations.set(sid, String(id));
+      } catch {
+        /* ignore */
+      }
+    }
+    const resolved = this.sessionConversations.get(sessionId);
+    if (resolved) this.sessionResolved.add(resolved);
+    return resolved;
   }
 
   private async rememberSessionId(conversationId: ConversationId): Promise<void> {
@@ -726,54 +787,146 @@ export class Runtime implements BotRuntime {
     if (!Number.isFinite(convNum)) throw new Error(`无效的 Worker 会话：${conversationId}`);
     const harness = this.requireHarness();
 
-    // 1. 中止与该 Worker 相关的任务并等待结束
-    const graph = await this.freshGraph();
-    const related = Object.values(graph.tasks).filter(
-      (node) =>
-        Number(node.conversationId) === convNum || node.conversations.some((c) => Number(c) === convNum),
-    );
-    for (const node of related) {
-      await harness.abortTask(node.id, ROOT).catch(() => undefined);
-    }
-    await Promise.all(
-      related.map((node) =>
-        Promise.race([harness.waitForTask(node.id, ROOT).catch(() => undefined), delay(5000)]),
-      ),
-    );
-    const workerConv = await harness.conversation(convNum as unknown as ConversationId, ROOT);
-    if (workerConv) await workerConv.abort(ROOT).catch(() => undefined);
-
-    // 2. 写入待删标记
+    // 1. 应用层先标记删除并立即从列表中隐藏（持久化标记覆盖清理前崩溃）
+    this.pendingDeletes.add(conversationId);
     this.addPendingDelete(conversationId);
 
-    // 3. 关闭 Harness（单写者），清理 SQLite 行，再重开
-    await this.teardownHarness();
-    const result = deleteWorkerRows(this.dbPath, convNum);
-    if (result.integrity !== "ok") {
-      throw new Error(`Worker 删除后 SQLite integrity_check 未通过：${result.integrity}`);
-    }
-    this.logger.info("worker rows deleted", {
-      conversationId,
-      tasks: result.taskIds.length,
-      entries: result.deletedEntries,
-      submissions: result.deletedSubmissions,
-      documents: result.deletedDocuments,
-    });
-
-    await this.openHarness();
-    await this.requireRoot()
-      .commit(async (tx) => {
-        const draft = await tx.doc(WorkerIndexDoc);
-        const workers = { ...((draft.workers ?? {}) as Record<string, JsonValue>) };
-        delete workers[conversationId];
-        draft.workers = workers;
-      }, ROOT)
-      .catch((err) => this.logger.warn("failed to drop worker meta", { error: err }));
-    this.removePendingDelete(conversationId);
+    // 2. 中止与该 Worker 相关的任务并等待结束（best-effort，有超时）
     try {
+      const graph = await this.freshGraph();
+      const related = Object.values(graph.tasks).filter(
+        (node) =>
+          Number(node.conversationId) === convNum || node.conversations.some((c) => Number(c) === convNum),
+      );
+      for (const node of related) {
+        await harness.abortTask(node.id, ROOT).catch(() => undefined);
+      }
+      await Promise.all(
+        related.map((node) =>
+          Promise.race([harness.waitForTask(node.id, ROOT).catch(() => undefined), delay(5000)]),
+        ),
+      );
+      const workerConv = await harness.conversation(convNum as unknown as ConversationId, ROOT);
+      if (workerConv) await workerConv.abort(ROOT).catch(() => undefined);
+    } catch (err) {
+      this.logger.warn("abort worker before delete failed", { conversationId, error: err });
+    }
+
+    // 3. 单写者清理只能在 Bot 主会话无活动 run 时执行：
+    //    在工具执行/root run 内调用时直接关闭 Harness 会让进行中的 run 持有已关闭 session。
+    let rootBusy = true;
+    try {
+      const root = this.requireRoot();
+      const live = await harness.snapshot(LiveDoc, root.id, ROOT);
+      rootBusy = !!live?.run || !!live?.generation;
+    } catch {
+      rootBusy = true;
+    }
+    if (rootBusy || this.busy) {
+      this.logger.info("worker delete deferred until bot idle", { conversationId });
+      this.scheduleFinalizeDeletes();
+      return;
+    }
+    await this.finalizeNow();
+  }
+
+  /** 延后触发的清理（等 root run 结束后）：去抖后串行执行。 */
+  private scheduleFinalizeDeletes(delayMs = 150): void {
+    if (this.closing || this.finalizeTimer) return;
+    this.finalizeTimer = setTimeout(() => {
+      this.finalizeTimer = null;
+      void this.finalizeNow().catch((err) => {
+        this.logger.error("deferred worker delete failed", { error: err });
+      });
+    }, delayMs);
+    this.finalizeTimer.unref?.();
+  }
+
+  private finalizeNow(): Promise<void> {
+    const run = this.finalizeChain.then(() => this.finalizePendingDeletes());
+    this.finalizeChain = run.catch(() => undefined);
+    return run;
+  }
+
+  /**
+   * 关闭 Harness → 事务清理所有待删 Worker 的 SQLite 行 → integrity_check → 重开并 resume。
+   * 只在 root 无活动 run 时调用；失败时保留持久化删除标记并稍后重试（启动时也会补清）。
+   */
+  private async finalizePendingDeletes(): Promise<void> {
+    if (this.closing || this.pendingDeletes.size === 0) return;
+    const harness = this.harness;
+    if (!harness) return;
+
+    let rootBusy = true;
+    try {
+      const root = this.root;
+      if (root) {
+        const live = await harness.snapshot(LiveDoc, root.id, ROOT);
+        rootBusy = !!live?.run || !!live?.generation;
+      }
+    } catch {
+      rootBusy = true;
+    }
+    if (rootBusy || this.busy) {
+      this.scheduleFinalizeDeletes(300);
+      return;
+    }
+
+    const ids = [...this.pendingDeletes];
+    const deleted: string[] = [];
+    this.logger.info("worker delete finalizing", { ids });
+    await this.teardownHarness();
+    let failure: unknown = null;
+    try {
+      for (const id of ids) {
+        const convNum = Number(id);
+        if (!Number.isFinite(convNum)) {
+          deleted.push(id);
+          continue;
+        }
+        const result = deleteWorkerRows(this.dbPath, convNum);
+        if (result.integrity !== "ok") {
+          throw new Error(`Worker 删除后 SQLite integrity_check 未通过：${result.integrity}`);
+        }
+        this.logger.info("worker rows deleted", {
+          conversationId: id,
+          tasks: result.taskIds.length,
+          entries: result.deletedEntries,
+          submissions: result.deletedSubmissions,
+          documents: result.deletedDocuments,
+        });
+        deleted.push(id);
+      }
+    } catch (err) {
+      failure = err;
+      this.logger.warn("worker rows deletion failed; will retry", { ids, error: err });
+    }
+
+    try {
+      await this.openHarness();
       this.requireHarness().resume();
     } catch (err) {
-      this.logger.warn("resume after worker delete failed", { error: err });
+      this.logger.error("reopen after worker delete failed", { error: err });
+      this.scheduleFinalizeDeletes(1000);
+      if (failure) throw failure;
+      throw err;
+    }
+
+    for (const id of deleted) {
+      this.pendingDeletes.delete(id);
+      this.removePendingDelete(id);
+      await this.requireRoot()
+        .commit(async (tx) => {
+          const draft = await tx.doc(WorkerIndexDoc);
+          const workers = { ...((draft.workers ?? {}) as Record<string, JsonValue>) };
+          delete workers[id];
+          draft.workers = workers;
+        }, ROOT)
+        .catch((err) => this.logger.warn("failed to drop worker meta", { conversationId: id, error: err }));
+    }
+    if (failure) {
+      this.scheduleFinalizeDeletes(1000);
+      throw failure;
     }
   }
 
@@ -782,7 +935,8 @@ export class Runtime implements BotRuntime {
     const doc = await harness.snapshot(WorkerIndexDoc, ROOT);
     const workers = ((doc?.workers ?? {}) as unknown as Record<string, WorkerMeta>) ?? {};
     const infos: WorkerInfo[] = [];
-    for (const meta of Object.values(workers)) {
+    for (const [conversationId, meta] of Object.entries(workers)) {
+      if (this.pendingDeletes.has(conversationId)) continue;
       infos.push(await this.workerInfoOf(harness, meta));
     }
     infos.sort((a, b) => (b.lastActiveAt ?? "").localeCompare(a.lastActiveAt ?? ""));
@@ -790,6 +944,7 @@ export class Runtime implements BotRuntime {
   }
 
   async getWorker(conversationId: string): Promise<WorkerInfo | null> {
+    if (this.pendingDeletes.has(conversationId)) return null;
     const harness = this.requireHarness();
     const meta = await this.getWorkerMeta(conversationId);
     if (!meta) return null;
@@ -957,7 +1112,36 @@ export class Runtime implements BotRuntime {
     this.refreshStatus();
 
     if (!initial) this.updateStreamingFromLive(live);
+    // 运行结束却没有对应 assistant entry 承接占位（例如失败/中止无最终文本）：清掉流式占位
+    if (!initial && !live?.run && !live?.generation && this.streaming) {
+      const stream = this.streaming;
+      this.streaming = null;
+      this.emit({
+        type: "message.done",
+        botId: this.botId,
+        messageId: stream.pendingId,
+        message: { id: stream.pendingId, time: iso(), role: "bot", kind: "message", text: "", streaming: false },
+      });
+    }
     this.handleRunFailure(live, initial);
+    if (!initial && !this.busy && this.pendingDeletes.size > 0) this.scheduleFinalizeDeletes();
+  }
+
+  /** 模型流式文本增量（models.streamSimple 包装层透传）：只投影 Bot 主会话。 */
+  private handleModelTextDelta(conversationId: string, delta: string): void {
+    if (this.closing || !this.root || !delta) return;
+    if (conversationId !== String(this.root.id)) return;
+    if (!this.streaming) {
+      const pendingId = `stream:${this.rootConversationId}`;
+      this.streaming = { pendingId, text: "" };
+      this.emit({
+        type: "message.append",
+        botId: this.botId,
+        message: { id: pendingId, time: iso(), role: "bot", kind: "message", text: "", streaming: true },
+      });
+    }
+    this.streaming.text += delta;
+    this.emit({ type: "message.delta", botId: this.botId, messageId: this.streaming.pendingId, delta });
   }
 
   private handleEntry(entry: EntryRecord, initial: boolean): void {
@@ -979,6 +1163,19 @@ export class Runtime implements BotRuntime {
       if (projected) {
         if (stream) {
           if (!initial) {
+            // 流式增量可能早于/少于最终 entry 文本：补齐剩余后缀，保证拼接 == 最终文本
+            if (projected.text.startsWith(stream.text)) {
+              const rest = projected.text.slice(stream.text.length);
+              if (rest) {
+                stream.text = projected.text;
+                this.emit({
+                  type: "message.delta",
+                  botId: this.botId,
+                  messageId: stream.pendingId,
+                  delta: rest,
+                });
+              }
+            }
             this.emit({
               type: "message.done",
               botId: this.botId,
@@ -1020,9 +1217,12 @@ export class Runtime implements BotRuntime {
       });
     }
     if (partial === this.streaming.text) return;
-    const delta = partial.startsWith(this.streaming.text)
-      ? partial.slice(this.streaming.text.length)
-      : partial;
+    if (!partial.startsWith(this.streaming.text)) {
+      // 已经由流式增量透传推进到更靠后的文本（或文本被重写）：不重复发送
+      if (this.streaming.text.startsWith(partial)) return;
+      return;
+    }
+    const delta = partial.slice(this.streaming.text.length);
     this.streaming.text = partial;
     if (delta) {
       this.emit({ type: "message.delta", botId: this.botId, messageId: this.streaming.pendingId, delta });

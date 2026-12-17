@@ -317,7 +317,57 @@ function toUsageNumbers(usage: unknown): UsageNumbers | undefined {
  * 包装 pi-ai Models：拦截 streamSimple（生成/重试）与 completeSimple（压缩），
  * 注入 options.fetch，以真实 fetch 调用为“已发出”边界记录用量。不 clone/读 body。
  */
-export function wrapModelsWithUsage(base: Models, store: UsageStore, botId: string): Models {
+export interface StreamTap {
+  /** 已缓存的 sessionId → conversationId 映射 */
+  getConversationBySession?: (sessionId: string) => string | undefined;
+  /** 解析 sessionId 所属会话（ProviderDoc 查询）；在事件被消费前等待完成 */
+  resolveConversation?: (sessionId: string) => Promise<string | undefined>;
+  /** 模型流式文本增量（text_delta 事件的 delta），只透传文本块，不改变原事件流 */
+  onTextDelta?: (conversationId: string, delta: string) => void;
+}
+
+/**
+ * 包一层事件迭代器：每条事件交给上游前先等待所属会话解析完成（仅首次等待），
+ * 并把到达时的 conversationId 传给 onEvent；不改变事件、结果与流结束语义。
+ */
+function tapStreamEvents<T extends object>(
+  stream: T,
+  ready: Promise<string | undefined>,
+  onEvent: (conversationId: string, event: unknown) => void,
+): T {
+  return new Proxy(stream, {
+    get(target, prop, receiver) {
+      if (prop === Symbol.asyncIterator) {
+        return () => {
+          const it = (target as { [Symbol.asyncIterator]: () => AsyncIterator<unknown> })[Symbol.asyncIterator]();
+          return {
+            next: async () => {
+              const conversationId = await ready;
+              const result = await it.next();
+              if (!result.done && conversationId) {
+                try {
+                  onEvent(conversationId, result.value);
+                } catch {
+                  /* tap 失败不影响模型事件流 */
+                }
+              }
+              return result;
+            },
+            return: it.return ? (...args: never[]) => it.return!(...args) : async () => ({ done: true, value: undefined }),
+            throw: it.throw ? (...args: never[]) => it.throw!(...args) : async (error: unknown) => { throw error; },
+            [Symbol.asyncIterator]() {
+              return this;
+            },
+          };
+        };
+      }
+      const value = Reflect.get(target, prop, receiver);
+      return typeof value === "function" ? (value as (...a: unknown[]) => unknown).bind(target) : value;
+    },
+  });
+}
+
+export function wrapModelsWithUsage(base: Models, store: UsageStore, botId: string, tap?: StreamTap): Models {
   const trackedFetch = (inv: InvocationState, prevFetch: unknown) => {
     return async (url: unknown, init: unknown) => {
       const record = store.createPending({
@@ -384,6 +434,21 @@ export function wrapModelsWithUsage(base: Models, store: UsageStore, botId: stri
             (msg) => finalizeInvocation(inv, msg, null),
             (err) => finalizeInvocation(inv, null, err),
           );
+          if (tap?.onTextDelta) {
+            const sessionId = typeof options?.sessionId === "string" ? options.sessionId : undefined;
+            const known = sessionId ? tap.getConversationBySession?.(sessionId) : undefined;
+            const ready: Promise<string | undefined> = known
+              ? Promise.resolve(known)
+              : sessionId && tap.resolveConversation
+                ? Promise.resolve(tap.resolveConversation(sessionId)).catch(() => undefined)
+                : Promise.resolve(undefined);
+            return tapStreamEvents(stream, ready, (conversationId, event) => {
+              const e = event as { type?: string; delta?: unknown };
+              if (e?.type === "text_delta" && typeof e.delta === "string" && e.delta !== "") {
+                tap.onTextDelta!(conversationId, e.delta);
+              }
+            });
+          }
           return stream;
         };
       }

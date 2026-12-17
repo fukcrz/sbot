@@ -84,7 +84,9 @@ export function createRoutineTask(host: TaskHost, botId: string) {
         routine.lastRun = new Date(nowMs).toISOString();
         let nextAt: number | undefined;
         if (parsed.kind === "once") {
+          // 一次性 Routine 到点即完成：清除下次时间并停用（保留记录供查看 lastRun）
           routine.nextRun = undefined;
+          routine.enabled = false;
         } else {
           nextAt = nextOccurrence(parsed, nowMs);
           routine.nextRun = new Date(nextAt).toISOString();
