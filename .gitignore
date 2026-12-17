@@ -1,7 +1,5 @@
-.tmp-*
-.playwright-cli/
+.tmp/
 
 node_modules/
 dist/
-.qa/
 *.tsbuildinfo
