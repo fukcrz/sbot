@@ -9,6 +9,7 @@ import { useAppStore, currentBot } from "../../store/appStore";
 import { fileKind, fileURL } from "../../lib/utils";
 import { Avatar } from "../../components/Avatar";
 import { Icon, type IconName } from "../../components/Icon";
+import { Markdown } from "./Markdown";
 import type { Message, PreviewItem } from "../../types";
 
 function MessageTools({
@@ -285,7 +286,9 @@ export function ChatView() {
                     {m.wake && <div className="wake">{m.wake}</div>}
                     {m.text && (
                       <div className="bubbleRow">
-                        <div className="bubble">{m.text}</div>
+                        <div className="bubble">
+                          {m.out ? m.text : <Markdown text={m.text} />}
+                        </div>
                         {hasTools && tools}
                       </div>
                     )}
