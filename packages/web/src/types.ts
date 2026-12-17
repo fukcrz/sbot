@@ -10,11 +10,15 @@ export interface ModelConfig {
   key: string;
 }
 
+export interface TierRoute {
+  modelId: string;
+  thinking: string;
+}
+
 export interface Tier {
   id: string;
   name: string;
-  routes: string[];
-  thinking: string;
+  routes: TierRoute[];
 }
 
 export interface Skill {

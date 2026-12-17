@@ -10,8 +10,10 @@
   --muted: #acacac;
   --line: #ffffff17;
   --stroke: #ffffff30;
-  --accent: #a88af8;
+  --accent: #66a9ff;
   --red: #ff8881;
+  --check: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path d='M20 6 9 17l-5-5' fill='none' stroke='black' stroke-width='3.4' stroke-linecap='round' stroke-linejoin='round'/></svg>");
+  --dash: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path d='M5 12h14' fill='none' stroke='black' stroke-width='3.4' stroke-linecap='round'/></svg>");
   --text: 15px;
   font:
     14px/1.5 "Segoe UI",
@@ -32,7 +34,7 @@
   --muted: #666;
   --line: #00000012;
   --stroke: #00000027;
-  --accent: #7551c5;
+  --accent: #2f6fd0;
   --red: #bf352e;
 }
 * {
@@ -732,9 +734,12 @@ button.attachmentOpen:hover {
 }
 #dialog:has(.modelChoiceList){width:min(360px,calc(100vw - 20px))}
 .modelChoiceList small,.routeTitle{padding:5px 10px;color:var(--muted);font-size:12px}
-.routeRow{padding:6px 8px;border-bottom:1px solid var(--line);font-size:13px;gap:4px}
+.routeRow{padding:6px 8px;border-bottom:1px solid var(--line);font-size:13px}
+.routeRow .line{gap:4px}
 .routeRow .ib{width:26px;height:28px;min-height:28px}
-#routes .customSelect{margin-top:10px}
+.routeRow .customSelect{margin-top:6px}
+.routeRow .selectTrigger{min-height:34px;padding:6px 10px;font-size:13px}
+#routes > .customSelect{margin-top:10px}
 #sidebar [data-act=new]{width:24px;height:24px;min-height:24px;margin-right:2px;border-radius:50%}
 #sidebar :is([data-act=new],.addServerBot) svg{width:16px;height:16px}
 .modelChoice strong {
@@ -937,6 +942,49 @@ input[type="radio"] {
   margin: 0;
   cursor: pointer;
   accent-color: var(--accent);
+}
+input[type="checkbox"]:not(.switch) {
+  appearance: none;
+  position: relative;
+  border: 1.5px solid var(--stroke);
+  border-radius: 5px;
+  background: transparent;
+  transition:
+    border-color 0.12s,
+    background 0.12s;
+}
+input[type="checkbox"]:not(.switch):hover {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--stroke));
+}
+input[type="checkbox"]:not(.switch):checked,
+input[type="checkbox"]:not(.switch):indeterminate {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+input[type="checkbox"]:not(.switch):after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  background: var(--base);
+}
+input[type="checkbox"]:not(.switch):checked:after {
+  opacity: 1;
+  -webkit-mask: var(--check) center/11px no-repeat;
+  mask: var(--check) center/11px no-repeat;
+}
+input[type="checkbox"]:not(.switch):indeterminate:after {
+  opacity: 1;
+  -webkit-mask: var(--dash) center/11px no-repeat;
+  mask: var(--dash) center/11px no-repeat;
+}
+input[type="checkbox"]:not(.switch):disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+input[type="checkbox"]:not(.switch):focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent) 70%, transparent);
+  outline-offset: 2px;
 }
 input.switch {
   appearance: none;

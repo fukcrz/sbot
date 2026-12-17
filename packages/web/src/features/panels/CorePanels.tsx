@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { IconName } from "../../components/Icon";
-import type { ModelConfig, Routine } from "../../types";
+import type { ModelConfig, Routine, TierRoute } from "../../types";
 import { Icon } from "../../components/Icon";
 import { Avatar } from "../../components/Avatar";
 import { CustomSelect } from "../../components/CustomSelect";
@@ -23,6 +23,8 @@ const levels: [string, string][] = [
   ["xhigh", "极高"],
   ["max", "最高"],
 ];
+const levelLabel = (value: string) =>
+  levels.find(([v]) => v === value)?.[1] || value;
 
 function Row({
   symbol,
@@ -420,6 +422,7 @@ export function EditModelDialog({ modelId }: { modelId?: string }) {
           options={levels}
           value={fields.thinking}
           onChange={(thinking) => set({ thinking })}
+          searchable={false}
         />
       </div>
       {item && (
@@ -466,9 +469,11 @@ export function TiersPanel() {
                 {t.name}
                 <small>
                   {t.routes
-                    .map((id) => {
-                      const m = modelOf(id);
-                      return m ? modelLabel(m) : "未关联模型";
+                    .map((r) => {
+                      const m = modelOf(r.modelId);
+                      return m
+                        ? `${modelLabel(m)} · ${levelLabel(r.thinking)}`
+                        : "未关联模型";
                     })
                     .join(" → ") || "未关联模型"}
                 </small>
@@ -498,26 +503,33 @@ export function EditTierDialog({ tierId }: { tierId?: string }) {
   const bot = currentBot(state);
   const item = bot?.defs.tiers.find((t) => t.id === tierId);
   const [name, setName] = useState(item?.name || "");
-  const [thinking, setThinking] = useState(item?.thinking || "medium");
-  const [routes, setRoutes] = useState<string[]>([...(item?.routes || [])]);
+  const [routes, setRoutes] = useState<TierRoute[]>(
+    (item?.routes || []).map((r) => ({ ...r })),
+  );
   if (!bot) return null;
   const d = bot.defs;
   const modelOf = (id: string) => d.models.find((m) => m.id === id);
-  const available = d.models.filter((m) => !routes.includes(m.id));
+  const available = d.models.filter(
+    (m) => !routes.some((r) => r.modelId === m.id),
+  );
 
   const move = (i: number, kind: "up" | "down" | "remove") => {
     const next = [...routes];
-    const [id] = next.splice(i, 1);
+    const [route] = next.splice(i, 1);
     if (kind !== "remove")
-      next.splice(i + (kind === "up" ? -1 : 1), 0, id);
+      next.splice(i + (kind === "up" ? -1 : 1), 0, route);
     setRoutes(next);
   };
+  const setThinking = (modelId: string, thinking: string) =>
+    setRoutes((prev) =>
+      prev.map((r) => (r.modelId === modelId ? { ...r, thinking } : r)),
+    );
 
   return (
     <DialogShell
       title={item ? "编辑模型挡位" : "添加模型挡位"}
       onSave={() => {
-        state.saveTier(tierId, { name, thinking, routes });
+        state.saveTier(tierId, { name, routes });
       }}
     >
       <label className="field">
@@ -532,40 +544,51 @@ export function EditTierDialog({ tierId }: { tierId?: string }) {
       </label>
       <div id="routes">
         <div className="routeTitle">候选模型顺序</div>
-        {routes.map((id, i) => (
-          <div key={id} className="line routeRow">
-            <small>{i + 1}</small>
-            <span className="grow cut">
-              {modelOf(id) ? modelLabel(modelOf(id)!) : "未关联模型"}
-            </span>
-            <button
-              type="button"
-              className="ib"
-              title="上移"
-              disabled={!i}
-              onClick={() => move(i, "up")}
-            >
-              <Icon name="arrow-up" />
-            </button>
-            <button
-              type="button"
-              className="ib"
-              title="下移"
-              disabled={i === routes.length - 1}
-              onClick={() => move(i, "down")}
-            >
-              <Icon name="arrow-down" />
-            </button>
-            <button
-              type="button"
-              className="ib"
-              title="移除"
-              onClick={() => move(i, "remove")}
-            >
-              <Icon name="x" />
-            </button>
-          </div>
-        ))}
+        {routes.map((route, i) => {
+          const model = modelOf(route.modelId);
+          const label = model ? modelLabel(model) : "未关联模型";
+          return (
+            <div key={route.modelId} className="routeRow">
+              <div className="line">
+                <small>{i + 1}</small>
+                <span className="grow cut">{label}</span>
+                <button
+                  type="button"
+                  className="ib"
+                  title="上移"
+                  disabled={!i}
+                  onClick={() => move(i, "up")}
+                >
+                  <Icon name="arrow-up" />
+                </button>
+                <button
+                  type="button"
+                  className="ib"
+                  title="下移"
+                  disabled={i === routes.length - 1}
+                  onClick={() => move(i, "down")}
+                >
+                  <Icon name="arrow-down" />
+                </button>
+                <button
+                  type="button"
+                  className="ib"
+                  title="移除"
+                  onClick={() => move(i, "remove")}
+                >
+                  <Icon name="x" />
+                </button>
+              </div>
+              <CustomSelect
+                label={`${label} 思考等级`}
+                options={levels}
+                value={route.thinking}
+                onChange={(thinking) => setThinking(route.modelId, thinking)}
+                searchable={false}
+              />
+            </div>
+          );
+        })}
         {available.length ? (
           <CustomSelect
             label="添加模型"
@@ -577,21 +600,13 @@ export function EditTierDialog({ tierId }: { tierId?: string }) {
             ]}
             value=""
             onChange={(value) => {
-              if (value) setRoutes([...routes, value]);
+              if (value)
+                setRoutes([...routes, { modelId: value, thinking: "medium" }]);
             }}
           />
         ) : !routes.length ? (
           <div className="empty">暂无可用模型</div>
         ) : null}
-      </div>
-      <div className="field">
-        <span>思考等级</span>
-        <CustomSelect
-          label="思考等级"
-          options={levels}
-          value={thinking}
-          onChange={setThinking}
-        />
       </div>
       {item && (
         <button

@@ -45,7 +45,7 @@ export function CustomSelect({
     );
   };
 
-  const showSearch = searchable && options.length >= 5;
+  const showSearch = searchable && options.length >= 8;
 
   useEffect(() => {
     if (!open) return;

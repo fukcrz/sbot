@@ -203,8 +203,6 @@
   }
 }
 .transferChoices {
-  --check: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path d='M20 6 9 17l-5-5' fill='none' stroke='black' stroke-width='3.4' stroke-linecap='round' stroke-linejoin='round'/></svg>");
-  --dash: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path d='M5 12h14' fill='none' stroke='black' stroke-width='3.4' stroke-linecap='round'/></svg>");
   display: grid;
   gap: 10px;
   margin-top: 0;
@@ -327,58 +325,10 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.transferChoices input[type="checkbox"] {
-  appearance: none;
-  position: relative;
-  width: 16px;
-  height: 16px;
-  flex: none;
-  margin: 0;
-  border: 1.5px solid var(--stroke);
-  border-radius: 5px;
-  background: transparent;
-  cursor: pointer;
-  transition:
-    border-color 0.12s,
-    background 0.12s;
-}
 .transferItem input[type="checkbox"] {
   width: 15px;
   height: 15px;
   border-radius: 4.5px;
-}
-.transferChoices input[type="checkbox"]:hover {
-  border-color: color-mix(in srgb, var(--accent) 55%, var(--stroke));
-}
-.transferChoices input[type="checkbox"]:checked,
-.transferChoices input[type="checkbox"]:indeterminate {
-  border-color: var(--accent);
-  background: var(--accent);
-}
-.transferChoices input[type="checkbox"]:after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  opacity: 0;
-  background: var(--base);
-}
-.transferChoices input[type="checkbox"]:checked:after {
-  opacity: 1;
-  -webkit-mask: var(--check) center/11px no-repeat;
-  mask: var(--check) center/11px no-repeat;
-}
-.transferChoices input[type="checkbox"]:indeterminate:after {
-  opacity: 1;
-  -webkit-mask: var(--dash) center/11px no-repeat;
-  mask: var(--dash) center/11px no-repeat;
-}
-.transferChoices input[type="checkbox"]:disabled {
-  opacity: 0.4;
-  cursor: default;
-}
-.transferChoices input[type="checkbox"]:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--accent) 70%, transparent);
-  outline-offset: 2px;
 }
 .transferNone {
   display: block;

@@ -89,12 +89,18 @@ function sample(
     },
   ];
   d.tiers = [
-    { id: uid(), name: "日常对话", routes: [d.models[0].id], thinking: "low" },
+    {
+      id: uid(),
+      name: "日常对话",
+      routes: [{ modelId: d.models[0].id, thinking: "low" }],
+    },
     {
       id: uid(),
       name: "深入分析",
-      routes: [d.models[1].id, d.models[0].id],
-      thinking: "high",
+      routes: [
+        { modelId: d.models[1].id, thinking: "high" },
+        { modelId: d.models[0].id, thinking: "low" },
+      ],
     },
   ];
   b.modelRef = "tier:" + d.tiers[0].id;

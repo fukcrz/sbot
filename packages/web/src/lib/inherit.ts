@@ -168,7 +168,8 @@ export function syncAllBots(state: AppState) {
     syncBot(state, current);
     const { models, tiers } = current.defs;
     const ids = new Set(models.map((m) => m.id));
-    for (const tier of tiers) tier.routes = tier.routes.filter((id) => ids.has(id));
+    for (const tier of tiers)
+      tier.routes = tier.routes.filter((r) => ids.has(r.modelId));
     if (
       !models.some((m) => "model:" + m.id === current.modelRef) &&
       !tiers.some((t) => "tier:" + t.id === current.modelRef)
@@ -218,7 +219,9 @@ export function exportedDefinition(
     }
   const modelIds = new Set(models.map((model) => model.id));
   for (const tier of defs.tiers || [])
-    tier.routes = (tier.routes || []).filter((id) => modelIds.has(id));
+    tier.routes = (tier.routes || []).filter((r) =>
+      modelIds.has(r.modelId),
+    );
   const tierIds = new Set((defs.tiers || []).map((tier) => tier.id));
   const modelRef = source.modelRef || "";
   const refValid =

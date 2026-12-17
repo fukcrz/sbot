@@ -86,7 +86,7 @@ export const defaultPrefs: SettingsPrefs = {
   startup: "",
   launch: false,
   minimize: true,
-  accent: "#a88af8",
+  accent: "#66a9ff",
   zoom: "100",
   size: "15px",
   send: "enter",
@@ -165,7 +165,7 @@ export interface AppState {
   deleteModel: (modelId: string) => void;
   saveTier: (
     tierId: string | undefined,
-    fields: { name: string; thinking: string; routes: string[] },
+    fields: { name: string; routes: import("../types").TierRoute[] },
   ) => void;
   deleteTier: (tierId: string) => void;
   setBotModelRef: (ref: string) => void;
@@ -471,9 +471,9 @@ export const useAppStore = create<AppState>()(
         markOverrideOn(bot, "models:" + item.id);
         d.models.splice(d.models.indexOf(item), 1);
         for (const tier of d.tiers)
-          if (tier.routes.includes(item.id)) {
+          if (tier.routes.some((r) => r.modelId === item.id)) {
             markOverrideOn(bot, "tiers:" + tier.id);
-            tier.routes = tier.routes.filter((id) => id !== item.id);
+            tier.routes = tier.routes.filter((r) => r.modelId !== item.id);
           }
         s.modal = null;
       }),
@@ -490,7 +490,6 @@ export const useAppStore = create<AppState>()(
         if (!item) return;
         if (
           item.name !== fields.name ||
-          item.thinking !== fields.thinking ||
           JSON.stringify(item.routes) !== JSON.stringify(fields.routes)
         ) {
           markOverrideOn(bot, "tiers:" + item.id);

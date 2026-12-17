@@ -197,7 +197,7 @@ function SettingsDialog() {
           <>
             <Row label="强调色">
               <div className="swatchRow">
-                {["#a88af8", "#66a9ff", "#45b99a", "#e9a15d", "#ee7d9a"].map(
+                {["#66a9ff", "#45b99a", "#e9a15d", "#ee7d9a", "#9c8cf0"].map(
                   (c) => (
                     <button
                       key={c}
