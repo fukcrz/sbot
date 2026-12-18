@@ -582,20 +582,22 @@ export function ChatView() {
         )}
         {bot && draftQuote && (
           <div className="composerQuote">
-            <span className="quote">
-              <span className="quoteWho">
-                {draftQuote.role === "user" ? "你" : "Bot"}
-              </span>
+            <div className="quote">
+              <div className="quoteHead">
+                <span className="quoteWho">
+                  {draftQuote.role === "user" ? "你" : "Bot"}
+                </span>
+                <button
+                  type="button"
+                  className="ib quoteClose"
+                  title="取消引用"
+                  onClick={() => setBotQuote(bot.id, null)}
+                >
+                  <Icon name="x" />
+                </button>
+              </div>
               <span className="quoteText">{draftQuote.text}</span>
-            </span>
-            <button
-              type="button"
-              className="ib"
-              title="取消引用"
-              onClick={() => setBotQuote(bot.id, null)}
-            >
-              <Icon name="x" />
-            </button>
+            </div>
           </div>
         )}
         <div id="attachmentTray" hidden={!draftFiles.length}>

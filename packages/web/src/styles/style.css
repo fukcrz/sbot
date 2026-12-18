@@ -800,24 +800,25 @@ article:has(.gallery:not(.single)) {
   display: none;
 }
 .composerQuote {
-  display: flex;
-  align-items: flex-start;
-  gap: 6px;
   padding: 4px 3px 7px;
 }
 .composerQuote .quote {
-  flex: 1;
-  min-width: 0;
   margin: 0;
-  padding: 5px 9px;
-  border-left-color: color-mix(in srgb, var(--accent) 60%, var(--stroke));
+  padding: 4px 6px 4px 10px;
+  border-left: none;
   background: var(--hover);
 }
-.composerQuote .ib {
-  width: 28px;
-  height: 28px;
-  flex: none;
-  color: var(--muted);
+.quoteHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+#composer .composerQuote .ib {
+  width: 22px;
+  height: 22px;
+  min-height: 22px;
+  border-radius: 6px;
 }
 .quote {
   display: flex;
