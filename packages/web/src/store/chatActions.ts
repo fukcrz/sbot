@@ -1,4 +1,4 @@
-import type { Attachment, AttachmentInput, MessageView } from "@sbot/protocol";
+import type { Attachment, AttachmentInput, MessageQuote, MessageView } from "@sbot/protocol";
 import type { Server } from "../types";
 import type { StoreGet, StoreSet } from "./types";
 import {
@@ -81,13 +81,11 @@ export function createChatActions(set: StoreSet, get: StoreGet) {
       set((s) => {
         const bot = findBot(s, serverId, botId);
         if (!bot || !bot.messagesLoaded) return;
-        const byId = new Map<string, MessageView>();
-        for (const m of bot.messages) byId.set(m.id, m);
-        for (const m of latest) byId.set(m.id, m);
-        const merged = [...byId.values()].sort((a, b) =>
-          a.time < b.time ? -1 : a.time > b.time ? 1 : 0,
-        );
-        bot.messages = merged;
+        // 已加载的更早消息按 id 保留，快照只用来补齐与更新，不重排本地已有顺序
+        const known = new Set(latest.map((m) => m.id));
+        const local = bot.messages.filter((m) => !known.has(m.id));
+        bot.messages = local;
+        for (const m of latest) upsertMessage(bot, m);
         bot.hasMore = page.hasMore;
       });
     } catch {
@@ -105,12 +103,14 @@ export function createChatActions(set: StoreSet, get: StoreGet) {
     const botId = bot.id;
     const text = (bot.draft || "").trim();
     const files = bot.draftFiles || [];
+    const quote = bot.draftQuote ?? null;
     if (!text && !files.length) return;
     set((s) => {
       const b = findBot(s, serverId, botId);
       if (b) {
         b.draft = "";
         b.draftFiles = [];
+        b.draftQuote = undefined;
         b.sending = true;
       }
     });
@@ -124,6 +124,7 @@ export function createChatActions(set: StoreSet, get: StoreGet) {
       const response = await api.sendMessage(serverRef(server), botId, {
         text,
         attachments: inputs.length ? inputs : undefined,
+        ...(quote ? { quoteMessageId: quote.id } : {}),
         requestId: uid(),
       });
       const message: MessageView = {
@@ -132,6 +133,7 @@ export function createChatActions(set: StoreSet, get: StoreGet) {
         role: "user",
         kind: "message",
         text,
+        ...(quote ? { quote } : {}),
         attachments: optimistic.length ? optimistic : undefined,
       };
       set((s) => {
@@ -148,6 +150,7 @@ export function createChatActions(set: StoreSet, get: StoreGet) {
         if (b) {
           if (!b.draft) b.draft = text;
           if (!b.draftFiles?.length && files.length) b.draftFiles = files;
+          if (!b.draftQuote && quote) b.draftQuote = quote;
         }
       });
       if (shouldToast(error)) get().showToast(errorText(error));
@@ -164,6 +167,12 @@ export function createChatActions(set: StoreSet, get: StoreGet) {
       set((s) => {
         const located = locateBot(s, botId);
         if (located) located.bot.draft = draft;
+      }),
+
+    setBotQuote: (botId: string, quote: MessageQuote | null) =>
+      set((s) => {
+        const located = locateBot(s, botId);
+        if (located) located.bot.draftQuote = quote ?? undefined;
       }),
 
     addBotFiles: (botId: string, files: File[]) =>

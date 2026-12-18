@@ -16,14 +16,37 @@ import {
 import { Avatar } from "../../components/Avatar";
 import { Icon, type IconName } from "../../components/Icon";
 import { Markdown } from "./Markdown";
-import type { Attachment, MessageView, PreviewItem } from "../../types";
+import type { Attachment, MessageQuote, MessageView, PreviewItem } from "../../types";
 
-function MessageTools({ onCopy }: { onCopy: () => void }) {
+/** 引用时保留在输入区的原文预览上限（字符） */
+const QUOTE_PREVIEW_MAX = 200;
+
+function MessageTools({
+  onCopy,
+  onReply,
+}: {
+  onCopy: () => void;
+  onReply: (() => void) | null;
+}) {
   return (
     <div className="tools">
+      {onReply && (
+        <button className="ib" title="引用回复" onClick={onReply}>
+          <Icon name="reply" />
+        </button>
+      )}
       <button className="ib" title="复制" onClick={onCopy}>
         <Icon name="copy" />
       </button>
+    </div>
+  );
+}
+
+function QuoteBlock({ quote }: { quote: MessageQuote }) {
+  return (
+    <div className="quote">
+      <span className="quoteWho">{quote.role === "user" ? "你" : "Bot"}</span>
+      <span className="quoteText">{quote.text}</span>
     </div>
   );
 }
@@ -125,6 +148,7 @@ export function ChatView() {
   const addBotFiles = useAppStore((s) => s.addBotFiles);
   const removeBotFile = useAppStore((s) => s.removeBotFile);
   const sendMessage = useAppStore((s) => s.sendMessage);
+  const setBotQuote = useAppStore((s) => s.setBotQuote);
   const chooseAnswer = useAppStore((s) => s.chooseAnswer);
   const loadMoreMessages = useAppStore((s) => s.loadMoreMessages);
 
@@ -134,10 +158,19 @@ export function ChatView() {
   const nearBottom = useRef(true);
   const dragDepth = useRef(0);
   const [dragActive, setDragActive] = useState(false);
+  const [openToolsId, setOpenToolsId] = useState<string | null>(null);
+  const longPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const longPressed = useRef(false);
 
   const draft = bot?.draft || "";
   const draftFiles = bot?.draftFiles || [];
+  const draftQuote = bot?.draftQuote;
   const messages = bot?.messages || [];
+  // 已经在跑但还没拿到第一条文字：消息区需要看到 Bot 在等
+  const waiting =
+    !!bot &&
+    bot.status === "running" &&
+    !messages.some((m) => m.streaming);
 
   useEffect(() => {
     nearBottom.current = true;
@@ -156,6 +189,11 @@ export function ChatView() {
     box.style.height = "auto";
     box.style.height = box.scrollHeight + "px";
   }, [draft, bot?.id]);
+
+  // 引用某条消息时聚焦输入框，便于直接输入回复
+  useEffect(() => {
+    if (draftQuote) promptRef.current?.focus();
+  }, [draftQuote]);
 
   useEffect(() => {
     const composer = document.getElementById("composer");
@@ -237,6 +275,45 @@ export function ChatView() {
       ta.remove();
       showToast(ok ? "已复制" : "复制失败，请手动选择文字");
     }
+  };
+
+  const quoteMessage = (message: MessageView) => {
+    if (!bot || !message.text.trim()) return;
+    setBotQuote(bot.id, {
+      id: message.id,
+      role: message.role === "user" ? "user" : "bot",
+      text:
+        message.text.length > QUOTE_PREVIEW_MAX
+          ? `${message.text.slice(0, QUOTE_PREVIEW_MAX)}…`
+          : message.text,
+    });
+  };
+
+  const toolsFor = (message: MessageView) =>
+    message.role === "system"
+      ? null
+      : {
+          onCopy: () => copyMessage(message),
+          onReply:
+            !message.streaming &&
+            !message.id.startsWith("stream:") &&
+            message.text.trim()
+              ? () => quoteMessage(message)
+              : null,
+        };
+
+  /** 触屏无 hover：长按约 500ms 展开该条消息的操作，点空白处收起。 */
+  const startLongPress = (message: MessageView) => {
+    if (message.role === "system" || !message.text.trim()) return;
+    longPressed.current = false;
+    longPressTimer.current = setTimeout(() => {
+      longPressed.current = true;
+      setOpenToolsId(message.id);
+    }, 500);
+  };
+  const cancelLongPress = () => {
+    if (longPressTimer.current) clearTimeout(longPressTimer.current);
+    longPressTimer.current = null;
   };
 
   const handleSend = () => {
@@ -335,6 +412,13 @@ export function ChatView() {
           nearBottom.current =
             el.scrollHeight - el.clientHeight - el.scrollTop < 60;
         }}
+        onClick={() => {
+          if (longPressed.current) {
+            longPressed.current = false;
+            return;
+          }
+          setOpenToolsId(null);
+        }}
       >
         <div id="messages">
           {bot?.hasMore && (
@@ -372,19 +456,29 @@ export function ChatView() {
               <div className="stamp">{dayStamp(messages[0].time)}</div>
               {messages.map((m, i) => {
                 const chat = m.role !== "system";
-                const tools = <MessageTools onCopy={() => copyMessage(m)} />;
+                const tools = chat ? <MessageTools {...toolsFor(m)!} /> : null;
+                // 头像的动效只给最后一条 Bot 消息：Bot 正在生成时它才在跑，历史消息保持静止
+                const live =
+                  m.role === "bot" && i === messages.length - 1 && !!bot;
                 return (
                   <article
                     key={m.id || i}
                     data-index={i}
-                    className={
+                    className={[
                       m.role === "system"
                         ? "systemNote"
                         : m.role === "user"
                           ? "out"
-                          : ""
-                    }
+                          : "in",
+                      openToolsId === m.id ? "toolsOpen" : "",
+                    ]
+                      .filter(Boolean)
+                      .join(" ")}
                     title={formatDateTime(m.time)}
+                    onPointerDown={() => startLongPress(m)}
+                    onPointerUp={cancelLongPress}
+                    onPointerCancel={cancelLongPress}
+                    onPointerMove={cancelLongPress}
                   >
                     {m.wake && <div className="wake">{m.wake}</div>}
                     {m.text &&
@@ -394,15 +488,26 @@ export function ChatView() {
                           <span>{m.text}</span>
                         </div>
                       ) : (
-                        <div className="bubbleRow">
-                          <div className="bubble">
-                            {m.role === "user" ? (
-                              m.text
-                            ) : (
-                              <Markdown text={m.text} />
-                            )}
+                        <div className="msgRow">
+                          {m.role === "bot" && (
+                            <span className="msgAvatar">
+                              <Avatar
+                                bot={bot}
+                                status={live ? bot.status : "idle"}
+                              />
+                            </span>
+                          )}
+                          <div className="bubbleRow">
+                            <div className="bubble">
+                              {m.quote && <QuoteBlock quote={m.quote} />}
+                              {m.role === "user" ? (
+                                m.text
+                              ) : (
+                                <Markdown text={m.text} />
+                              )}
+                            </div>
+                            {chat && tools}
                           </div>
-                          {chat && tools}
                         </div>
                       ))}
                     {m.attachments && m.attachments.length > 0 && (
@@ -431,6 +536,13 @@ export function ChatView() {
                   </article>
                 );
               })}
+              {waiting && (
+                <div className="msgPending" aria-live="polite">
+                  <span className="msgAvatar">
+                    <Avatar bot={bot} status={bot.status} />
+                  </span>
+                </div>
+              )}
             </>
           ) : !bot.messagesLoaded ? (
             <div className="empty">加载中</div>
@@ -455,6 +567,24 @@ export function ChatView() {
             <span>去配置</span>
             <Icon name="chevron-right" />
           </button>
+        )}
+        {bot && draftQuote && (
+          <div className="composerQuote">
+            <span className="quote">
+              <span className="quoteWho">
+                {draftQuote.role === "user" ? "你" : "Bot"}
+              </span>
+              <span className="quoteText">{draftQuote.text}</span>
+            </span>
+            <button
+              type="button"
+              className="ib"
+              title="取消引用"
+              onClick={() => setBotQuote(bot.id, null)}
+            >
+              <Icon name="x" />
+            </button>
+          </div>
         )}
         <div id="attachmentTray" hidden={!draftFiles.length}>
           {bot &&

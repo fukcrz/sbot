@@ -1,11 +1,5 @@
-import type {
-  BotSummary,
-  Server,
-  SettingsPrefs,
-  StoredServer,
-  ThemeMode,
-  WatchEvent,
-} from "../types";
+import type { BotSummary, Server, SettingsPrefs, ThemeMode, WatchEvent } from "../types";
+import type { ServerView } from "@sbot/protocol";
 import type { StoreGet, StoreSet } from "./types";
 import {
   findBot,
@@ -19,24 +13,23 @@ import {
   upsertMessage,
 } from "./helpers";
 import * as api from "../api/client";
-import { normalizeServerUrl } from "../api/client";
+import { errorText } from "./helpers";
 import { openWatch, type WatchHandle, type WatchHandlers } from "../api/watch";
-import { loadJson, persistClient, PERSIST_KEY } from "../lib/persist";
-import { uid } from "../lib/utils";
+import { loadUi, prefsPayload, saveUi } from "../lib/persist";
 
-interface PersistedClient {
-  servers: StoredServer[];
-  currentServerId: string;
-  theme: ThemeMode;
-  settings: SettingsPrefs;
-}
-
-function defaultServerUrl(): string {
-  const { protocol, hostname, port, origin } = window.location;
-  // Vite 开发服务固定 127.0.0.1:37458，后端默认 127.0.0.1:37459；生产由后端同源托管
-  if (port === "37458") return "http://127.0.0.1:37459";
-  if (protocol === "http:" || protocol === "https:") return origin;
-  return "http://127.0.0.1:37459";
+/** 后端下发的服务器条目 → 客户端 Server。bots 由连接后加载，纯 UI 状态（active/collapsed）留在浏览器。 */
+function toServer(view: ServerView, previous: Server | undefined, ui: { active: Record<string, string> }): Server {
+  return {
+    id: view.id,
+    name: view.name,
+    url: view.url,
+    local: view.local,
+    online: view.online,
+    hostname: view.hostname,
+    version: view.version,
+    active: previous?.active || ui.active[view.id] || "",
+    bots: previous?.bots || [],
+  };
 }
 
 function mergeServerBots(server: Server, summaries: BotSummary[]): void {
@@ -55,12 +48,19 @@ function mergeServerBots(server: Server, summaries: BotSummary[]): void {
 }
 
 export function createServerActions(set: StoreSet, get: StoreGet) {
-  const watches = new Map<string, WatchHandle>();
-  const lastSeq = new Map<string, number>();
+  let watch: WatchHandle | null = null;
+  let seq = 0;
   let started = false;
+  const inflight = new Set<string>();
 
-  const persist = () => {
-    persistClient(get());
+  /** 只保存纯前端状态；服务器列表与偏好由后端持有 */
+  const persistUi = () => {
+    const state = get();
+    saveUi({
+      currentServerId: state.currentServerId,
+      active: Object.fromEntries(state.servers.map((server) => [server.id, server.active])),
+      collapsed: state.collapsed,
+    });
   };
 
   const refreshBotSummary = async (serverId: string, botId: string) => {
@@ -181,6 +181,10 @@ export function createServerActions(set: StoreSet, get: StoreGet) {
           const bot = srv.bots.find((b) => b.id === event.botId);
           if (!bot) break;
           const message = normalizeMessage(srv, event.message);
+          // 流式占位换成真实 entry id 后，旧占位不再有人更新，留着会出现两条同文本消息
+          if (event.messageId !== message.id) {
+            bot.messages = bot.messages.filter((m) => m.id !== event.messageId);
+          }
           if (bot.messagesLoaded) upsertMessage(bot, message);
           updateLastMessage(bot, message);
           break;
@@ -262,55 +266,103 @@ export function createServerActions(set: StoreSet, get: StoreGet) {
     }
   };
 
-  const watchHandlers = (serverId: string): WatchHandlers => ({
-    onEvent: (event) => {
-      if (typeof event.seq === "number") {
-        lastSeq.set(serverId, Math.max(lastSeq.get(serverId) ?? 0, event.seq));
-      }
+  const handlers: WatchHandlers = {
+    onEvent: (serverId, event) => {
+      if (typeof event.seq === "number") seq = Math.max(seq, event.seq);
       handleWatchEvent(serverId, event);
     },
-    onResync: () => {
-      watches.get(serverId)?.setSince(0);
-      lastSeq.delete(serverId);
+    onServers: (views) => applyServers(views),
+    onServerStatus: (serverId, online) => {
+      set((s) => {
+        const srv = findServer(s, serverId);
+        if (!srv) return;
+        srv.online = online;
+      });
+      if (online) void loadBots(serverId);
+    },
+    onResync: (serverId) => {
+      if (!serverId) {
+        seq = 0;
+        watch?.setSince(0);
+        void refreshAll();
+        return;
+      }
       void resyncServer(serverId);
     },
     onOnline: (online) => {
-      set((s) => {
-        const srv = findServer(s, serverId);
-        if (srv) srv.online = online;
-      });
+      if (!online) {
+        set((s) => {
+          for (const srv of s.servers) if (!srv.local) srv.online = false;
+        });
+      }
     },
-  });
+  };
 
-  const resyncServer = async (serverId: string) => {
+  /** 服务器列表以后端为准，合并已有的 Bot 与 UI 状态 */
+  const applyServers = (views: ServerView[]) => {
+    const ui = loadUi();
+    set((s) => {
+      const previous = new Map(s.servers.map((server) => [server.id, server]));
+      s.servers = views.map((view) => toServer(view, previous.get(view.id), ui));
+      if (!s.servers.some((server) => server.id === s.currentServerId)) {
+        s.currentServerId = (s.servers.find((server) => server.local) || s.servers[0])?.id || "";
+      }
+    });
+    persistUi();
+    for (const view of views) {
+      if (!findServer(get(), view.id)?.bots.length && view.online) void loadBots(view.id);
+    }
+    const current = get();
+    const server = findServer(current, current.currentServerId);
+    if (server && server.bots.length && !currentBotId(current)) {
+      const target = server.bots[0]?.id;
+      if (target) get().selectBot(target);
+    }
+  };
+
+  const currentBotId = (state: { servers: Server[]; currentServerId: string }): string =>
+    findServer(state, state.currentServerId)?.active || "";
+
+  const loadBots = async (serverId: string) => {
     const server = findServer(get(), serverId);
     if (!server) return;
-    let summaries: BotSummary[];
+    if (inflight.has(serverId)) return;
+    inflight.add(serverId);
     try {
-      summaries = await api.listBots(serverRef(server));
+      const summaries = await api.listBots(serverRef(server));
+      set((s) => {
+        const srv = findServer(s, serverId);
+        if (!srv) return;
+        srv.online = true;
+        mergeServerBots(srv, summaries);
+      });
+      persistUi();
+      const state = get();
+      const srv = findServer(state, serverId);
+      if (srv && srv.id === state.currentServerId && !srv.active) {
+        const target = srv.bots[0]?.id;
+        if (target) get().selectBot(target);
+      }
     } catch {
       set((s) => {
         const srv = findServer(s, serverId);
         if (srv) srv.online = false;
       });
-      return;
+    } finally {
+      inflight.delete(serverId);
     }
-    set((s) => {
-      const srv = findServer(s, serverId);
-      if (!srv) return;
-      srv.online = true;
-      mergeServerBots(srv, summaries);
-    });
-    const current = get();
-    const srv = findServer(current, serverId);
-    if (!srv) return;
-    const botId = srv.id === current.currentServerId ? srv.active : "";
-    if (!botId) return;
+  };
+
+  const resyncServer = async (serverId: string) => {
+    await loadBots(serverId);
+    const state = get();
+    const server = findServer(state, serverId);
+    if (!server || server.id !== state.currentServerId || !server.active) return;
+    const botId = server.active;
     await get().loadMessages(botId);
     const bot = findBot(get(), serverId, botId);
     if (!bot) return;
     if (bot.providersLoaded) await get().loadProviders(botId);
-    else void get().loadProviders(botId);
     if (bot.skillsLoaded) await get().loadSkills(botId);
     if (bot.memoryLoaded) await get().loadMemory(botId);
     if (bot.routinesLoaded) await get().loadRoutines(botId);
@@ -319,74 +371,46 @@ export function createServerActions(set: StoreSet, get: StoreGet) {
     if (bot.defs.rules !== undefined) await get().loadDefinition(botId, "rules");
   };
 
-  const connectServer = async (serverId: string) => {
-    const server = findServer(get(), serverId);
-    if (!server) return;
-    const ref = serverRef(server);
-    let summaries: BotSummary[];
+  const refreshAll = async () => {
     try {
-      await api.checkHealth(ref);
-      summaries = await api.listBots(ref);
+      applyServers(await api.listServers());
     } catch {
-      watches.get(serverId)?.close();
-      watches.delete(serverId);
       set((s) => {
-        const srv = findServer(s, serverId);
-        if (srv) srv.online = false;
+        for (const server of s.servers) server.online = false;
       });
-      return;
     }
-    set((s) => {
-      const srv = findServer(s, serverId);
-      if (!srv) return;
-      srv.online = true;
-      mergeServerBots(srv, summaries);
-    });
-    watches.get(serverId)?.close();
-    const handle = openWatch(ref, lastSeq.get(serverId) ?? 0, watchHandlers(serverId));
-    watches.set(serverId, handle);
-    const current = get();
-    const srv = findServer(current, serverId);
-    if (!srv) return;
-    if (srv.id === current.currentServerId && srv.active) {
-      const botId = srv.active;
-      void get().loadProviders(botId);
-      const bot = findBot(get(), serverId, botId);
-      if (bot && !bot.messagesLoaded) void get().loadMessages(botId);
+  };
+
+  const connect = async () => {
+    if (watch) return;
+    watch = openWatch(seq, handlers);
+    await refreshAll();
+    try {
+      const prefs = await api.loadPrefs();
+      if (prefs?.theme) {
+        set((s) => {
+          s.theme = (prefs.theme as ThemeMode) || "dark";
+          if (prefs.settings) s.settings = { ...s.settings, ...(prefs.settings as Partial<SettingsPrefs>) };
+        });
+      }
+    } catch {
+      // 偏好读取失败时沿用默认值
     }
   };
 
   const bootstrap = async () => {
     if (started) return;
     started = true;
-    const stored = loadJson<PersistedClient>(PERSIST_KEY, {
-      servers: [],
-      currentServerId: "",
-      theme: "dark",
-      settings: get().settings,
-    });
-    const servers: StoredServer[] = stored.servers.length
-      ? stored.servers
-      : [{ id: uid(), name: "本机服务", url: defaultServerUrl(), secret: "" }];
+    const ui = loadUi();
     set((s) => {
-      s.theme = stored.theme || "dark";
-      s.settings = { ...s.settings, ...(stored.settings || {}) };
-      s.servers = servers.map((server) => ({
-        ...server,
-        online: undefined,
-        active: "",
-        bots: [],
-      }));
-      s.currentServerId =
-        servers.find((server) => server.id === stored.currentServerId)?.id ||
-        servers[0].id;
+      s.currentServerId = ui.currentServerId;
+      s.collapsed = ui.collapsed;
     });
-    await Promise.all(servers.map((server) => connectServer(server.id)));
-    const current = get();
-    const server =
-      findServer(current, current.currentServerId) || current.servers[0];
+    await connect();
+    const state = get();
+    const server = findServer(state, state.currentServerId) || state.servers[0];
     if (!server) return;
-    const startup = current.settings.startup;
+    const startup = state.settings.startup;
     const target =
       (startup && server.bots.find((bot) => bot.id === startup)?.id) ||
       server.active ||
@@ -397,77 +421,50 @@ export function createServerActions(set: StoreSet, get: StoreGet) {
 
   return {
     bootstrap,
-    connectServer,
+    connectServer: async (serverId?: string) => {
+      if (serverId) await loadBots(serverId);
+      else await refreshAll();
+    },
     resyncServer,
-    saveServer: (
+    saveServer: async (
       serverId: string | undefined,
       fields: { name: string; url: string; secret?: string },
     ) => {
-      const url = normalizeServerUrl(fields.url);
-      const name = fields.name.trim() || url || "服务器";
-      const secret = fields.secret?.trim() || undefined;
-      let targetId = serverId;
-      if (serverId) {
-        set((s) => {
-          const srv = findServer(s, serverId);
-          if (!srv) return;
-          srv.name = name;
-          srv.url = url;
-          srv.secret = secret;
-        });
-        watches.get(serverId)?.close();
-        watches.delete(serverId);
-        lastSeq.delete(serverId);
-      } else {
-        targetId = uid();
-        set((s) => {
-          s.servers.push({
-            id: targetId!,
-            name,
-            url,
-            secret,
-            online: false,
-            active: "",
-            bots: [],
+      try {
+        if (serverId) await api.updateServer(serverId, fields);
+        else
+          await api.addServer({
+            name: fields.name,
+            url: fields.url,
+            secret: fields.secret,
           });
-          if (!s.currentServerId) s.currentServerId = targetId!;
-        });
+        get().closeModal();
+        applyServers(await api.listServers());
+      } catch (error) {
+        get().showToast(errorText(error));
       }
-      persist();
-      get().closeModal();
-      if (targetId) void connectServer(targetId);
     },
-    deleteServer: (serverId: string) => {
-      watches.get(serverId)?.close();
-      watches.delete(serverId);
-      lastSeq.delete(serverId);
-      set((s) => {
-        const index = s.servers.findIndex((server) => server.id === serverId);
-        if (index < 0) return;
-        s.servers.splice(index, 1);
-        if (s.currentServerId === serverId) {
-          s.currentServerId = s.servers[0]?.id || "";
-          s.panelPath = [];
-        }
-      });
-      persist();
+    deleteServer: async (serverId: string) => {
+      try {
+        await api.deleteServer(serverId);
+        applyServers(await api.listServers());
+      } catch (error) {
+        get().showToast(errorText(error));
+      }
       get().closeModal();
     },
-    moveServer: (serverId: string, direction: -1 | 1) => {
-      set((s) => {
-        const index = s.servers.findIndex((server) => server.id === serverId);
-        const target = index + direction;
-        if (index < 0 || target < 0 || target >= s.servers.length) return;
-        const [item] = s.servers.splice(index, 1);
-        s.servers.splice(target, 0, item);
-      });
-      persist();
+    moveServer: async (serverId: string, direction: -1 | 1) => {
+      try {
+        applyServers(await api.moveServer(serverId, direction));
+      } catch (error) {
+        get().showToast(errorText(error));
+      }
     },
     updatePrefs: (patch: Partial<SettingsPrefs>) => {
       set((s) => {
         Object.assign(s.settings, patch);
       });
-      persist();
+      void api.savePrefs(prefsPayload(get().theme, get().settings)).catch(() => undefined);
     },
   };
 }

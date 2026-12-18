@@ -434,6 +434,30 @@ article.out {
   margin-left: auto;
   max-width: 78%;
 }
+/* Bot 消息左侧头像：与气泡顶部对齐，不参与气泡宽度计算 */
+.msgRow {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  width: fit-content;
+  max-width: 100%;
+}
+.msgAvatar {
+  flex: none;
+  font-size: 26px;
+  line-height: 0;
+  padding-top: 6px;
+}
+/* 已开始运行但还没有文字：只给头像，不进占位气泡 */
+.msgPending {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+.msgPending .msgAvatar {
+  padding-top: 0;
+}
 article[data-flash] .bubble,
 article[data-flash] .gallery,
 article[data-flash] .file,
@@ -770,6 +794,52 @@ article:has(.gallery:not(.single)) {
 }
 #attachmentTray[hidden] {
   display: none;
+}
+.composerQuote {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 4px 3px 7px;
+}
+.composerQuote .quote {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding: 5px 9px;
+  border-left-color: color-mix(in srgb, var(--accent) 60%, var(--stroke));
+  background: var(--hover);
+}
+.composerQuote .ib {
+  width: 28px;
+  height: 28px;
+  flex: none;
+  color: var(--muted);
+}
+.quote {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-bottom: 8px;
+  padding: 6px 10px;
+  border-left: 2px solid color-mix(in srgb, currentColor 35%, transparent);
+  border-radius: 0 8px 8px 0;
+  background: color-mix(in srgb, currentColor 7%, transparent);
+  font-size: 12px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: inherit;
+}
+.quoteWho {
+  opacity: 0.62;
+  font-weight: 500;
+}
+.quoteText {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  opacity: 0.8;
 }
 .composerTools {
   display: flex;
@@ -1754,8 +1824,33 @@ footer {
   article {
     max-width: calc(100% - 40px);
   }
+  .msgAvatar {
+    font-size: 22px;
+  }
   .bubbleRow::before {
     display: none;
+  }
+  /* 触屏没有 hover：长按展开的操作直接排在消息下方，避免溢出屏幕 */
+  .tools,
+  .bubbleRow .tools,
+  .out .bubbleRow .tools {
+    position: static;
+    transform: none;
+    left: auto;
+    right: auto;
+    margin: 4px 0 0;
+    justify-content: flex-end;
+    gap: 4px;
+    opacity: 1;
+    pointer-events: auto;
+    display: none;
+  }
+  article.toolsOpen .bubbleRow .tools {
+    display: flex;
+  }
+  .out article.toolsOpen .bubbleRow .tools,
+  .out.toolsOpen .bubbleRow .tools {
+    justify-content: flex-end;
   }
   #composer {
     width: calc(100% - 20px);

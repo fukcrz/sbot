@@ -48,8 +48,8 @@ export function locateBot(
   return undefined;
 }
 
-export function serverRef(server: Pick<Server, "url" | "secret">): ServerRef {
-  return { url: server.url, secret: server.secret };
+export function serverRef(server: Pick<Server, "id" | "local">): ServerRef {
+  return { id: server.id, local: server.local };
 }
 
 export function newBot(summary: BotSummary): Bot {
@@ -83,7 +83,7 @@ export function mergeSummary(bot: Bot, summary: BotSummary): void {
 }
 
 export function normalizeAttachment(
-  server: Pick<Server, "url" | "secret">,
+  server: Pick<Server, "id" | "local">,
   attachment: Attachment,
 ): Attachment {
   return {
@@ -93,7 +93,7 @@ export function normalizeAttachment(
 }
 
 export function normalizeMessage(
-  server: Pick<Server, "url" | "secret">,
+  server: Pick<Server, "id" | "local">,
   message: MessageView,
 ): MessageView {
   if (!message.attachments?.length) return message;
@@ -103,10 +103,19 @@ export function normalizeMessage(
   };
 }
 
+/**
+ * 按 id 写入消息并保持时间顺序：新消息插到时间正确的位置，历史快照合并后不会把新消息挤到末尾。
+ * 同一毫秒的消息按插入先后稳定排序，流式占位与最终消息因此不会互换。
+ */
 export function upsertMessage(bot: Bot, message: MessageView): void {
   const index = bot.messages.findIndex((m) => m.id === message.id);
-  if (index >= 0) bot.messages[index] = message;
-  else bot.messages.push(message);
+  if (index >= 0) {
+    bot.messages[index] = message;
+    return;
+  }
+  let at = bot.messages.length;
+  while (at > 0 && bot.messages[at - 1].time > message.time) at--;
+  bot.messages.splice(at, 0, message);
 }
 
 export function updateLastMessage(bot: Bot, message: MessageView): void {
