@@ -826,7 +826,7 @@ article:has(.gallery:not(.single)) {
   margin-bottom: 8px;
   padding: 6px 10px;
   border-left: 2px solid color-mix(in srgb, currentColor 35%, transparent);
-  border-radius: 0 8px 8px 0;
+  border-radius: 8px;
   background: color-mix(in srgb, currentColor 7%, transparent);
   font-size: 12px;
   line-height: 1.45;
