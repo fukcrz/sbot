@@ -178,10 +178,13 @@ export function ChatView() {
     if (log) log.scrollTop = log.scrollHeight;
   }, [bot?.id]);
 
+  // Bot 起跑时先只出头像（空文本的流式占位），这一帧不追底部；占位开始出字才滚动
+  const last = messages[messages.length - 1];
+  const avatarOnly = !!last && last.role === "bot" && last.streaming && !last.text;
   useEffect(() => {
     const log = logRef.current;
-    if (log && nearBottom.current) log.scrollTop = log.scrollHeight;
-  }, [messages]);
+    if (log && nearBottom.current && !avatarOnly) log.scrollTop = log.scrollHeight;
+  }, [messages, avatarOnly]);
 
   useEffect(() => {
     const box = promptRef.current;
@@ -481,7 +484,15 @@ export function ChatView() {
                     onPointerMove={cancelLongPress}
                   >
                     {m.wake && <div className="wake">{m.wake}</div>}
-                    {m.text &&
+                    {m.role === "bot" && m.streaming && !m.text ? (
+                      // 起跑但还没出字：只出头像，不出空气泡
+                      <div className="msgRow avatarOnly">
+                        <span className="msgAvatar">
+                          <Avatar bot={bot} status={bot.status} />
+                        </span>
+                      </div>
+                    ) : (
+                      m.text &&
                       (m.role === "system" ? (
                         <div className="systemNoteBody">
                           <Icon name="info" />
@@ -509,7 +520,8 @@ export function ChatView() {
                             {chat && tools}
                           </div>
                         </div>
-                      ))}
+                      ))
+                    )}
                     {m.attachments && m.attachments.length > 0 && (
                       <MessageAttachments
                         attachments={m.attachments}

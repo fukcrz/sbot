@@ -410,7 +410,7 @@ small {
   padding: 16px 22px;
 }
 main:has(> #composer.chatOnly) #messages {
-  padding-bottom: calc(var(--composerSpace, 0px) + 16px);
+  padding-bottom: calc(var(--composerSpace, 0px) + 24px);
 }
 .stamp {
   text-align: center;
@@ -456,6 +456,10 @@ article.out {
   margin-bottom: 16px;
 }
 .msgPending .msgAvatar {
+  padding-top: 0;
+}
+/* 流式占位还没出字：头像与等待态的纵向位置一致，避免出字瞬间头像跳动 */
+.msgRow.avatarOnly .msgAvatar {
   padding-top: 0;
 }
 article[data-flash] .bubble,
