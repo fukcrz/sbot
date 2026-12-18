@@ -1838,7 +1838,7 @@ footer {
     max-width: calc(100% - 40px);
   }
   .msgAvatar {
-    left: calc(-1 * var(--msgGutter) + 2px);
+    left: calc(-1 * var(--msgGutter) + 6px);
     width: 18px;
     font-size: 18px;
   }
