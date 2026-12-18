@@ -35,6 +35,7 @@ import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
 import type {
   Attachment,
   BotStatus,
+  MessageQuote,
   MessageView,
   MessagesPage,
   ProviderLoginState,
@@ -54,7 +55,6 @@ import type {
 } from "./types.ts";
 import {
   AnswerEntry,
-  BotMessageEntry,
   InternalInputEntry,
   QuestionEntry,
   SystemStatusEntry,
@@ -436,7 +436,7 @@ export class Runtime implements BotRuntime {
   async submitInput(input: BotInputDraft): Promise<{ submissionId: string; messageId?: string }> {
     const root = this.requireRoot();
     const attachments = input.attachments ?? [];
-    const content = buildUserContent(input.text ?? "", attachments);
+    const content = buildUserContent(input.text ?? "", attachments, input.quote);
     const kind = input.visible ? UserMessageEntry.kind : InternalInputEntry.kind;
     const messageId = input.visible ? messageIdFor(input.requestId) : undefined;
     const data = input.visible
@@ -446,6 +446,7 @@ export class Runtime implements BotRuntime {
           ...(messageId ? { messageId } : {}),
           ...(input.from ? { from: input.from } : {}),
           ...(input.wake ? { wake: input.wake } : {}),
+          ...(input.quote ? { quote: input.quote as unknown as JsonValue } : {}),
           ...(attachments.length ? { attachments: attachments as unknown as JsonValue } : {}),
         }
       : { from: input.from ?? "system", time: Date.now() };
@@ -460,18 +461,6 @@ export class Runtime implements BotRuntime {
       ROOT,
     );
     return { submissionId: String(submission.id), ...(messageId ? { messageId } : {}) };
-  }
-
-  async appendBotMessage(text: string, opts?: { wake?: string }): Promise<{ messageId: string }> {
-    const root = this.requireRoot();
-    const entry = await root.commit(
-      (tx) =>
-        tx.appendEntry(BotMessageEntry, root.id, {
-          data: { text, time: Date.now(), ...(opts?.wake ? { wake: opts.wake } : {}) },
-        }),
-      ROOT,
-    );
-    return { messageId: String(entry.id) };
   }
 
   async appendQuestion(input: { question: string; choices: string[] }): Promise<{ messageId: string }> {
@@ -1176,11 +1165,13 @@ export class Runtime implements BotRuntime {
                 });
               }
             }
+            // 最终文本挂到真实 entry id 上；占位 id 在 messageId 里告知客户端替换掉
+            // （占位 id 每个会话固定，若继续复用会在下一轮 append 时覆盖上一条回复）
             this.emit({
               type: "message.done",
               botId: this.botId,
               messageId: stream.pendingId,
-              message: { ...projected, id: stream.pendingId, streaming: false },
+              message: { ...projected, streaming: false },
             });
           }
         } else if (!initial) {
@@ -1340,8 +1331,13 @@ export class Runtime implements BotRuntime {
 }
 
 /** 组装模型可见的用户输入内容：图片进 image block，其余只给引用文本。 */
-export function buildUserContent(text: string, attachments: Attachment[]): unknown {
-  if (!attachments || attachments.length === 0) return text;
+export function buildUserContent(
+  text: string,
+  attachments: Attachment[],
+  quote?: MessageQuote,
+): unknown {
+  const quoteText = quote ? quoteTextFor(quote, text) : text;
+  if (!attachments || attachments.length === 0) return quoteText;
   const blocks: Array<Record<string, unknown>> = [];
   const refs: string[] = [];
   for (const att of attachments) {
@@ -1358,7 +1354,17 @@ export function buildUserContent(text: string, attachments: Attachment[]): unkno
       refs.push(`[附件] ${att.name}（${att.size ?? 0} 字节，${att.kind || "未知类型"}）路径：${att.path}`);
     }
   }
-  const fullText = refs.length ? `${text ? `${text}\n` : ""}${refs.join("\n")}` : text;
+  const fullText = refs.length ? `${quoteText ? `${quoteText}\n` : ""}${refs.join("\n")}` : quoteText;
   blocks.unshift({ type: "text", text: fullText });
   return blocks;
+}
+
+/** 引用回复的模型可见文本：标明作者，原文逐行加 `> `；引用自己的话时第二人称。 */
+function quoteTextFor(quote: MessageQuote, text: string): string {
+  const quoted = quote.text
+    .split("\n")
+    .map((line) => `> ${line}`)
+    .join("\n");
+  const head = `用户引用了以下消息\n作者：${quote.role === "user" ? "用户" : "你（你自己之前说过的话）"}\n${quoted}\n用户回复：\n${text}`;
+  return head;
 }
