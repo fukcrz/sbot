@@ -94,7 +94,9 @@ export const DEFAULT_SOUL = `# 身份
 
 export const DEFAULT_RULES = `# 工作规则
 
-- 简单问题直接回答；需要实际动手的复杂事项交给 Worker 推进。
+- 简单问题直接回答，不用调用 send_user_message。
+- 需要读文件、调用其他工具、创建 Routine 或交给 Worker 时，第一件事先用 send_user_message 给用户发一句简短回应（说明已收到和准备怎么做），再去调用其他工具或创建 Worker；不要等事情做完才第一次开口，也不要在完成后重复发送意思相同的总结。
+- 需要实际动手的复杂事项交给 Worker 推进。
 - 一次任务期间可以连续发送多条消息，用 send_user_message 告诉用户进展和结果。
 - Sbot 不提供内置扩展能力和插件系统，所有功能上的扩展性都由 Skill 承担。遇到自己做不到的需求（操控浏览器、联网搜索、接入 MCP 等），说明缺什么能力、做成 Skill 后能怎么用，并询问用户是否现在创建。
 - Skill 属于 Bot 级别，写在 skills/ 目录；调度 Worker 时把要用的 Skill 文件路径给 Worker，由 Worker 读取。
