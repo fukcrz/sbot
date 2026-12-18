@@ -466,9 +466,13 @@ export function ChatView() {
               {messages.map((m, i) => {
                 const chat = m.role !== "system";
                 const tools = chat ? <MessageTools {...toolsFor(m)!} /> : null;
-                // 头像的动效只给最后一条 Bot 消息：Bot 正在生成时它才在跑，历史消息保持静止
+                // 头像只在 Bot 需要露面时出现在末尾那一条：正在干活，或刚提问在等你回答
                 const live =
-                  m.role === "bot" && i === messages.length - 1 && !!bot;
+                  m.role === "bot" &&
+                  i === messages.length - 1 &&
+                  !!bot &&
+                  (bot.status === "running" ||
+                    !!(m.question && !m.question.answered));
                 return (
                   <article
                     key={m.id || i}
@@ -505,13 +509,16 @@ export function ChatView() {
                           <span>{m.text}</span>
                         </div>
                       ) : (
-                        <div className="msgRow">
-                          {m.role === "bot" && (
+                        <div
+                          className={
+                            m.role === "bot" && !live
+                              ? "msgRow noAvatar"
+                              : "msgRow"
+                          }
+                        >
+                          {live && (
                             <span className="msgAvatar">
-                              <Avatar
-                                bot={bot}
-                                status={live ? bot.status : "idle"}
-                              />
+                              <Avatar bot={bot} status={bot.status} />
                             </span>
                           )}
                           <div className="bubbleRow">

@@ -442,6 +442,12 @@ article.out {
   width: fit-content;
   max-width: 100%;
 }
+/* 没带头像的 Bot 消息行用同宽占位，保持气泡左边缘不变（宽度 = .face 的 1em） */
+.msgRow.noAvatar::before {
+  content: "";
+  flex: none;
+  width: 32px;
+}
 .msgAvatar {
   flex: none;
   font-size: 26px;
