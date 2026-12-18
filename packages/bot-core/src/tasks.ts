@@ -80,6 +80,15 @@ export function createRoutineTask(host: TaskHost, botId: string) {
           return;
         }
         const at = task.state.checkpoint.at;
+        // 先投递唤醒再推进定时器状态：收件箱（submissions）是唯一事实来源，requestId 幂等。
+        // 若在两步之间崩溃，重启后本 fire 阶段重跑，submit 命中原记录，不会漏掉这一轮。
+        await host.runtimeOf(botId).submitInput({
+          text: `定时任务「${routine.name}」：\n${routine.prompt}`,
+          visible: true,
+          from: "wake",
+          wake: `定时唤醒 · ${routine.name}`,
+          requestId: `routine:${routine.id}:${at}`,
+        });
         const nowMs = rt.now();
         routine.lastRun = new Date(nowMs).toISOString();
         let nextAt: number | undefined;
@@ -93,13 +102,6 @@ export function createRoutineTask(host: TaskHost, botId: string) {
         }
         host.saveBot(botId, bot);
         host.emitRoutines(botId);
-        await host.runtimeOf(botId).submitInput({
-          text: `定时任务「${routine.name}」：\n${routine.prompt}`,
-          visible: true,
-          from: "wake",
-          wake: `定时唤醒 · ${routine.name}`,
-          requestId: `routine:${routine.id}:${at}`,
-        });
         if (parsed.kind === "once" || nextAt === undefined) {
           await rt.commit(() => ({ status: "terminal", outcome: { status: "completed", result: { done: true } } }), ctx);
         } else {
