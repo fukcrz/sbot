@@ -144,7 +144,8 @@ export function projectEntry(entry: EntryRecord, answers: Map<string, string>): 
       const msg = firstModelMessage(entry);
       if (!msg) return null;
       const stopReason = msg.stopReason ?? "stop";
-      if (stopReason !== "stop" && stopReason !== "length") return null;
+      // Bot 的文字输出在任意一步都直接面向用户：不仅最终回复，工具调用前的进度说明也投影为 Bot 消息；失败/中止的输出不投影。
+      if (stopReason === "error" || stopReason === "aborted") return null;
       const text = extractText(msg.content);
       if (!text.trim()) return null;
       return { id, time: isoFrom(msg.timestamp), role: "bot", kind: "message", text };

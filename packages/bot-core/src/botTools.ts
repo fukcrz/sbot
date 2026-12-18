@@ -140,7 +140,7 @@ function botEdit(host: CoreHost, botId: string): ToolRegistration {
 function sendUserMessage(host: CoreHost, botId: string): ToolRegistration {
   return defineTool({
     name: "send_user_message",
-    description: "向用户发送一条可见消息（纯文本/Markdown）。一次运行中可多次调用。",
+    description: "向用户额外发送一条独立可见消息（普通文字回复会自动展示给用户，通常直接说话即可）。纯文本/Markdown，一次运行中可多次调用。",
     parameters: obj({ text: str() }),
     execute: async (args) => {
       try {
