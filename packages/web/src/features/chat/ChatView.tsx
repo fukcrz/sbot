@@ -166,11 +166,14 @@ export function ChatView() {
   const draftFiles = bot?.draftFiles || [];
   const draftQuote = bot?.draftQuote;
   const messages = bot?.messages || [];
-  // 已经在跑但还没拿到第一条文字：消息区需要看到 Bot 在等
+  // 已经在跑但还没拿到第一条文字：消息区需要看到 Bot 在等。
+  // 末尾已有 Bot 消息时由那条消息自己的头像承担，不再额外挂一个等待头像。
+  const lastMessage = messages[messages.length - 1];
   const waiting =
     !!bot &&
     bot.status === "running" &&
-    !messages.some((m) => m.streaming);
+    !messages.some((m) => m.streaming) &&
+    !(lastMessage && lastMessage.role === "bot");
 
   useEffect(() => {
     nearBottom.current = true;
@@ -179,8 +182,11 @@ export function ChatView() {
   }, [bot?.id]);
 
   // Bot 起跑时先只出头像（空文本的流式占位），这一帧不追底部；占位开始出字才滚动
-  const last = messages[messages.length - 1];
-  const avatarOnly = !!last && last.role === "bot" && last.streaming && !last.text;
+  const avatarOnly =
+    !!lastMessage &&
+    lastMessage.role === "bot" &&
+    !!lastMessage.streaming &&
+    !lastMessage.text;
   useEffect(() => {
     const log = logRef.current;
     if (log && nearBottom.current && !avatarOnly) log.scrollTop = log.scrollHeight;
@@ -460,7 +466,7 @@ export function ChatView() {
               {messages.map((m, i) => {
                 const chat = m.role !== "system";
                 const tools = chat ? <MessageTools {...toolsFor(m)!} /> : null;
-                // 头像只在 Bot 需要露面时出现在末尾那一条：正在干活，或刚提问在等你回答；其余不显示
+                // 头像只在 Bot 需要露面时出现在末尾那一条：正在干活，或刚提问在等你回答
                 const live =
                   m.role === "bot" &&
                   i === messages.length - 1 &&
