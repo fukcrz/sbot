@@ -105,6 +105,8 @@ main {
   flex: 1;
   position: relative;
   background: var(--base);
+  /* 消息列左侧头像槽：气泡与输入框左边缘对齐，头像落在槽内不参与排版 */
+  --msgGutter: 32px;
 }
 header,
 footer,
@@ -405,9 +407,9 @@ small {
   overflow-anchor: none;
 }
 #messages {
-  max-width: 944px;
+  max-width: calc(900px + var(--msgGutter) * 2);
   margin: auto;
-  padding: 16px 22px;
+  padding: 16px var(--msgGutter);
 }
 main:has(> #composer.chatOnly) #messages {
   padding-bottom: calc(var(--composerSpace, 0px) + 24px);
@@ -434,33 +436,36 @@ article.out {
   margin-left: auto;
   max-width: 78%;
 }
-/* Bot 消息左侧头像：与气泡顶部对齐，不参与气泡宽度计算 */
+/* Bot 消息左侧头像：绝对定位在左侧槽内，气泡左边缘保持与输入框左边缘一致 */
 .msgRow {
+  position: relative;
   display: flex;
   align-items: flex-start;
-  gap: 8px;
   width: fit-content;
   max-width: 100%;
 }
 .msgAvatar {
-  flex: none;
-  font-size: 26px;
+  position: absolute;
+  left: calc(-1 * var(--msgGutter) + 4px);
+  width: 22px;
+  font-size: 22px;
   line-height: 0;
-  padding-top: 6px;
 }
 /* 已开始运行但还没有文字：只给头像，不进占位气泡 */
 .msgPending {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
+  position: relative;
+  min-height: 30px;
   margin-bottom: 16px;
 }
 .msgPending .msgAvatar {
-  padding-top: 0;
+  top: 0;
 }
 /* 流式占位还没出字：头像与等待态的纵向位置一致，避免出字瞬间头像跳动 */
 .msgRow.avatarOnly .msgAvatar {
-  padding-top: 0;
+  top: 0;
+}
+.msgRow:not(.avatarOnly) > .msgAvatar {
+  top: 10px;
 }
 article[data-flash] .bubble,
 article[data-flash] .gallery,
@@ -746,7 +751,7 @@ article:has(.gallery:not(.single)) {
   bottom: max(15px, env(safe-area-inset-bottom));
   transform: translateX(-50%);
   z-index: 2;
-  width: min(900px, calc(100% - 44px));
+  width: min(900px, calc(100% - var(--msgGutter) * 2));
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 4px;
@@ -1823,14 +1828,19 @@ footer {
     min-height: 42px;
     padding: 9px 12px;
   }
+  main {
+    --msgGutter: 26px;
+  }
   #messages {
-    padding: 14px 12px;
+    padding: 14px var(--msgGutter);
   }
   article {
     max-width: calc(100% - 40px);
   }
   .msgAvatar {
-    font-size: 22px;
+    left: calc(-1 * var(--msgGutter) + 2px);
+    width: 18px;
+    font-size: 18px;
   }
   .bubbleRow::before {
     display: none;
@@ -1858,7 +1868,7 @@ footer {
     justify-content: flex-end;
   }
   #composer {
-    width: calc(100% - 20px);
+    width: calc(100% - var(--msgGutter) * 2);
     bottom: max(10px, env(safe-area-inset-bottom));
     padding: 9px;
     border-radius: 20px;
