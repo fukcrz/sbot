@@ -1,6 +1,6 @@
 import { useRef } from "react";
 import { useAppStore } from "../../store/appStore";
-import { formatTime } from "../../lib/utils";
+import { formatTime, plainText } from "../../lib/utils";
 import { Avatar } from "../../components/Avatar";
 import { Icon } from "../../components/Icon";
 
@@ -101,8 +101,8 @@ export function Sidebar() {
                   shown.map((b) => {
                     const m = b.lastMessage;
                     const preview = b.draft
-                      ? "草稿：" + b.draft
-                      : m?.text || b.role || "暂无消息";
+                      ? "草稿：" + plainText(b.draft)
+                      : plainText(m?.text || "") || b.role || "暂无消息";
                     return (
                       <button
                         key={b.id}
