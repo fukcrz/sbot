@@ -138,7 +138,7 @@ function MessageList({
             index={i}
             bot={bot}
             live={live}
-            thinkingLabel={waitingLabel(bot, messages[messages.length - 1])}
+            thinkingLabel={waitingLabel(messages[messages.length - 1])}
             toolsOpen={openToolsId === m.id}
             onPointerDown={() => startLongPress(m)}
             onPointerUp={cancelLongPress}
@@ -154,21 +154,20 @@ function MessageList({
       {waiting && (
         <PendingReply
           bot={bot}
-          label={waitingLabel(bot, messages[messages.length - 1])}
+          label={waitingLabel(messages[messages.length - 1])}
         />
       )}
     </>
   );
 }
 
-/** 按真实状态推导等待文案：唤醒来源 → 在跑的 Worker → 通用基础文案 */
-function waitingLabel(bot: Bot, last: MessageView | undefined): string {
+/** 按真实状态推导等待文案：只取唤醒来源；其他情况用不含动作含义的基础文案 */
+function waitingLabel(last: MessageView | undefined): string {
   const wake = last?.role === "system" ? last.wake || last.text : "";
   if (wake.startsWith("定时唤醒")) return "正在处理定时任务";
   if (wake === "心跳") return "正在处理心跳";
   if (wake === "启动检查") return "正在做启动检查";
   if (wake.startsWith("来自 ")) return "正在回复消息";
-  if (bot.workers > 0) return `有 ${bot.workers} 个 Worker 在跑`;
   return "正在琢磨";
 }
 
