@@ -1061,6 +1061,13 @@ article:has(.gallery:not(.single)) {
   overflow: hidden;
   text-align: left;
 }
+.modelGlyph {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  color: var(--muted);
+}
 .modelList .row small {
   overflow: hidden;
   text-overflow: ellipsis;
