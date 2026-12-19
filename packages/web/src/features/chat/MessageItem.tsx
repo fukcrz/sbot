@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Icon } from "../../components/Icon";
 import { Avatar } from "../../components/Avatar";
 import { Markdown } from "./Markdown";
@@ -123,7 +123,31 @@ function MessageAttachments({
   );
 }
 
+const THINKING_TEXTS = [
+  "正在琢磨",
+  "正在思考",
+  "正在理清思路",
+  "正在组织语言",
+  "正在翻阅资料",
+  "正在动手处理",
+];
+
+/** 等待文案：先只出三点，稍后再出现文案并随时间轮换 */
 export function Thinking() {
+  const [showText, setShowText] = useState(false);
+  const [textIndex, setTextIndex] = useState(0);
+  useEffect(() => {
+    const timer = setTimeout(() => setShowText(true), 700);
+    return () => clearTimeout(timer);
+  }, []);
+  useEffect(() => {
+    if (!showText) return;
+    const timer = setInterval(
+      () => setTextIndex((i) => (i + 1) % THINKING_TEXTS.length),
+      5000,
+    );
+    return () => clearInterval(timer);
+  }, [showText]);
   return (
     <div className="thinking" aria-live="polite">
       <span className="thinkingDots" aria-hidden="true">
@@ -131,7 +155,11 @@ export function Thinking() {
         <i />
         <i />
       </span>
-      <span>正在琢磨</span>
+      {showText && (
+        <span className="thinkingText" key={textIndex}>
+          {THINKING_TEXTS[textIndex]}
+        </span>
+      )}
     </div>
   );
 }

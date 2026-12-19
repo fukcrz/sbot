@@ -466,7 +466,7 @@ article.out {
 .msgAvatarSolo .msgAvatar {
   padding-top: 0;
 }
-/* 等待出字：三点脉冲与状态字，放进 Bot 气泡内 */
+/* 等待出字：三点脉冲 + 文案，放进 Bot 气泡内 */
 .thinking {
   display: flex;
   align-items: center;
@@ -475,6 +475,17 @@ article.out {
   color: var(--muted);
   font-size: 14px;
   line-height: 1.55;
+}
+.thinkingText {
+  animation: thinkingTextIn 0.24s ease-out;
+}
+@keyframes thinkingTextIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
 }
 .thinkingDots {
   display: inline-flex;
@@ -512,6 +523,9 @@ article.out {
   .thinkingDots i {
     animation: none;
     opacity: 0.55;
+  }
+  .thinkingText {
+    animation: none;
   }
 }
 article[data-flash] .bubble,
