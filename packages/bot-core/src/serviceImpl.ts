@@ -59,6 +59,7 @@ import { inheritItemsOf, providerKey, RULES_KEY, skillKey, SOUL_KEY } from "./in
 import { computeNextRun, parseSchedule } from "./schedule.ts";
 import type { SbotService, SbotServiceOptions, UploadFileInput, RegisterFileRequest } from "./service.ts";
 import { createHeartbeatTask, createRoutineTask, HEARTBEAT_TASK_NAME, ROUTINE_TASK_NAME, type TaskHost } from "./tasks.ts";
+import { parseSkillMeta } from "./skillMeta.ts";
 import {
   badRequest,
   classifyKind,
@@ -117,24 +118,6 @@ function dirsEqual(a: string, b: string): boolean {
     if (!bufA.equals(bufB)) return false;
   }
   return true;
-}
-
-function parseFrontMatter(text: string): { name?: string; description?: string } {
-  const normalized = text.replace(/\r\n/g, "\n");
-  if (!normalized.startsWith("---\n")) return {};
-  const end = normalized.indexOf("\n---", 4);
-  if (end < 0) return {};
-  const block = normalized.slice(4, end);
-  const out: { name?: string; description?: string } = {};
-  for (const line of block.split("\n")) {
-    const match = /^\s*(name|description)\s*:\s*(.+?)\s*$/.exec(line);
-    if (match) {
-      const value = match[2].replace(/^["']|["']$/g, "").trim();
-      if (match[1] === "name") out.name = value;
-      else out.description = value;
-    }
-  }
-  return out;
 }
 
 export class BotCoreService implements SbotService, CoreHost, TaskHost {
@@ -422,28 +405,7 @@ export class BotCoreService implements SbotService, CoreHost, TaskHost {
     } catch {
       return { id, name: id, description: "" };
     }
-    const front = parseFrontMatter(text);
-    const heading = text
-      .replace(/\r\n/g, "\n")
-      .split("\n")
-      .find((line) => line.trim().startsWith("# "));
-    const name = front.name || (heading ? heading.replace(/^#\s*/, "").trim() : id) || id;
-    let description = front.description ?? "";
-    if (!description) {
-      const lines = text.replace(/\r\n/g, "\n").split("\n");
-      let inFront = lines[0]?.trim() === "---";
-      for (const line of lines) {
-        const trimmed = line.trim();
-        if (inFront) {
-          if (trimmed === "---" && lines.indexOf(line) > 0) inFront = false;
-          continue;
-        }
-        if (trimmed === "" || trimmed.startsWith("#") || trimmed.startsWith("---")) continue;
-        description = trimmed;
-        break;
-      }
-    }
-    return { id, name, description: description.slice(0, 300) };
+    return parseSkillMeta(text, id);
   }
 
   private memoryNames(botId: string): string[] {
@@ -675,7 +637,7 @@ export class BotCoreService implements SbotService, CoreHost, TaskHost {
     return true;
   }
 
-  private async applyRuntimeAfterDefinitionChange(botId: string, changed: Set<string>): Promise<void> {
+  private async applyRuntimeAfterDefinitionChange(botId: string, changed: ReadonlySet<string>): Promise<void> {
     const handle = this.handles.get(botId);
     if (!handle) return;
     const bot = this.readBot(botId);
@@ -686,8 +648,8 @@ export class BotCoreService implements SbotService, CoreHost, TaskHost {
   }
 
   /** 把父级当前定义按未覆盖的 links 同步到该 Bot；返回发生变化的 scope 集合 */
-  private async reconcileChildUnlocked(childId: string): Promise<Set<string>> {
-    const changed = new Set<string>();
+  private async reconcileChildUnlocked(childId: string): Promise<Set<DefinitionScope>> {
+    const changed = new Set<DefinitionScope>();
     const childDir = this.botDirOf(childId);
     const child = readBotJson(childDir);
     if (!child || !child.id || !child.parentId) return changed;
@@ -706,7 +668,7 @@ export class BotCoreService implements SbotService, CoreHost, TaskHost {
         const childText = isFile(childFile) ? fs.readFileSync(childFile, "utf8") : "";
         if (childText !== parentText) {
           writeTextFileAtomic(childFile, parentText);
-          changed.add(key);
+          changed.add(key === SOUL_KEY ? "soul" : "rules");
         }
       } else if (key.startsWith("providers:")) {
         const providerId = key.slice("providers:".length);
@@ -777,10 +739,7 @@ export class BotCoreService implements SbotService, CoreHost, TaskHost {
       const changed = await this.reconcileChildUnlocked(childId);
       if (changed.size > 0) {
         await this.applyRuntimeAfterDefinitionChange(childId, changed);
-        for (const scope of changed) {
-          const mapped: DefinitionScope = scope === "soul" || scope === "rules" ? scope : scope === "models" ? "models" : scope === "skills" ? "skills" : "providers";
-          this.emitDefinition(childId, mapped);
-        }
+        for (const scope of changed) this.emitDefinition(childId, scope);
         this.emitBotUpdated(childId);
       }
       await this.syncDescendantsUnlocked(childId);
@@ -835,7 +794,7 @@ export class BotCoreService implements SbotService, CoreHost, TaskHost {
       writeBotJson(dir, bot);
       const changed = await this.reconcileChildUnlocked(botId);
       await this.applyRuntimeAfterDefinitionChange(botId, changed);
-      for (const scope of changed) this.emitDefinition(botId, scope === "models" ? "models" : scope === "soul" ? "soul" : scope === "rules" ? "rules" : scope === "skills" ? "skills" : "providers");
+      for (const scope of changed) this.emitDefinition(botId, scope);
       this.emitDefinition(botId, "inheritance");
       this.emitBotUpdated(botId);
       await this.syncDescendantsUnlocked(botId);
@@ -848,14 +807,14 @@ export class BotCoreService implements SbotService, CoreHost, TaskHost {
       const dir = this.botDirOf(botId);
       const bot = this.readBot(botId);
       if (!bot.links.includes(key)) throw badRequest("该项未处于继承中", "not_inherited");
-      const changed = new Set<string>();
+      const changed = new Set<DefinitionScope>();
       if (bot.overrides.includes(key)) {
         bot.overrides = bot.overrides.filter((item) => item !== key);
         writeBotJson(dir, bot);
         for (const scope of await this.reconcileChildUnlocked(botId)) changed.add(scope);
         await this.applyRuntimeAfterDefinitionChange(botId, changed);
       }
-      for (const scope of changed) this.emitDefinition(botId, scope === "models" ? "models" : scope === "soul" ? "soul" : scope === "rules" ? "rules" : scope === "skills" ? "skills" : "providers");
+      for (const scope of changed) this.emitDefinition(botId, scope);
       this.emitDefinition(botId, "inheritance");
       this.emitBotUpdated(botId);
       await this.syncDescendantsUnlocked(botId);
@@ -1056,12 +1015,8 @@ export class BotCoreService implements SbotService, CoreHost, TaskHost {
     }
   }
 
-  private async afterProvidersChangedUnlocked(botId: string, bot: StoredBot): Promise<void> {
-    const handle = this.handles.get(botId);
-    if (handle) {
-      handle.runtime.updateProviders(this.toRuntimeProviders(bot));
-      await handle.runtime.configureRoot({ modelRef: bot.modelRef, thinking: bot.thinking });
-    }
+  private async afterProvidersChangedUnlocked(botId: string): Promise<void> {
+    await this.applyRuntimeAfterDefinitionChange(botId, new Set(["providers"]));
     this.emitDefinition(botId, "providers");
     this.emitDefinition(botId, "models");
     this.emitBotUpdated(botId);
@@ -1070,8 +1025,7 @@ export class BotCoreService implements SbotService, CoreHost, TaskHost {
 
   async afterProvidersChanged(botId: string): Promise<void> {
     await this.withDefsLock(async () => {
-      const bot = this.readBot(botId);
-      await this.afterProvidersChangedUnlocked(botId, bot);
+      await this.afterProvidersChangedUnlocked(botId);
     });
   }
 
@@ -1107,7 +1061,7 @@ export class BotCoreService implements SbotService, CoreHost, TaskHost {
       };
       bot.providers.push(provider);
       writeBotJson(this.botDirOf(botId), bot);
-      await this.afterProvidersChangedUnlocked(botId, bot);
+      await this.afterProvidersChangedUnlocked(botId);
       this.bus.emit({ type: "provider.updated", botId, provider: this.providerView(bot, provider) });
       return this.providerView(bot, provider);
     });
@@ -1124,7 +1078,7 @@ export class BotCoreService implements SbotService, CoreHost, TaskHost {
       if (req.headers !== undefined) provider.headers = req.headers;
       this.markOverride(bot, providerKey(provider.id));
       writeBotJson(this.botDirOf(botId), bot);
-      await this.afterProvidersChangedUnlocked(botId, bot);
+      await this.afterProvidersChangedUnlocked(botId);
       this.bus.emit({ type: "provider.updated", botId, provider: this.providerView(bot, provider) });
       return this.providerView(bot, provider);
     });
@@ -1140,7 +1094,7 @@ export class BotCoreService implements SbotService, CoreHost, TaskHost {
       bot.links = bot.links.filter((key) => key !== providerKey(providerId));
       bot.overrides = bot.overrides.filter((key) => key !== providerKey(providerId));
       writeBotJson(this.botDirOf(botId), bot);
-      await this.afterProvidersChangedUnlocked(botId, bot);
+      await this.afterProvidersChangedUnlocked(botId);
       this.bus.emit({ type: "provider.deleted", botId, providerId });
       this.emitDefinition(botId, "inheritance");
     });
@@ -1170,7 +1124,7 @@ export class BotCoreService implements SbotService, CoreHost, TaskHost {
       }
       this.markOverride(bot, providerKey(providerId));
       writeBotJson(this.botDirOf(botId), bot);
-      await this.afterProvidersChangedUnlocked(botId, bot);
+      await this.afterProvidersChangedUnlocked(botId);
       const view = this.providerView(bot, provider);
       this.bus.emit({ type: "provider.updated", botId, provider: view });
       this.bus.emit({ type: "provider.login", botId, providerId, loginState: view.loginState });
@@ -1186,7 +1140,7 @@ export class BotCoreService implements SbotService, CoreHost, TaskHost {
       provider.apiKey = apiKey.trim();
       this.markOverride(bot, providerKey(providerId));
       writeBotJson(this.botDirOf(botId), bot);
-      await this.afterProvidersChangedUnlocked(botId, bot);
+      await this.afterProvidersChangedUnlocked(botId);
       const view = this.providerView(bot, provider);
       this.bus.emit({ type: "provider.updated", botId, provider: view });
       return view;
@@ -1212,8 +1166,9 @@ export class BotCoreService implements SbotService, CoreHost, TaskHost {
         throw badRequest(`未知登录动作：${String(action)}`);
       }
       this.bus.emit({ type: "provider.login", botId, providerId, loginState: result.loginState, ...(result.authUrl ? { authUrl: result.authUrl } : {}), ...(result.instructions ? { instructions: result.instructions } : {}) });
-      const provider = this.readBot(botId).providers.find((item) => item.id === providerId);
-      if (provider) this.bus.emit({ type: "provider.updated", botId, provider: this.providerView(this.readBot(botId), provider) });
+      const updated = this.readBot(botId);
+      const provider = updated.providers.find((item) => item.id === providerId);
+      if (provider) this.bus.emit({ type: "provider.updated", botId, provider: this.providerView(updated, provider) });
       return result;
     });
   }
@@ -1234,7 +1189,7 @@ export class BotCoreService implements SbotService, CoreHost, TaskHost {
       provider.models.push(model);
       this.markOverride(bot, providerKey(providerId));
       writeBotJson(this.botDirOf(botId), bot);
-      await this.afterProvidersChangedUnlocked(botId, bot);
+      await this.afterProvidersChangedUnlocked(botId);
       const view = this.providerView(this.readBot(botId), provider);
       this.bus.emit({ type: "provider.updated", botId, provider: view });
       return view;
@@ -1254,7 +1209,7 @@ export class BotCoreService implements SbotService, CoreHost, TaskHost {
       model.inputModalities = [...input.inputModalities];
       this.markOverride(bot, providerKey(providerId));
       writeBotJson(this.botDirOf(botId), bot);
-      await this.afterProvidersChangedUnlocked(botId, bot);
+      await this.afterProvidersChangedUnlocked(botId);
       const view = this.providerView(this.readBot(botId), provider);
       this.bus.emit({ type: "provider.updated", botId, provider: view });
       return view;
@@ -1271,7 +1226,7 @@ export class BotCoreService implements SbotService, CoreHost, TaskHost {
       if (bot.modelRef === `model:${modelId}`) bot.modelRef = "";
       this.markOverride(bot, providerKey(providerId));
       writeBotJson(this.botDirOf(botId), bot);
-      await this.afterProvidersChangedUnlocked(botId, bot);
+      await this.afterProvidersChangedUnlocked(botId);
       const view = this.providerView(this.readBot(botId), provider);
       this.bus.emit({ type: "provider.updated", botId, provider: view });
       return view;
@@ -1592,7 +1547,7 @@ export class BotCoreService implements SbotService, CoreHost, TaskHost {
         refreshed.push("definitions");
       }
       if (includes("providers", "models", "config")) {
-        await this.afterProvidersChangedUnlocked(botId, bot);
+        await this.afterProvidersChangedUnlocked(botId);
         refreshed.push("providers/models");
       }
       if (includes("routines", "all")) {
@@ -1717,8 +1672,7 @@ export class BotCoreService implements SbotService, CoreHost, TaskHost {
         notes.push(`心跳：${personHeartbeat(bot.heartbeat)}`);
       }
       writeBotJson(this.botDirOf(botId), bot);
-      await this.afterProvidersChangedUnlocked(botId, bot);
-      if (patch.model !== undefined || patch.providerId) { /* configureRoot already done */ }
+      await this.afterProvidersChangedUnlocked(botId);
       if (`${bot.heartbeat.enabled}:${bot.heartbeat.minutes}` !== heartbeatBefore) {
         await this.scheduleHeartbeatTaskUnlocked(botId, bot, true);
         this.emitDefinition(botId, "heartbeat");
@@ -1739,7 +1693,7 @@ export class BotCoreService implements SbotService, CoreHost, TaskHost {
 
   async sendBotMessage(fromBotId: string, toBotId: string, message: string): Promise<void> {
     if (fromBotId === toBotId) throw badRequest("不能给自己发消息");
-    const target = this.readBot(toBotId);
+    this.readBot(toBotId);
     const sender = this.readBot(fromBotId);
     await this.runtimeOf(toBotId).submitInput({
       text: message,
@@ -1748,7 +1702,6 @@ export class BotCoreService implements SbotService, CoreHost, TaskHost {
       wake: `来自 ${sender.name} 的消息`,
       requestId: `bot-msg:${fromBotId}:${toBotId}:${Date.now()}`,
     });
-    void target;
   }
 
   async sendFilesToUser(botId: string, input: { paths: string[]; text?: string }): Promise<Attachment[]> {
@@ -1991,7 +1944,8 @@ export class BotCoreService implements SbotService, CoreHost, TaskHost {
           bot.providers.push(provider);
           imported.push(providerKey(provider.id));
         }
-      }      const skillsRoot = path.join(dir, "skills");
+      }
+      const skillsRoot = path.join(dir, "skills");
       for (const skill of definition.skills ?? []) {
         if (!keys.includes(skillKey(skill.id))) continue;
         const sameName = this.skillDirsOf(botId).find(
@@ -2012,7 +1966,7 @@ export class BotCoreService implements SbotService, CoreHost, TaskHost {
         bot.thinking = req.applyModel.thinking;
       }
       writeBotJson(dir, bot);
-      await this.afterProvidersChangedUnlocked(botId, bot);
+      await this.afterProvidersChangedUnlocked(botId);
       if (imported.includes(SOUL_KEY)) this.emitDefinition(botId, "soul");
       if (imported.includes(RULES_KEY)) this.emitDefinition(botId, "rules");
       if ((definition.skills ?? []).length > 0) this.emitDefinition(botId, "skills");

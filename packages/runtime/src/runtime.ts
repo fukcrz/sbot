@@ -138,18 +138,19 @@ function isImageAttachment(a: Attachment): boolean {
   return /\.(png|jpe?g|gif|webp|bmp)$/.test(name);
 }
 
+const IMAGE_MIME: Record<string, string> = {
+  png: "image/png",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  gif: "image/gif",
+  webp: "image/webp",
+  bmp: "image/bmp",
+};
+
 function mimeOf(nameOrPath: string, kind?: string): string {
   if (kind && kind.includes("/")) return kind;
   const ext = nameOrPath.toLowerCase().split(".").pop() ?? "";
-  const map: Record<string, string> = {
-    png: "image/png",
-    jpg: "image/jpeg",
-    jpeg: "image/jpeg",
-    gif: "image/gif",
-    webp: "image/webp",
-    bmp: "image/bmp",
-  };
-  return map[ext] ?? "image/png";
+  return IMAGE_MIME[ext] ?? "image/png";
 }
 
 export class Runtime implements BotRuntime {
@@ -574,7 +575,7 @@ export class Runtime implements BotRuntime {
   private async allRootEntries(): Promise<EntryRecord[]> {
     const root = this.requireRoot();
     const items: EntryRecord[] = [];
-    let cursor: import("@earendil-works/pi-durable").Cursor | undefined;
+    let cursor: Cursor | undefined;
     for (let guard = 0; guard < 10_000; guard++) {
       const page = await root.entries({ order: "ascending" }, 500, cursor, ROOT);
       items.push(...page.items);
@@ -1334,11 +1335,8 @@ export class Runtime implements BotRuntime {
       });
     }
     if (partial === this.streaming.text) return;
-    if (!partial.startsWith(this.streaming.text)) {
-      // 已经由流式增量透传推进到更靠后的文本（或文本被重写）：不重复发送
-      if (this.streaming.text.startsWith(partial)) return;
-      return;
-    }
+    // 已由流式增量透传推进到更靠后的文本（或文本被重写）：不重复发送
+    if (!partial.startsWith(this.streaming.text)) return;
     const delta = partial.slice(this.streaming.text.length);
     this.streaming.text = partial;
     if (delta) {

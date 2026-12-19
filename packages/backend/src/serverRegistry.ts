@@ -1,6 +1,7 @@
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { randomBytes } from "node:crypto";
+import { badRequest, httpError, notFound } from "./errors.ts";
 import { normalizeServerUrl, type ResultServer } from "./remoteClient.ts";
 
 /**
@@ -159,7 +160,7 @@ export class ServerRegistry {
 
   async add(input: { name?: string; url: string; secret?: string }): Promise<ServerRecord> {
     const url = normalizeServerUrl(input.url);
-    if (!url) throw Object.assign(new Error("服务器地址不能为空"), { statusCode: 400, code: "BAD_REQUEST" });
+    if (!url) throw badRequest("服务器地址不能为空");
     const existing = this.duplicate(url);
     if (existing) return { ...existing };
     const record: ServerRecord = {
@@ -170,9 +171,9 @@ export class ServerRegistry {
       ...(input.secret?.trim() ? { secret: input.secret.trim() } : {}),
     };
     const info = await this.probe(record);
-    if (!info) throw Object.assign(new Error("无法连接到该服务器"), { statusCode: 502, code: "UNREACHABLE" });
+    if (!info) throw httpError(502, "无法连接到该服务器", "UNREACHABLE");
     if (info.serverId === this.selfId) {
-      throw Object.assign(new Error("这就是当前服务器"), { statusCode: 400, code: "BAD_REQUEST" });
+      throw badRequest("这就是当前服务器");
     }
     record.remoteServerId = info.serverId;
     record.name = input.name?.trim() || info.hostname || url;
@@ -183,11 +184,9 @@ export class ServerRegistry {
   }
 
   async update(id: string, patch: { name?: string; url?: string; secret?: string | null }): Promise<ServerRecord> {
-    if (id === this.selfId) {
-      throw Object.assign(new Error("当前服务器不能在列表里修改"), { statusCode: 400, code: "BAD_REQUEST" });
-    }
+    if (id === this.selfId) throw badRequest("当前服务器不能在列表里修改");
     const index = this.records.findIndex((item) => item.id === id || item.remoteServerId === id);
-    if (index < 0) throw Object.assign(new Error("服务器不存在"), { statusCode: 404, code: "NOT_FOUND" });
+    if (index < 0) throw notFound("服务器不存在");
     const current = this.records[index]!;
     const next: ServerRecord = { ...current };
     if (typeof patch.name === "string" && patch.name.trim()) next.name = patch.name.trim();
@@ -195,7 +194,7 @@ export class ServerRegistry {
       const url = normalizeServerUrl(patch.url);
       if (url !== current.url) {
         const duplicate = this.duplicate(url, current.id);
-        if (duplicate) throw Object.assign(new Error("该服务器已存在"), { statusCode: 409, code: "CONFLICT" });
+        if (duplicate) throw httpError(409, "该服务器已存在", "CONFLICT");
         next.url = url;
         delete next.remoteServerId;
       }
@@ -204,7 +203,7 @@ export class ServerRegistry {
     else if (typeof patch.secret === "string" && patch.secret.trim()) next.secret = patch.secret.trim();
     if (next.url !== current.url || next.secret !== current.secret) {
       const info = await this.probe(next);
-      if (!info) throw Object.assign(new Error("无法连接到该服务器"), { statusCode: 502, code: "UNREACHABLE" });
+      if (!info) throw httpError(502, "无法连接到该服务器", "UNREACHABLE");
       next.remoteServerId = info.serverId;
     }
     this.records[index] = next;
@@ -214,9 +213,7 @@ export class ServerRegistry {
   }
 
   async remove(id: string): Promise<void> {
-    if (id === this.selfId) {
-      throw Object.assign(new Error("当前服务器不能删除"), { statusCode: 400, code: "BAD_REQUEST" });
-    }
+    if (id === this.selfId) throw badRequest("当前服务器不能删除");
     const index = this.records.findIndex((item) => item.id === id || item.remoteServerId === id);
     if (index < 0) return;
     this.records.splice(index, 1);

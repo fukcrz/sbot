@@ -9,21 +9,11 @@ import { arr, bool, num, obj, opt, oneOf, str } from "@earendil-works/pi-schema"
 import { WorkerBotReplySignal } from "@sbot/runtime";
 import type { CoreHost } from "./host.ts";
 import { sharedBotPromptSections } from "./sharedPrompts.ts";
+import { fail, ok } from "./toolResult.ts";
 import { badRequest, isDirectory } from "./util.ts";
 
 export const WORKER_EXTENSION_NAME = "sbot-worker";
 const REPLY_KEY = "bot_reply";
-
-type ToolResult = { output: Array<{ type: "text"; text: string }>; isError?: boolean };
-
-function ok(text: string): ToolResult {
-  return { output: [{ type: "text", text }] };
-}
-
-function fail(error: unknown): ToolResult {
-  const message = error instanceof Error ? error.message : String(error);
-  return { output: [{ type: "text", text: `错误：${message}` }], isError: true };
-}
 
 function configTools(host: CoreHost, botId: string): ToolRegistration[] {
   return [

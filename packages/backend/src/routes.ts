@@ -60,6 +60,14 @@ function parseIncludeKey(value: unknown): boolean {
   return value === true || value === "1" || value === "true";
 }
 
+/** 本机路径只对声明与后端同机的客户端有效（Electron 壳提供本机路径桥）；
+ *  浏览器与经代理转发的远程请求拿到的路径不属于这台后端所在的机器。 */
+function requireLocalClient(req: FastifyRequest): void {
+  if (String(req.headers["x-sbot-client"] || "").toLowerCase() !== "local") {
+    throw badRequest("本机路径只对同机客户端有效，请改为上传文件内容", "UPLOAD_REQUIRED");
+  }
+}
+
 function parseKeys(value: unknown): string[] | undefined {
   if (value === undefined || value === null || value === "") return undefined;
   if (Array.isArray(value)) return value.map((v) => String(v)).filter((v) => v.length > 0);
@@ -335,12 +343,7 @@ export function registerRoutes(app: FastifyInstance, service: SbotService): void
     if (typeof body.text !== "string") throw badRequest("text 必须是字符串");
     if (body.attachments !== undefined && !Array.isArray(body.attachments)) throw badRequest("attachments 必须是数组");
     if (body.quoteMessageId !== undefined && typeof body.quoteMessageId !== "string") throw badRequest("quoteMessageId 必须是字符串");
-    // 本机路径只对声明与后端同机的客户端有效（Electron 壳提供本机路径桥）；
-    // 浏览器与经代理转发的远程请求拿到的路径不属于这台后端所在的机器。
-    const localClient = String(req.headers["x-sbot-client"] || "").toLowerCase() === "local";
-    if (!localClient && body.attachments?.some((item) => item?.type === "local-path")) {
-      throw badRequest("本机路径只对同机客户端有效，请改为上传文件内容", "UPLOAD_REQUIRED");
-    }
+    if (body.attachments?.some((item) => item?.type === "local-path")) requireLocalClient(req);
     const result = await service.sendMessage(req.params.botId, body);
     req.log.info({ botId: req.params.botId, messageId: result.messageId, attachments: body.attachments?.length ?? 0, quoteMessageId: body.quoteMessageId }, "message accepted");
     return result;
@@ -367,9 +370,7 @@ export function registerRoutes(app: FastifyInstance, service: SbotService): void
     const body = requireObject(req.body, "请求体");
     const path = requireString(body.path, "path");
     // 与发消息一致：本机路径只接受声明同机的客户端，否则必须先上传文件内容
-    if (String(req.headers["x-sbot-client"] || "").toLowerCase() !== "local") {
-      throw badRequest("本机路径只对同机客户端有效，请改为上传文件内容", "UPLOAD_REQUIRED");
-    }
+    requireLocalClient(req);
     const input = {
       path,
       copy: body.copy === true,

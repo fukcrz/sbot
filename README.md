@@ -61,7 +61,8 @@ npm run desktop         # Electron 客户端（自动启动或复用本地后端
 ```bash
 npm run typecheck       # 全部包类型检查（typecheck 脚本存在则执行）
 npm run build           # 构建前端（packages/web/dist）
-npm test -w @sbot/runtime  # runtime 包单元测试（tsx --test）
+npm test -w @sbot/runtime    # runtime 包单元测试（tsx --test）
+npm test -w @sbot/bot-core  # bot-core 包单元测试（tsx --test）
 ```
 
 数据默认存于 `./sbot-data`，后端启动时加载其中所有 Bot 并恢复；详见 [docs/验收记录.md](docs/验收记录.md) 中已验证与未覆盖的范围。

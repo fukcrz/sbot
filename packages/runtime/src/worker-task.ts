@@ -5,9 +5,11 @@ import type {
   AgentChange,
   Conversation,
   ConversationId,
+  Extension,
   RegistrySnapshot,
   TaskId,
   TaskRuntime,
+  ToolRegistration,
   Tx,
 } from "@earendil-works/pi-durable";
 import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
@@ -69,8 +71,8 @@ export interface WorkerAnchorResult {
 }
 
 export interface AgentSelection {
-  extensions: import("@earendil-works/pi-durable").Extension[];
-  tools: import("@earendil-works/pi-durable").ToolRegistration[];
+  extensions: Extension[];
+  tools: ToolRegistration[];
 }
 
 export interface WorkerAnchorHost {
@@ -80,7 +82,7 @@ export interface WorkerAnchorHost {
   lastAssistantText(workerId: string): Promise<string | undefined>;
 }
 
-export function registerWorkerMeta(
+export async function registerWorkerMeta(
   tx: Tx,
   meta: {
     conversationId: string;
@@ -90,33 +92,29 @@ export function registerWorkerMeta(
     createdAt?: string;
   },
 ): Promise<void> {
-  return (async () => {
-    const draft = await tx.doc(WorkerIndexDoc);
-    const workers = (draft.workers ?? {}) as Record<string, JsonValue>;
-    const existing = workers[meta.conversationId] as unknown as WorkerMeta | undefined;
-    const now = new Date().toISOString();
-    workers[meta.conversationId] = {
-      ...(existing ?? {}),
-      conversationId: meta.conversationId,
-      title: meta.title ?? existing?.title ?? "Worker",
-      anchorTaskId: meta.anchorTaskId,
-      createdAt: meta.createdAt ?? existing?.createdAt ?? now,
-      updatedAt: now,
-      ...(meta.cwd ?? existing?.cwd ? { cwd: meta.cwd ?? existing?.cwd } : {}),
-    };
-    draft.workers = workers;
-  })();
+  const draft = await tx.doc(WorkerIndexDoc);
+  const workers = (draft.workers ?? {}) as Record<string, JsonValue>;
+  const existing = workers[meta.conversationId] as unknown as WorkerMeta | undefined;
+  const now = new Date().toISOString();
+  workers[meta.conversationId] = {
+    ...(existing ?? {}),
+    conversationId: meta.conversationId,
+    title: meta.title ?? existing?.title ?? "Worker",
+    anchorTaskId: meta.anchorTaskId,
+    createdAt: meta.createdAt ?? existing?.createdAt ?? now,
+    updatedAt: now,
+    ...(meta.cwd ?? existing?.cwd ? { cwd: meta.cwd ?? existing?.cwd } : {}),
+  };
+  draft.workers = workers;
 }
 
-export function updateWorkerMetaStatus(tx: Tx, conversationId: string, status: string): Promise<void> {
-  return (async () => {
-    const draft = await tx.doc(WorkerIndexDoc);
-    const workers = (draft.workers ?? {}) as Record<string, JsonValue>;
-    const existing = workers[conversationId] as unknown as WorkerMeta | undefined;
-    if (!existing) return;
-    workers[conversationId] = { ...existing, lastStatus: status, updatedAt: new Date().toISOString() };
-    draft.workers = workers;
-  })();
+export async function updateWorkerMetaStatus(tx: Tx, conversationId: string, status: string): Promise<void> {
+  const draft = await tx.doc(WorkerIndexDoc);
+  const workers = (draft.workers ?? {}) as Record<string, JsonValue>;
+  const existing = workers[conversationId] as unknown as WorkerMeta | undefined;
+  if (!existing) return;
+  workers[conversationId] = { ...existing, lastStatus: status, updatedAt: new Date().toISOString() };
+  draft.workers = workers;
 }
 
 function buildReportText(input: {

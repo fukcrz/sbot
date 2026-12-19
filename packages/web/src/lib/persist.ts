@@ -39,6 +39,19 @@ export function saveUi(state: UiState): void {
   }
 }
 
+/** 从 store 状态提取持久化的纯 UI 字段 */
+export function uiStateOf(state: {
+  currentServerId: string;
+  servers: Array<{ id: string; active: string }>;
+  collapsed: string[];
+}): UiState {
+  return {
+    currentServerId: state.currentServerId,
+    active: Object.fromEntries(state.servers.map((server) => [server.id, server.active])),
+    collapsed: state.collapsed,
+  };
+}
+
 export function prefsPayload(theme: ThemeMode, settings: SettingsPrefs): ClientPrefs {
   return { theme, settings: settings as unknown as Record<string, unknown> };
 }

@@ -2,6 +2,7 @@ import type { BotSummary, Server, SettingsPrefs, ThemeMode, WatchEvent } from ".
 import type { ServerView } from "@sbot/protocol";
 import type { StoreGet, StoreSet } from "./types";
 import {
+  errorText,
   findBot,
   findServer,
   locateBot,
@@ -13,9 +14,8 @@ import {
   upsertMessage,
 } from "./helpers";
 import * as api from "../api/client";
-import { errorText } from "./helpers";
 import { openWatch, type WatchHandle, type WatchHandlers } from "../api/watch";
-import { loadUi, prefsPayload, saveUi } from "../lib/persist";
+import { loadUi, prefsPayload, saveUi, uiStateOf } from "../lib/persist";
 
 /** 后端下发的服务器条目 → 客户端 Server。bots 由连接后加载，纯 UI 状态（active/collapsed）留在浏览器。 */
 function toServer(view: ServerView, previous: Server | undefined, ui: { active: Record<string, string> }): Server {
@@ -55,12 +55,7 @@ export function createServerActions(set: StoreSet, get: StoreGet) {
 
   /** 只保存纯前端状态；服务器列表与偏好由后端持有 */
   const persistUi = () => {
-    const state = get();
-    saveUi({
-      currentServerId: state.currentServerId,
-      active: Object.fromEntries(state.servers.map((server) => [server.id, server.active])),
-      collapsed: state.collapsed,
-    });
+    saveUi(uiStateOf(get()));
   };
 
   const refreshBotSummary = async (serverId: string, botId: string) => {

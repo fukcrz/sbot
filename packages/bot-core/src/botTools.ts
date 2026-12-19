@@ -7,18 +7,8 @@ import { THINKING_LEVELS, type StoredBot } from "./botData.ts";
 import type { CoreHost } from "./host.ts";
 import { knowledgeText } from "./knowledge.ts";
 import { sharedBotPromptSections } from "./sharedPrompts.ts";
+import { fail, ok } from "./toolResult.ts";
 import { badRequest, isDirectory } from "./util.ts";
-
-type ToolResult = { output: Array<{ type: "text"; text: string }>; isError?: boolean };
-
-function ok(text: string): ToolResult {
-  return { output: [{ type: "text", text }] };
-}
-
-function fail(error: unknown): ToolResult {
-  const message = error instanceof Error ? error.message : String(error);
-  return { output: [{ type: "text", text: `错误：${message}` }], isError: true };
-}
 
 function readIfPresent(file: string): string | undefined {
   try {

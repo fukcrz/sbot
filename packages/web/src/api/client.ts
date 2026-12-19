@@ -51,16 +51,6 @@ export interface ServerRef {
   local: boolean;
 }
 
-export function serverBase(_url?: string): string {
-  return window.location.origin;
-}
-
-export function normalizeServerUrl(input: string): string {
-  const value = input.trim();
-  if (!value) return "";
-  const withScheme = /^https?:\/\//i.test(value) ? value : `http://${value}`;
-  return withScheme.replace(/\/+$/, "");
-}
 
 /** 后端返回的资源相对路径 → 本客户端可访问的绝对 URL（本地同源，远程走代理） */
 export function absoluteUrl(server: ServerRef, path: string): string {
