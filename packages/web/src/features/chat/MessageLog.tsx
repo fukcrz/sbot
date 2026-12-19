@@ -3,7 +3,7 @@ import { useAppStore } from "../../store/appStore";
 import { dayStamp } from "../../lib/utils";
 import { Avatar } from "../../components/Avatar";
 import { Icon } from "../../components/Icon";
-import { MessageItem } from "./MessageItem";
+import { MessageItem, Thinking } from "./MessageItem";
 import { useMessageInteractions } from "./useMessageInteractions";
 import type { Bot, MessageView, PreviewItem, Server } from "../../types";
 
@@ -124,7 +124,7 @@ function MessageList({
     <>
       <div className="stamp">{dayStamp(messages[0].time)}</div>
       {messages.map((m, i) => {
-        // 头像只在 Bot 需要露面时出现在末尾那一条：正在干活，或刚提问在等你回答
+        // 头像只在 Bot 需要露面时出现在末尾那一条：正在干活还没出字，或刚提问在等你回答
         const live =
           m.role === "bot" &&
           i === messages.length - 1 &&
@@ -151,10 +151,11 @@ function MessageList({
         );
       })}
       {waiting && (
-        <div className="msgPending" aria-live="polite">
+        <div className="msgPending">
           <span className="msgAvatar">
             <Avatar bot={bot} status={bot.status} />
           </span>
+          <Thinking />
         </div>
       )}
     </>

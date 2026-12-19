@@ -123,6 +123,19 @@ function MessageAttachments({
   );
 }
 
+export function Thinking() {
+  return (
+    <div className="thinking" aria-live="polite">
+      <span className="thinkingDots" aria-hidden="true">
+        <i />
+        <i />
+        <i />
+      </span>
+      <span>正在琢磨</span>
+    </div>
+  );
+}
+
 export interface MessageItemProps {
   message: MessageView;
   index: number;
@@ -181,11 +194,12 @@ export function MessageItem({
     >
       {m.wake && <div className="wake">{m.wake}</div>}
       {m.role === "bot" && m.streaming && !m.text ? (
-        // 起跑但还没出字：只出头像，不出空气泡
+        // 起跑但还没出字：头像 + 动态点，不出空气泡
         <div className="msgRow avatarOnly">
           <span className="msgAvatar">
             <Avatar bot={bot} status={bot.status} />
           </span>
+          <Thinking />
         </div>
       ) : (
         m.text &&
@@ -195,8 +209,14 @@ export function MessageItem({
             <span>{m.text}</span>
           </div>
         ) : (
-          <div className={m.role === "bot" && !live ? "msgRow noAvatar" : "msgRow"}>
-            {live && (
+          <div
+            className={
+              m.role === "bot" && !(live && m.question && !m.question.answered)
+                ? "msgRow noAvatar"
+                : "msgRow"
+            }
+          >
+            {live && m.question && !m.question.answered && (
               <span className="msgAvatar">
                 <Avatar bot={bot} status={bot.status} />
               </span>
