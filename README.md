@@ -11,7 +11,7 @@ packages/
 ├── protocol/    前后端共享的请求、响应与 watch 事件类型
 ├── runtime/     单个 Bot 的 Pi Durable Harness、模型接线、用量采集、Worker 生命周期
 ├── bot-core/    Bot 定义、继承、工具、Routine 与服务编排
-├── backend/     HTTP API、watch、附件与静态资源
+├── backend/     HTTP API、watch 汇聚、多后端代理、偏好与服务器登记、附件与静态资源
 ├── web/         Web 界面
 └── desktop/     Windows/Electron 客户端壳（见 packages/desktop/README.md）
 ```
@@ -22,7 +22,9 @@ packages/
 
 ```text
 sbot-data/
-├── server.json
+├── server.json           本机后端 serverId 与创建时间
+├── servers.json          已登记的远程后端（地址、secret、顺序）
+├── client-prefs.json     客户端偏好（theme、settings）
 └── bots/<bot-id>/
     ├── runtime.sqlite    该 Bot 与其 Worker 的 Durable 存储
     ├── bot.json          身份、供应商、模型、继承、Routine、附件索引
@@ -59,6 +61,7 @@ npm run desktop         # Electron 客户端（自动启动或复用本地后端
 ```bash
 npm run typecheck       # 全部包类型检查（typecheck 脚本存在则执行）
 npm run build           # 构建前端（packages/web/dist）
+npm test -w @sbot/runtime  # runtime 包单元测试（tsx --test）
 ```
 
 数据默认存于 `./sbot-data`，后端启动时加载其中所有 Bot 并恢复；详见 [docs/验收记录.md](docs/验收记录.md) 中已验证与未覆盖的范围。

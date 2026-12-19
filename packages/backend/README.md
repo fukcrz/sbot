@@ -28,12 +28,15 @@ npm run dev:backend    # 根目录执行，等同 npm run dev -w @sbot/backend
 - `src/index.ts`：可执行入口与 `startBackend(options)`；创建 service（测试可注入 `service`）、启动应用、监听，信号退出时先关应用再 `service.stop()`。
 - `src/app.ts`：`createApp(service, options)`；Fastify 应用、CORS、multipart、鉴权 `onRequest` 钩子、`/api/health`、静态托管与 SPA 回退、日志序列化（脱敏）与 watch 挂载；导出 `resolveOptions`、`redactSecretInUrl` 等。
 - `src/routes.ts`：全部 HTTP 路由，按 `docs/接口契约.md` 解析请求体/查询参数并调用 `SbotService`；文件下载按 `Range` 返回 206/416，支持 `download=1`。
-- `src/watch.ts`：`GET /api/watch` WebSocket（`ws` 无 server 模式，挂在 HTTP `upgrade`）；`since` 续传、`resync` 通知、30s ping、1MB 单条上限、与 service 订阅联动。
-- `src/mime.ts`：扩展名/MIME 推断与文件流（Range）；`src/errors.ts`：错误映射（`statusCode`/已知 `code` → 4xx；5xx 统一 `{ error: "internal_error" }`）。
+- `src/watchAggregate.ts`：`GET /api/watch` 单连接汇聚（`ws` 无 server 模式，挂在 HTTP `upgrade`）；本机与各远程后端事件带 `serverId`，控制帧 `servers`/`server.status`/`resync`，`since` 续传、30s ping、1MB 单条上限，并维持对各远程 `/api/watch` 的订阅与重连。
+- `src/serverRegistry.ts`、`src/serverRoutes.ts`、`src/remoteClient.ts`：多后端登记表（`dataDir/servers.json`）、`/api/servers` 与 `/api/remote/:serverId` 代理（注入 secret、透传字节流与 `Range`、重组 multipart）。
+- `src/prefs.ts`：`GET|PUT /api/prefs`，偏好落在 `dataDir/client-prefs.json`。
+- `src/mime.ts`：扩展名/MIME 推断与文件流（Range）；`src/errors.ts`：错误映射（`statusCode`/已知 `code` → 4xx，无 `code` 的 5xx 统一 `{ error: "internal_error" }`，带 `code` 的 5xx 原样返回）。
 
 ## 行为要点
 
 - 请求体 JSON 上限 10MB；multipart 单文件 50MB、最多 20 文件、50 字段；超出返回 4xx 错误。
+- 多后端：除本机自身外，已登记的远程后端可通过 `/api/remote/:serverId/api/...` 代理访问；客户端只连一条 `/api/watch`，事件用 `serverId` 区分。
 - 访问日志使用 `req` 序列化把 URL 查询串中的 `secret` 参数值替换为 `***`，不记录 `Authorization` 头与请求体；错误日志不携带凭据。
 - SPA 回退只对非 `/api/` 的 GET/HEAD 生效并带 `Cache-Control: no-cache`；`/api/*` 未命中返回 404 JSON；静态目录 `wildcard: true` 动态读取文件（重建前端后无需重启后端）。
 - CORS 默认仅允许 `http://127.0.0.1:37458` 与 `http://localhost:37458`（Vite 开发源），方法包含 GET/POST/PUT/PATCH/DELETE/OPTIONS，允许 `Authorization`/`Content-Type`。

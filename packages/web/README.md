@@ -11,7 +11,7 @@ Sbot 的 Web 前端，交互、布局与样式与既有设计保持一致。数�
 
 ## 运行
 
-开发服务固定监听 `http://127.0.0.1:37458/`，默认连接本机后端 `http://127.0.0.1:37459`（可在设置 → 服务器修改）。
+开发服务固定监听 `http://127.0.0.1:37458/`，`/api`（含 `/api/watch` WebSocket）代理到本机后端 `http://127.0.0.1:37459`，需同时运行 `npm run dev:backend`。
 
 ```bash
 npm install --include=dev
@@ -20,7 +20,7 @@ npm run build
 npm run typecheck
 ```
 
-生产构建由后端同源托管，默认连接当前页面来源。
+生产构建由后端同源托管，客户端只与自己直连的后端（当前页面 origin）通信；远程后端由直连后端通过 `/api/remote/:serverId` 代理并在同一条 watch 上汇聚事件。
 
 ## 目录
 
@@ -49,11 +49,11 @@ src/
 
 ## 本地存储
 
-`localStorage["sbot.client.v1"]` 只保存客户端偏好：`servers`（连接 id/名称/地址/密钥）、`currentServerId`、`theme`、`settings`。Bot、消息、面板数据全部来自后端，不落地到浏览器。
+`localStorage["sbot.ui.v1"]` 只存纯前端 UI 状态：`currentServerId`、各服务器选中的 Bot（`active`）、折叠分组（`collapsed`）。服务器列表与远程凭据来自 `/api/servers`，`theme` 与 `settings` 偏好来自 `/api/prefs`；Bot、消息与面板数据全部来自后端，不落地到浏览器。
 
 ## 当前状态
 
 - Bot、消息、流式事件、定义文件、记忆、Skill、Routine、心跳、供应商与模型、继承、导入导出、附件、用量统计均对接后端接口。
 - 原型的页面内假数据、定时器流式回复与写死的用量图表已全部移除。
+- 多后端（服务器列表、远程代理、watch 汇聚、直连后端保存的偏好）已接入；客户端不存服务器信息与远程凭据。
 - Electron 桌面壳可注入 `window.sbotDesktop.getPathForFile(file)` 提供本机绝对路径；存在时附件以 `local-path` 提交，并结合设置项 `copyFiles` 决定是否复制。
-- 实现假设与接口偏差记录见仓库 `.tmp/web/notes.md`（临时目录，不入库）。
