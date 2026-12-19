@@ -123,31 +123,19 @@ function MessageAttachments({
   );
 }
 
-const THINKING_TEXTS = [
-  "正在琢磨",
-  "正在思考",
-  "正在理清思路",
-  "正在组织语言",
-  "正在翻阅资料",
-  "正在动手处理",
-];
-
-/** 等待文案：先只出三点，稍后再出现文案并随时间轮换 */
-export function Thinking() {
+/** 等待文案：先只出三点，稍后按真实状态出文案；基础文案等太久时换成长时间等待提示 */
+export function Thinking({ label = "正在琢磨" }: { label?: string }) {
   const [showText, setShowText] = useState(false);
-  const [textIndex, setTextIndex] = useState(0);
+  const [longWait, setLongWait] = useState(false);
   useEffect(() => {
-    const timer = setTimeout(() => setShowText(true), 700);
-    return () => clearTimeout(timer);
+    const show = setTimeout(() => setShowText(true), 700);
+    const slow = setTimeout(() => setLongWait(true), 12000);
+    return () => {
+      clearTimeout(show);
+      clearTimeout(slow);
+    };
   }, []);
-  useEffect(() => {
-    if (!showText) return;
-    const timer = setInterval(
-      () => setTextIndex((i) => (i + 1) % THINKING_TEXTS.length),
-      5000,
-    );
-    return () => clearInterval(timer);
-  }, [showText]);
+  const text = longWait && label === "正在琢磨" ? "还在处理中" : label;
   return (
     <div className="thinking" aria-live="polite">
       <span className="thinkingDots" aria-hidden="true">
@@ -156,8 +144,8 @@ export function Thinking() {
         <i />
       </span>
       {showText && (
-        <span className="thinkingText" key={textIndex}>
-          {THINKING_TEXTS[textIndex]}
+        <span className="thinkingText" key={text}>
+          {text}
         </span>
       )}
     </div>
@@ -170,6 +158,8 @@ export interface MessageItemProps {
   bot: Bot;
   /** 这一条是末尾消息，Bot 正在运行或刚提问等待回答时由它挂头像 */
   live: boolean;
+  /** 等待出字时的状态文案，按真实状态推导 */
+  thinkingLabel: string;
   toolsOpen: boolean;
   onPointerDown: () => void;
   onPointerUp: () => void;
@@ -186,6 +176,7 @@ export function MessageItem({
   index,
   bot,
   live,
+  thinkingLabel,
   toolsOpen,
   onPointerDown,
   onPointerUp,
@@ -228,7 +219,7 @@ export function MessageItem({
         <div className="msgRow">
           <div className="bubbleRow">
             <div className="bubble">
-              <Thinking />
+              <Thinking label={thinkingLabel} />
             </div>
           </div>
         </div>
