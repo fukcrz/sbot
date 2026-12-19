@@ -17,11 +17,12 @@ export function registerFileRoutes(app: FastifyInstance, service: SbotService): 
     const path = requireString(body.path, "path");
     // 与发消息一致：本机路径只接受声明同机的客户端，否则必须先上传文件内容
     requireLocalClient(req);
+    const size = typeof body.size === "number" ? body.size : typeof body.size === "string" && body.size.trim() !== "" ? Number(body.size) : NaN;
     const input = {
       path,
       copy: body.copy === true,
       name: typeof body.name === "string" ? body.name : undefined,
-      size: Number.isFinite(Number(body.size)) ? Number(body.size) : undefined,
+      size: Number.isFinite(size) ? size : undefined,
       kind: typeof body.kind === "string" ? body.kind : undefined,
     };
     return service.registerFile(req.params.botId, input);

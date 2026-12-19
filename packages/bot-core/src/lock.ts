@@ -23,8 +23,8 @@ function processAlive(pid: number): boolean {
   }
 }
 
-/** 读锁文件的持有者。无法解析内容也算存活：宁可拒绝启动，也不要在对方可能正在写库时接管。
- *  只有内容里的 pid 确认已退出，或读了多次仍不可解析且文件很久没变动，才当作陈旧。
+/** 读锁文件的持有者。只有内容里的 pid 确认已退出才当作陈旧；
+ *  无法解析内容时视为仍被持有（宁可拒绝启动，也不要接管可能正在写库的进程）。
  */
 function readOwner(file: string): { alive: boolean; pid?: number } {
   try {

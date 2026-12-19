@@ -85,15 +85,20 @@ export class StreamProjector {
     if (!initial && !live?.run && !live?.generation && this.streaming) {
       const stream = this.streaming;
       this.streaming = null;
-      this.host.emit({
-        type: "message.done",
-        botId: this.host.botId,
-        messageId: stream.pendingId,
-        message: { id: stream.pendingId, time: iso(), role: "bot", kind: "message", text: "", streaming: false },
-      });
+      this.emitStreamCleared(stream.pendingId);
     }
     this.handleRunFailure(live, initial);
     this.host.onViewHandled(initial, busy);
+  }
+
+  /** 清除流式占位气泡：发一条空文本的 message.done，让客户端替换掉占位 */
+  private emitStreamCleared(pendingId: string): void {
+    this.host.emit({
+      type: "message.done",
+      botId: this.host.botId,
+      messageId: pendingId,
+      message: { id: pendingId, time: iso(), role: "bot", kind: "message", text: "", streaming: false },
+    });
   }
 
   /** 模型流式文本增量（models.streamSimple 包装层透传）：只投影 Bot 主会话。 */
@@ -166,12 +171,7 @@ export class StreamProjector {
         }
       } else if (stream && !initial) {
         // 流式片段最终不是用户可见消息（工具调用中间文本 / 失败 / 中止）：清掉流式气泡
-        this.host.emit({
-          type: "message.done",
-          botId: this.host.botId,
-          messageId: stream.pendingId,
-          message: { id: stream.pendingId, time: iso(), role: "bot", kind: "message", text: "", streaming: false },
-        });
+        this.emitStreamCleared(stream.pendingId);
       }
       return;
     }

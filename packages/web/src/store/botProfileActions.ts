@@ -2,6 +2,7 @@ import type { BotSummary, ThinkingLevel } from "../types";
 import type { ProfileFields } from "./types";
 import type { BotEnv } from "./botContext";
 import { findBot, findServer, locateBot, mergeSummary, newBot, serverRef } from "./helpers";
+import { removeBotFromServer } from "./serverState";
 import * as api from "../api/client";
 
 /** Bot 的创建、资料、删除、定义文件、心跳与记忆文件 */
@@ -68,13 +69,7 @@ export function createBotProfileActions(env: BotEnv) {
       let nextId = "";
       set((s) => {
         const srv = findServer(s, located.serverId);
-        if (srv) {
-          const index = srv.bots.findIndex((b) => b.id === botId);
-          if (index >= 0) srv.bots.splice(index, 1);
-          if (srv.active === botId)
-            srv.active = srv.bots[Math.min(index, srv.bots.length - 1)]?.id || "";
-          nextId = srv.active;
-        }
+        if (srv) nextId = removeBotFromServer(srv, botId);
         delete s.inheritDrafts[botId];
         delete s.exportDrafts[botId];
         for (const key of Object.keys(s.definitionItems)) {

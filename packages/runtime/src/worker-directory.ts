@@ -59,11 +59,8 @@ export class WorkerDirectory {
   async list(): Promise<WorkerInfo[]> {
     const harness = this.host.requireHarness();
     const workers = await this.workers(harness);
-    const infos: WorkerInfo[] = [];
-    for (const [conversationId, meta] of workers) {
-      if (this.host.isPendingDelete(conversationId)) continue;
-      infos.push(await this.infoOf(harness, meta));
-    }
+    const active = [...workers].filter(([conversationId]) => !this.host.isPendingDelete(conversationId));
+    const infos = await Promise.all(active.map(([, meta]) => this.infoOf(harness, meta)));
     infos.sort((a, b) => (b.lastActiveAt ?? "").localeCompare(a.lastActiveAt ?? ""));
     return infos;
   }

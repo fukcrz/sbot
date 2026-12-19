@@ -17,7 +17,6 @@ export function createServerConnection(
   handleWatchEvent: WatchEventHandler,
 ) {
   let watch: WatchHandle | null = null;
-  let seq = 0;
   let started = false;
   const inflight = new Set<string>();
 
@@ -64,9 +63,14 @@ export function createServerConnection(
       persistUi();
       const state = get();
       const srv = findServer(state, serverId);
-      if (srv && srv.id === state.currentServerId && !srv.active) {
-        const target = srv.bots[0]?.id;
-        if (target) get().selectBot(target);
+      if (srv && srv.id === state.currentServerId) {
+        if (!srv.active) {
+          const target = srv.bots[0]?.id;
+          if (target) get().selectBot(target);
+        } else {
+          const bot = findBot(state, serverId, srv.active);
+          if (bot && !bot.messagesLoaded) void get().loadMessages(srv.active);
+        }
       }
     } catch {
       set((s) => {
@@ -106,9 +110,15 @@ export function createServerConnection(
     }
   };
 
+  /** 重新拉取服务器列表与当前服务器的已加载数据；不动 watch 的续传游标 */
+  const resyncCurrent = async () => {
+    await refreshAll();
+    const current = get().currentServerId;
+    if (current) await resyncServer(current);
+  };
+
   const handlers: WatchHandlers = {
     onEvent: (serverId, event) => {
-      if (typeof event.seq === "number") seq = Math.max(seq, event.seq);
       handleWatchEvent(serverId, event);
     },
     onServers: (views) => applyServers(views),
@@ -121,13 +131,11 @@ export function createServerConnection(
       if (online) void loadBots(serverId);
     },
     onResync: (serverId) => {
-      if (!serverId) {
-        seq = 0;
-        watch?.setSince(0);
-        void refreshAll();
-        return;
-      }
-      void resyncServer(serverId);
+      if (serverId) void resyncServer(serverId);
+      else void resyncCurrent();
+    },
+    onReconnect: () => {
+      void resyncCurrent();
     },
     onOnline: (online) => {
       if (!online) {
@@ -140,7 +148,7 @@ export function createServerConnection(
 
   const connect = async () => {
     if (watch) return;
-    watch = openWatch(seq, handlers);
+    watch = openWatch(0, handlers);
     await refreshAll();
     try {
       const prefs = await api.loadPrefs();

@@ -1,12 +1,12 @@
 import type { ProviderAuthMethod, ProviderView } from "../types";
 import type { ModelFields, ProviderDraft, ProviderEditFields } from "./types";
 import type { BotEnv, LoginAction } from "./botContext";
-import { findBot, mergeSummary, serverRef } from "./helpers";
+import { findBot, mergeSummary, removeProviderFromBot, serverRef } from "./helpers";
 import * as api from "../api/client";
 
 /** 供应商、模型与登录流程（全部作用于当前选中的 Bot） */
 export function createProviderActions(env: BotEnv) {
-  const { set, get, fail, ctx, replaceProvider, applyLoginResult } = env;
+  const { set, fail, ctx, replaceProvider, applyLoginResult } = env;
 
   const runLoginAction = async (
     providerId: string,
@@ -39,7 +39,7 @@ export function createProviderActions(env: BotEnv) {
           s.providerId = provider.id;
           s.modal = null;
         });
-        await get().loadProviders(c.bot.id);
+        replaceProvider(c.serverId, c.bot.id, provider);
         return provider;
       } catch (error) {
         fail(error);
@@ -72,17 +72,11 @@ export function createProviderActions(env: BotEnv) {
     deleteProvider: async (providerId: string) => {
       const c = ctx();
       if (!c) return;
-      const removed = c.bot.providers.find((p) => p.id === providerId);
       try {
         await api.deleteProvider(serverRef(c.server), c.bot.id, providerId);
-        const modelIds = new Set((removed?.models || []).map((m) => m.id));
         set((s) => {
           const bot = findBot(s, c.serverId, c.bot.id);
-          if (bot) {
-            bot.providers = bot.providers.filter((p) => p.id !== providerId);
-            if (bot.modelRef.startsWith("model:") && modelIds.has(bot.modelRef.slice(6)))
-              bot.modelRef = "";
-          }
+          if (bot) removeProviderFromBot(bot, providerId);
           if (s.providerId === providerId) s.providerId = null;
           s.modal = null;
           s.panelPath = s.panelPath.filter((key) => key !== "provider");

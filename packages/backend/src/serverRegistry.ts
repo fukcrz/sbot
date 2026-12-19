@@ -52,6 +52,7 @@ export class ServerRegistry {
   private records: ServerRecord[] = [];
   private readonly probes = new Map<string, { at: number; info: ResultServer | null }>();
   private readonly listeners = new Set<() => void>();
+  private flushChain: Promise<void> = Promise.resolve();
 
   constructor(dataDir: string, options: { selfName?: string; selfSecret?: string } = {}) {
     this.file = join(resolve(dataDir), "servers.json");
@@ -112,12 +113,17 @@ export class ServerRegistry {
     }
   }
 
-  private async flush(): Promise<void> {
-    await mkdir(dirname(this.file), { recursive: true });
-    const payload: RegistryFile = { version: 1, servers: this.records.map(({ self: _self, ...rest }) => rest) };
-    const tmp = `${this.file}.tmp`;
-    await writeFile(tmp, `${JSON.stringify(payload, null, 2)}\n`, "utf8");
-    await rename(tmp, this.file);
+  /** 落盘串行执行，避免并发 rename 互相覆盖；临时文件名唯一 */
+  private flush(): Promise<void> {
+    const run = this.flushChain.then(async () => {
+      await mkdir(dirname(this.file), { recursive: true });
+      const payload: RegistryFile = { version: 1, servers: this.records.map(({ self: _self, ...rest }) => rest) };
+      const tmp = `${this.file}.${randomBytes(4).toString("hex")}.tmp`;
+      await writeFile(tmp, `${JSON.stringify(payload, null, 2)}\n`, "utf8");
+      await rename(tmp, this.file);
+    });
+    this.flushChain = run.catch(() => undefined);
+    return run;
   }
 
   /** 全部条目，本机自身排在最前 */
@@ -164,12 +170,6 @@ export class ServerRegistry {
     }
     this.probes.set(key, { at: now, info });
     return info;
-  }
-
-  /** 远程条目在线状态（探测失败的远程条目仍在列表里，标记离线） */
-  async isOnline(record: ServerRecord): Promise<boolean> {
-    if (record.self) return true;
-    return (await this.probe(record)) !== null;
   }
 
   private duplicate(url: string, exceptId?: string): ServerRecord | undefined {
@@ -224,7 +224,10 @@ export class ServerRegistry {
       if (!info) throw httpError(502, "无法连接到该服务器", "UNREACHABLE");
       next.remoteServerId = info.serverId;
     }
-    this.records[index] = next;
+    // probe 期间列表可能已被增删/移动，按 id 重新定位
+    const target = this.records.findIndex((item) => item.id === current.id);
+    if (target < 0) throw notFound("服务器不存在");
+    this.records[target] = next;
     await this.flush();
     this.emitChange();
     return { ...next };

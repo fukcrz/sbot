@@ -47,7 +47,7 @@ export class PendingDeleteStore {
   /** 清理成功后从内存集合与持久化文件移除 */
   clear(conversationId: string): void {
     this.pending.delete(conversationId);
-    this.writeFile(this.readFile().filter((id) => id !== conversationId));
+    this.writeFile((this.readFile() ?? []).filter((id) => id !== conversationId));
   }
 
   /** 延后触发清理（等 root run 结束后）：去抖后串行执行 */
@@ -83,6 +83,10 @@ export class PendingDeleteStore {
     const filePath = this.pendingDeleteFile;
     if (!fs.existsSync(filePath)) return;
     const list = this.readFile();
+    if (list === null) {
+      this.logger.warn("pending delete file unreadable; leaving it untouched");
+      return;
+    }
     if (list.length === 0) {
       this.writeFile([]);
       return;
@@ -91,6 +95,7 @@ export class PendingDeleteStore {
       this.writeFile([]);
       return;
     }
+    const remaining: string[] = [];
     for (const id of list) {
       const convNum = Number(id);
       if (!Number.isFinite(convNum)) continue;
@@ -103,26 +108,29 @@ export class PendingDeleteStore {
         });
       } catch (err) {
         this.logger.error("pending worker delete failed on startup", { conversationId: id, error: err });
+        remaining.push(id);
       }
     }
-    this.writeFile([]);
+    this.writeFile(remaining);
   }
 
   private get pendingDeleteFile(): string {
     return path.join(this.botDir, PENDING_DELETE_FILE);
   }
 
-  private readFile(): string[] {
+  /** 读取标记文件；文件缺失、内容无法解析或形状不符时返回 null */
+  private readFile(): string[] | null {
+    let raw: unknown;
     try {
-      const raw = JSON.parse(fs.readFileSync(this.pendingDeleteFile, "utf8")) as unknown;
-      if (Array.isArray(raw)) return raw.map(String);
-      if (raw && typeof raw === "object" && Array.isArray((raw as PendingDeleteFile).conversations)) {
-        return ((raw as PendingDeleteFile).conversations ?? []).map(String);
-      }
-      return [];
+      raw = JSON.parse(fs.readFileSync(this.pendingDeleteFile, "utf8")) as unknown;
     } catch {
-      return [];
+      return null;
     }
+    if (Array.isArray(raw)) return raw.map(String);
+    if (raw && typeof raw === "object" && Array.isArray((raw as PendingDeleteFile).conversations)) {
+      return ((raw as PendingDeleteFile).conversations ?? []).map(String);
+    }
+    return null;
   }
 
   private writeFile(list: string[]): void {
@@ -138,7 +146,7 @@ export class PendingDeleteStore {
   }
 
   private addToFile(conversationId: string): void {
-    const list = this.readFile();
+    const list = this.readFile() ?? [];
     if (!list.includes(conversationId)) list.push(conversationId);
     this.writeFile(list);
   }

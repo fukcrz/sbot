@@ -6,27 +6,26 @@ import type { ConfigUpdatePatch } from "../host.ts";
 import { providerKey, RULES_KEY, SOUL_KEY } from "../inherit.ts";
 import { badRequest, logJson, newId, notFound } from "../util.ts";
 import type { Core } from "./types.ts";
-import { PROTOCOLS, AUTH_METHODS, personHeartbeat, validateHeartbeat } from "./shared.ts";
+import { personHeartbeat, validateHeartbeat } from "./shared.ts";
 
 export function createConfig(core: Core) {
 /**
  * 新增或更新供应商（bot_config_update.provider）
  * @returns 给用户看的说明
  */
-function upsertProvider(bot: StoredBot, input: NonNullable<ConfigUpdatePatch["provider"]>): string {
+async function upsertProvider(botId: string, bot: StoredBot, input: NonNullable<ConfigUpdatePatch["provider"]>): Promise<string> {
   const preset = input.preset ?? "custom";
-  core.validateProviderFields({ ...input, preset });
-  if (!PROTOCOLS.includes(input.api)) throw badRequest(`不支持的协议：${input.api}`);
   const authMethod = input.authMethod ?? "api_key";
-  if (!AUTH_METHODS.includes(authMethod)) throw badRequest(`不支持的认证方式：${authMethod}`);
-  if ((preset === "custom" || preset === "") && authMethod === "oauth") throw badRequest("自定义供应商不支持账号登录");
+  core.validateProviderFields({ ...input, preset, authMethod });
   if (input.id) {
     const provider = core.findProvider(bot, input.id);
     provider.name = input.name.trim();
     provider.api = input.api;
     provider.baseUrl = input.baseUrl.trim();
     if (input.headers) provider.headers = input.headers;
-    if (input.authMethod) provider.authMethod = authMethod;
+    if (input.authMethod && input.authMethod !== provider.authMethod) {
+      await core.changeProviderAuth(botId, bot, provider, authMethod);
+    }
     if (input.apiKey !== undefined) provider.apiKey = input.apiKey.trim();
     core.markOverride(bot, providerKey(provider.id));
     return `已更新供应商 ${provider.name}（${provider.id}）`;
@@ -49,6 +48,8 @@ function upsertProvider(bot: StoredBot, input: NonNullable<ConfigUpdatePatch["pr
 /** 新增或更新供应商下的模型（bot_config_update.providerModel） */
 function upsertModel(bot: StoredBot, input: NonNullable<ConfigUpdatePatch["providerModel"]>): string {
   const provider = core.findProvider(bot, input.providerId);
+  if (input.name.trim() === "" || input.model.trim() === "") throw badRequest("模型名称与 ID 不能为空");
+  if (!Number.isInteger(input.contextWindow) || input.contextWindow <= 0) throw badRequest("上下文窗口必须是正整数");
   const modalities = input.image ? (["text", "image"] as const) : (["text"] as const);
   if (input.id) {
     const model = provider.models.find((item) => item.id === input.id);
@@ -60,8 +61,6 @@ function upsertModel(bot: StoredBot, input: NonNullable<ConfigUpdatePatch["provi
     core.markOverride(bot, providerKey(provider.id));
     return `已更新模型 ${model.name}（model:${model.id}）`;
   }
-  if (input.name.trim() === "" || input.model.trim() === "") throw badRequest("模型名称与 ID 不能为空");
-  if (!Number.isInteger(input.contextWindow) || input.contextWindow <= 0) throw badRequest("上下文窗口必须是正整数");
   const model = {
     id: newId("m_"),
     name: input.name.trim(),
@@ -174,7 +173,7 @@ function setModelNote(bot: StoredBot, spec: string): string {
         const bot = core.readBot(botId);
         const notes: string[] = [];
         const note = (text: string) => notes.push(text);
-        if (patch.provider) note(upsertProvider(bot, patch.provider));
+        if (patch.provider) note(await upsertProvider(botId, bot, patch.provider));
         if (patch.providerModel) note(upsertModel(bot, patch.providerModel));
         if (patch.deleteProviderModel) note(deleteModelNote(bot, patch.deleteProviderModel.providerId, patch.deleteProviderModel.modelId));
         if (patch.deleteProvider) note(deleteProviderNote(bot, patch.deleteProvider));
@@ -187,13 +186,16 @@ function setModelNote(bot: StoredBot, spec: string): string {
         if (patch.providerId && patch.modelId) note(setModelNote(bot, `${patch.providerId}/${patch.modelId}`));
         const heartbeatBefore = `${bot.heartbeat.enabled}:${bot.heartbeat.minutes}`;
         if (patch.heartbeat) note(setHeartbeatNote(bot, patch.heartbeat));
+        const heartbeatChanged = `${bot.heartbeat.enabled}:${bot.heartbeat.minutes}` !== heartbeatBefore;
         writeBotJson(core.botDirOf(botId), bot);
-        await core.afterProvidersChangedUnlocked(botId);
-        if (`${bot.heartbeat.enabled}:${bot.heartbeat.minutes}` !== heartbeatBefore) {
+        const providersTouched = !!(patch.provider || patch.providerModel || patch.deleteProviderModel || patch.deleteProvider);
+        if (providersTouched) await core.afterProvidersChangedUnlocked(botId);
+        else await core.applyRootConfig(botId);
+        if (heartbeatChanged) {
           await core.scheduleHeartbeatTaskUnlocked(botId, bot, true);
           core.emitDefinition(botId, "heartbeat");
         }
-        core.emitBotUpdated(botId);
+        if (!providersTouched || heartbeatChanged) core.emitBotUpdated(botId);
         return notes.length > 0 ? notes.join("；") : "未做任何修改";
       });
     },

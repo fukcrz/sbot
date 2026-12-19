@@ -1,17 +1,17 @@
 import type { AppState, StoreGet, StoreSet } from "./types";
 import type { BotSummary, Server, WatchEvent } from "../types";
 import {
-  findBot,
+  applyProviderLogin,
   locateBot,
   mergeSummary,
   newBot,
   normalizeMessage,
-  serverRef,
+  refreshBotSummary,
+  removeProviderFromBot,
   updateLastMessage,
   upsertMessage,
 } from "./helpers";
-import { validActiveBot } from "./serverState";
-import * as api from "../api/client";
+import { removeBotFromServer } from "./serverState";
 
 interface EventCtx {
   s: AppState;
@@ -38,8 +38,7 @@ const EVENT_APPLIERS: {
   "bot.created": ({ srv }, event) => upsertBotSummary(srv, event.bot),
   "bot.updated": ({ srv }, event) => upsertBotSummary(srv, event.bot),
   "bot.deleted": ({ srv }, event) => {
-    srv.bots = srv.bots.filter((b) => b.id !== event.botId);
-    srv.active = validActiveBot(srv.bots, srv.active === event.botId ? "" : srv.active);
+    removeBotFromServer(srv, event.botId);
   },
   "bot.status": ({ srv }, event) => {
     const bot = findInServer(srv, event.botId);
@@ -85,20 +84,10 @@ const EVENT_APPLIERS: {
   "provider.login": ({ srv }, event) => {
     const bot = findInServer(srv, event.botId);
     if (!bot) return;
-    const provider = bot.providers.find((p) => p.id === event.providerId);
-    if (provider) provider.loginState = event.loginState;
-    if (event.authUrl || event.instructions) {
-      bot.loginHints ||= {};
-      bot.loginHints[event.providerId] = {
-        authUrl: event.authUrl || bot.loginHints[event.providerId]?.authUrl,
-        instructions: event.instructions || bot.loginHints[event.providerId]?.instructions,
-        providerId: event.providerId,
-        botId: event.botId,
-      };
-    }
-    if (event.loginState !== "waiting" && bot.loginHints?.[event.providerId]) {
-      delete bot.loginHints[event.providerId];
-    }
+    applyProviderLogin(bot, event.providerId, event.loginState, {
+      authUrl: event.authUrl,
+      instructions: event.instructions,
+    });
   },
   "provider.updated": ({ srv }, event) => {
     const bot = findInServer(srv, event.botId);
@@ -110,7 +99,7 @@ const EVENT_APPLIERS: {
   "provider.deleted": ({ s, srv }, event) => {
     const bot = findInServer(srv, event.botId);
     if (!bot) return;
-    bot.providers = bot.providers.filter((p) => p.id !== event.providerId);
+    removeProviderFromBot(bot, event.providerId);
     if (s.providerId === event.providerId) s.providerId = null;
   },
   "routine.updated": ({ srv }, event) => {
@@ -123,20 +112,6 @@ const EVENT_APPLIERS: {
 
 /** 单条 watch 事件到达后的处理：先改 store，再按需后台刷新对应面板数据 */
 export function createWatchEventHandler(set: StoreSet, get: StoreGet) {
-  const refreshBotSummary = async (serverId: string, botId: string) => {
-    const located = locateBot(get(), botId);
-    if (!located) return;
-    try {
-      const summary = await api.getBot(serverRef(located.server), botId);
-      set((s) => {
-        const bot = findBot(s, serverId, botId);
-        if (bot) mergeSummary(bot, summary);
-      });
-    } catch {
-      // 摘要刷新失败时保留现有数据，下次 watch 事件或重连会纠正
-    }
-  };
-
   const reloadScope = async (serverId: string, botId: string, scope: string) => {
     const located = locateBot(get(), botId);
     if (!located) return;
@@ -151,7 +126,7 @@ export function createWatchEventHandler(set: StoreSet, get: StoreGet) {
           break;
         case "memory":
           if (bot.memoryLoaded) await get().loadMemory(botId);
-          else await refreshBotSummary(serverId, botId);
+          else await refreshBotSummary(get, set, serverId, botId);
           break;
         case "skills":
           if (bot.skillsLoaded) await get().loadSkills(botId);
@@ -164,7 +139,7 @@ export function createWatchEventHandler(set: StoreSet, get: StoreGet) {
           if (bot.routinesLoaded) await get().loadRoutines(botId);
           break;
         case "heartbeat":
-          await refreshBotSummary(serverId, botId);
+          await refreshBotSummary(get, set, serverId, botId);
           break;
         case "inheritance":
           if (bot.inheritanceLoaded) await get().loadInheritance(botId);

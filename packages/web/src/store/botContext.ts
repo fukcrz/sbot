@@ -1,14 +1,13 @@
 import type { Bot, ProviderView, Server } from "../types";
 import type { StoreGet, StoreSet } from "./types";
 import {
+  applyProviderLogin,
   currentBot,
   findBot,
   locateBot,
-  mergeSummary,
-  serverRef,
+  refreshBotSummary,
   toastError,
 } from "./helpers";
-import * as api from "../api/client";
 
 /** 当前选中 Bot 及其所属服务器；找不到时返回 undefined */
 export interface BotContext {
@@ -77,37 +76,17 @@ export function createBotEnv(set: StoreSet, get: StoreGet): BotEnv {
     set((s) => {
       const bot = findBot(s, serverId, botId);
       if (!bot) return;
-      const provider = bot.providers.find((p) => p.id === providerId);
-      if (provider) provider.loginState = result.loginState;
-      if (action === "start") {
-        if (result.authUrl || result.instructions) {
-          bot.loginHints ||= {};
-          bot.loginHints[providerId] = {
-            providerId,
-            botId,
-            authUrl: result.authUrl,
-            instructions: result.instructions,
-          };
-        }
-      } else if (action !== "finish" || result.loginState !== "waiting") {
-        if (bot.loginHints) delete bot.loginHints[providerId];
-      }
+      applyProviderLogin(
+        bot,
+        providerId,
+        result.loginState,
+        action === "start" ? { authUrl: result.authUrl, instructions: result.instructions } : undefined,
+      );
     });
   };
 
-  const refreshSummary = async (serverId: string, botId: string) => {
-    const located = locateBot(get(), botId);
-    if (!located) return;
-    try {
-      const summary = await api.getBot(serverRef(located.server), botId);
-      set((s) => {
-        const bot = findBot(s, serverId, botId);
-        if (bot) mergeSummary(bot, summary);
-      });
-    } catch {
-      // 摘要刷新失败保留现有数据
-    }
-  };
+  const refreshSummary = (serverId: string, botId: string) =>
+    refreshBotSummary(get, set, serverId, botId);
 
   return {
     set,

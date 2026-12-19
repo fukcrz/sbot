@@ -5,10 +5,39 @@ import type { BotDefinitionExport, ImportDefinitionRequest, ImportDefinitionResu
 import { readBotJson, writeBotJson, type StoredBot, type StoredProvider } from "../botData.ts";
 import type { DefinitionScope } from "../host.ts";
 import { inheritItemsOf, providerKey, RULES_KEY, skillKey, SOUL_KEY } from "../inherit.ts";
-import { badRequest, copyDirRecursive, ensureDir, isFile, logJson, notFound, resolveInside, writeTextFileAtomic } from "../util.ts";
+import { badRequest, copyDirRecursive, ensureDir, isFile, listFilesRecursive, logJson, notFound, resolveInside, writeTextFileAtomic } from "../util.ts";
 import type { Core } from "./types.ts";
 import { normalizeRel, jsonEqual, dirsEqual } from "./shared.ts";
 import { cloneProvider, mergeProviderInto, providerFromDefinition, providerToDefinition } from "./providerFields.ts";
+
+/** 导出/导入时二进制 Skill 文件的编码前缀；纯文本文件原样保存 */
+const BASE64_PREFIX = "base64:";
+
+/** 读取 Skill 目录下全部文件用于导出：二进制文件编码为 base64 */
+function readSkillFiles(dir: string): Record<string, string> {
+  const files: Record<string, string> = {};
+  for (const rel of listFilesRecursive(dir)) {
+    const buffer = fs.readFileSync(path.join(dir, ...rel.split("/")));
+    files[rel] = buffer.includes(0) ? `${BASE64_PREFIX}${buffer.toString("base64")}` : buffer.toString("utf8");
+  }
+  return files;
+}
+
+/** 先解析并校验 Skill 内全部文件路径，再统一落盘 */
+function planSkillFiles(skillDir: string, files: Record<string, string>): Array<{ file: string; content: string }> {
+  return Object.entries(files).map(([rel, content]) => ({ file: resolveInside(skillDir, rel), content: String(content) }));
+}
+
+function writeSkillFiles(plan: Array<{ file: string; content: string }>): void {
+  for (const { file, content } of plan) {
+    if (content.startsWith(BASE64_PREFIX)) {
+      ensureDir(path.dirname(file));
+      fs.writeFileSync(file, Buffer.from(content.slice(BASE64_PREFIX.length), "base64"));
+    } else {
+      writeTextFileAtomic(file, content);
+    }
+  }
+}
 
 export function createInheritance(core: Core) {
   return {
@@ -297,22 +326,17 @@ export function createInheritance(core: Core) {
       if (!definition || definition.format !== "sbot-bot-definition") throw badRequest("导入内容不是 Bot 定义", "invalid_definition");
       if (definition.version !== 1) throw badRequest(`不支持的导出版本：${String(definition.version)}`, "invalid_definition");
       const destDir = core.botDirOf(destId);
+      const skillsRoot = path.join(destDir, "skills");
+      // 先校验并解析全部内容，再落盘，避免中途失败留下半写状态
+      const providers = (definition.providers ?? []).map((raw) => core.storedProviderOf(raw));
+      const skillPlans = (definition.skills ?? [])
+        .filter((skill) => skill && typeof skill.id === "string" && skill.id.trim() !== "")
+        .map((skill) => planSkillFiles(resolveInside(skillsRoot, skill.id), skill.files ?? {}));
       writeTextFileAtomic(path.join(destDir, "SOUL.md"), definition.soul ?? "");
       writeTextFileAtomic(path.join(destDir, "AGENTS.md"), definition.rules ?? "");
-      dest.providers = [];
-      for (const raw of definition.providers ?? []) {
-        dest.providers.push(core.storedProviderOf(raw));
-      }
-      const skillsRoot = path.join(destDir, "skills");
+      dest.providers = providers;
       ensureDir(skillsRoot);
-      for (const skill of definition.skills ?? []) {
-        if (!skill || typeof skill.id !== "string" || skill.id.trim() === "") continue;
-        const skillDir = resolveInside(skillsRoot, skill.id);
-        for (const [rel, content] of Object.entries(skill.files ?? {})) {
-          const file = resolveInside(skillDir, rel);
-          writeTextFileAtomic(file, String(content));
-        }
-      }
+      for (const plan of skillPlans) writeSkillFiles(plan);
     },
 
     async exportBot(botId: string, options: { includeKey?: boolean; keys?: string[] }): Promise<BotDefinitionExport> {
@@ -365,13 +389,13 @@ export function createInheritance(core: Core) {
           if (sameName) {
             provider.id = sameName.id;
             mergeProviderInto(sameName, provider);
-            imported.push(providerKey(sameName.id));
           } else {
             // 保留来源 id，两个 Bot 从同一来源导入时仍然指向同一个供应商
             bot.providers = bot.providers.filter((item) => item.id !== provider.id);
             bot.providers.push(provider);
-            imported.push(providerKey(provider.id));
           }
+          core.markOverride(bot, providerKey(provider.id));
+          imported.push(providerKey(provider.id));
         }
         const skillsRoot = path.join(dir, "skills");
         for (const skill of definition.skills ?? []) {
@@ -381,11 +405,10 @@ export function createInheritance(core: Core) {
           );
           const targetId = sameName ? sameName.id : skill.id;
           const skillDir = resolveInside(skillsRoot, targetId);
+          const plan = planSkillFiles(skillDir, skill.files ?? {});
           // 同名 Skill 直接替换，先清空避免残留旧文件
           fs.rmSync(skillDir, { recursive: true, force: true });
-          for (const [rel, content] of Object.entries(skill.files ?? {})) {
-            writeTextFileAtomic(resolveInside(skillDir, rel), String(content));
-          }
+          writeSkillFiles(plan);
           core.markOverride(bot, skillKey(targetId));
           imported.push(skillKey(targetId));
         }
@@ -421,9 +444,13 @@ export function createInheritance(core: Core) {
         const file = path.join(dir, fileName);
         return isFile(file) ? fs.readFileSync(file, "utf8") : "";
       };
-      const skills = (await core.skillViews(botId))
-        .filter((skill) => keys.includes(skillKey(skill.id)))
-        .map((skill) => ({ id: skill.id, name: skill.name, description: skill.description, files: skill.files }));
+      const skills = core
+        .skillDirsOf(botId)
+        .filter(({ id }) => keys.includes(skillKey(id)))
+        .map(({ id, dir }) => {
+          const meta = core.skillMeta(dir, id);
+          return { id, name: meta.name, description: meta.description, files: readSkillFiles(dir) };
+        });
       const providers = bot.providers
         .filter((provider) => keys.includes(providerKey(provider.id)))
         .map((provider) => providerToDefinition(provider, includeKey));

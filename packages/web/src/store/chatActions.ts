@@ -1,5 +1,5 @@
 import type { Attachment, AttachmentInput, MessageQuote, MessageView } from "@sbot/protocol";
-import type { Server } from "../types";
+import type { Bot, Server } from "../types";
 import type { StoreGet, StoreSet } from "./types";
 import {
   currentBot,
@@ -15,7 +15,8 @@ import {
 import * as api from "../api/client";
 import { fileKind, kindFromName, uid } from "../lib/utils";
 
-const loadingMessages = new Set<string>();
+/** 在途消息加载：命中同一 Bot 的请求时返回同一个 Promise，调用方 await 到真实结果 */
+const loadingMessages = new Map<string, Promise<void>>();
 
 async function buildAttachments(
   server: Server,
@@ -93,6 +94,30 @@ export function createChatActions(set: StoreSet, get: StoreGet) {
     }
   };
 
+  const clearDraft = (serverId: string, botId: string, uploading: boolean) =>
+    set((s) => {
+      const b = findBot(s, serverId, botId);
+      if (!b) return;
+      b.draft = "";
+      b.draftFiles = [];
+      b.draftQuote = undefined;
+      b.sending = true;
+      b.uploading = uploading;
+    });
+
+  const restoreDraft = (
+    serverId: string,
+    botId: string,
+    snapshot: { text: string; files: NonNullable<Bot["draftFiles"]>; quote: MessageQuote | null },
+  ) =>
+    set((s) => {
+      const b = findBot(s, serverId, botId);
+      if (!b) return;
+      if (!b.draft) b.draft = snapshot.text;
+      if (!b.draftFiles?.length && snapshot.files.length) b.draftFiles = snapshot.files;
+      if (!b.draftQuote && snapshot.quote) b.draftQuote = snapshot.quote;
+    });
+
   const doSend = async () => {
     const state = get();
     const bot = currentBot(state);
@@ -105,16 +130,7 @@ export function createChatActions(set: StoreSet, get: StoreGet) {
     const files = bot.draftFiles || [];
     const quote = bot.draftQuote ?? null;
     if (!text && !files.length) return;
-    set((s) => {
-      const b = findBot(s, serverId, botId);
-      if (b) {
-        b.draft = "";
-        b.draftFiles = [];
-        b.draftQuote = undefined;
-        b.sending = true;
-        b.uploading = files.length > 0;
-      }
-    });
+    clearDraft(serverId, botId, files.length > 0);
     try {
       const { inputs, optimistic } = await buildAttachments(
         server,
@@ -146,14 +162,7 @@ export function createChatActions(set: StoreSet, get: StoreGet) {
       });
       void mergeLatest(serverId, botId);
     } catch (error) {
-      set((s) => {
-        const b = findBot(s, serverId, botId);
-        if (b) {
-          if (!b.draft) b.draft = text;
-          if (!b.draftFiles?.length && files.length) b.draftFiles = files;
-          if (!b.draftQuote && quote) b.draftQuote = quote;
-        }
-      });
+      restoreDraft(serverId, botId, { text, files, quote });
       fail(error);
     } finally {
       set((s) => {
@@ -200,26 +209,32 @@ export function createChatActions(set: StoreSet, get: StoreGet) {
       if (!located) return;
       const { server, serverId } = located;
       const key = `${serverId}:${botId}`;
-      if (loadingMessages.has(key)) return;
-      loadingMessages.add(key);
+      const existing = loadingMessages.get(key);
+      if (existing) return existing;
+      const task = (async () => {
+        try {
+          const page = await api.listMessages(serverRef(server), botId, {
+            limit: 50,
+          });
+          const items = page.items.map((m) => normalizeMessage(server, m));
+          set((s) => {
+            const bot = findBot(s, serverId, botId);
+            if (!bot) return;
+            const streaming = bot.messages.filter(
+              (m) => m.streaming && !items.some((item) => item.id === m.id),
+            );
+            bot.messages = [...items, ...streaming];
+            bot.hasMore = page.hasMore;
+            bot.messagesLoaded = true;
+            bot.loadingMore = false;
+          });
+        } catch (error) {
+          fail(error);
+        }
+      })();
+      loadingMessages.set(key, task);
       try {
-        const page = await api.listMessages(serverRef(server), botId, {
-          limit: 50,
-        });
-        const items = page.items.map((m) => normalizeMessage(server, m));
-        set((s) => {
-          const bot = findBot(s, serverId, botId);
-          if (!bot) return;
-          const streaming = bot.messages.filter(
-            (m) => m.streaming && !items.some((item) => item.id === m.id),
-          );
-          bot.messages = [...items, ...streaming];
-          bot.hasMore = page.hasMore;
-          bot.messagesLoaded = true;
-          bot.loadingMore = false;
-        });
-      } catch (error) {
-        fail(error);
+        await task;
       } finally {
         loadingMessages.delete(key);
       }
@@ -232,34 +247,39 @@ export function createChatActions(set: StoreSet, get: StoreGet) {
       if (!bot.hasMore || bot.loadingMore || !bot.messages.length) return;
       const key = `${serverId}:${botId}`;
       if (loadingMessages.has(key)) return;
-      loadingMessages.add(key);
       set((s) => {
         const b = findBot(s, serverId, botId);
         if (b) b.loadingMore = true;
       });
+      const task = (async () => {
+        try {
+          const page = await api.listMessages(serverRef(server), botId, {
+            before: bot.messages[0].id,
+            limit: 50,
+          });
+          const items = page.items.map((m) => normalizeMessage(server, m));
+          set((s) => {
+            const b = findBot(s, serverId, botId);
+            if (!b) return;
+            const known = new Set(b.messages.map((m) => m.id));
+            b.messages = [
+              ...items.filter((m) => !known.has(m.id)),
+              ...b.messages,
+            ];
+            b.hasMore = page.hasMore;
+            b.loadingMore = false;
+          });
+        } catch (error) {
+          set((s) => {
+            const b = findBot(s, serverId, botId);
+            if (b) b.loadingMore = false;
+          });
+          fail(error);
+        }
+      })();
+      loadingMessages.set(key, task);
       try {
-        const page = await api.listMessages(serverRef(server), botId, {
-          before: bot.messages[0].id,
-          limit: 50,
-        });
-        const items = page.items.map((m) => normalizeMessage(server, m));
-        set((s) => {
-          const b = findBot(s, serverId, botId);
-          if (!b) return;
-          const known = new Set(b.messages.map((m) => m.id));
-          b.messages = [
-            ...items.filter((m) => !known.has(m.id)),
-            ...b.messages,
-          ];
-          b.hasMore = page.hasMore;
-          b.loadingMore = false;
-        });
-      } catch (error) {
-        set((s) => {
-          const b = findBot(s, serverId, botId);
-          if (b) b.loadingMore = false;
-        });
-        fail(error);
+        await task;
       } finally {
         loadingMessages.delete(key);
       }

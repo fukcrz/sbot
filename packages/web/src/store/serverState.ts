@@ -37,11 +37,22 @@ export function mergeServerBots(server: Server, summaries: BotSummary[]): void {
 
 /**
  * `active` 不变量：要么为空，要么指向已存在的 Bot。
- * 候选值失效时退回空（再取第一个 Bot）。
+ * 候选值失效时取第一个 Bot。
  */
 export function validActiveBot(bots: Pick<Bot, "id">[], preferred: string): string {
   if (preferred && bots.some((bot) => bot.id === preferred)) return preferred;
   return bots[0]?.id || "";
+}
+
+/** 从服务器移除 Bot 并维护 active 不变量（本地删除与 watch 事件共用）；返回移除后的 active */
+export function removeBotFromServer(server: Server, botId: string): string {
+  const index = server.bots.findIndex((bot) => bot.id === botId);
+  if (index < 0) return server.active;
+  server.bots.splice(index, 1);
+  if (server.active === botId) {
+    server.active = server.bots[Math.min(index, server.bots.length - 1)]?.id || "";
+  }
+  return server.active;
 }
 
 /** 启动时选中的 Bot：设置里的启动 Bot → 服务器上次激活 → 第一个 Bot */

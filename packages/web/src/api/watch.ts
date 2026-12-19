@@ -13,13 +13,15 @@ export interface WatchHandlers {
   onEvent: (serverId: string, event: WatchEvent) => void;
   onServers: (servers: ServerView[]) => void;
   onServerStatus: (serverId: string, online: boolean) => void;
+  /** 服务端要求全量重取（缓冲不足或序号无效） */
   onResync: (serverId?: string) => void;
+  /** 断线后重新连上；续传游标由服务端按 URL 中的 since 补齐 */
+  onReconnect: () => void;
   onOnline: (online: boolean) => void;
 }
 
 export interface WatchHandle {
   close(): void;
-  setSince(seq: number): void;
 }
 
 export function openWatch(initialSince: number, initialHandlers: WatchHandlers): WatchHandle {
@@ -63,7 +65,7 @@ export function openWatch(initialSince: number, initialHandlers: WatchHandlers):
       const reconnected = opened;
       opened = true;
       handlers.onOnline(true);
-      if (reconnected) handlers.onResync();
+      if (reconnected) handlers.onReconnect();
     };
 
     ws.onmessage = (event) => {
@@ -127,9 +129,6 @@ export function openWatch(initialSince: number, initialHandlers: WatchHandlers):
       } catch {
         // 已关闭
       }
-    },
-    setSince(seq) {
-      since = seq;
     },
   };
 }

@@ -92,7 +92,10 @@ export function registerServerRoutes(app: FastifyInstance, ctx: ServerRouteConte
   app.post("/api/servers/:serverId/move", async (req) => {
     const { serverId } = req.params as { serverId: string };
     const body = requireObject(req.body);
-    const direction = body.direction === -1 || body.direction === "up" ? -1 : 1;
+    if (body.direction !== "up" && body.direction !== "down" && body.direction !== -1 && body.direction !== 1) {
+      throw badRequest("direction 只能是 up 或 down");
+    }
+    const direction = body.direction === "up" || body.direction === -1 ? -1 : 1;
     await ctx.registry.move(serverId, direction);
     return listServerViews(ctx);
   });

@@ -195,11 +195,11 @@ export function createLoaderActions(env: BotEnv) {
         const data = await api.queryUsage(serverRef(located.server), botId, range);
         set((s) => {
           const bot = findBot(s, located.serverId, botId);
-          if (bot) {
-            bot.usage = { range, data };
-            bot.usageRange = range;
-            bot.usageLoading = false;
-          }
+          // 期间切换了范围：丢弃旧响应，避免把界面改回旧范围
+          if (!bot || (bot.usageRange !== undefined && bot.usageRange !== range)) return;
+          bot.usage = { range, data };
+          bot.usageRange = range;
+          bot.usageLoading = false;
         });
       } catch (error) {
         set((s) => {
@@ -218,7 +218,6 @@ export function createLoaderActions(env: BotEnv) {
         if (bot) bot.usageRange = range;
         s.panelPath = ["usage"];
       });
-      void get().loadUsage(c.bot.id, range);
     },
   };
 }

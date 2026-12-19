@@ -10,6 +10,7 @@ const port = Number(process.env.SBOT_PORT || 37459);
 const host = "127.0.0.1";
 const backendHost = process.env.SBOT_HOST || host;
 const baseUrl = `http://${host}:${port}`;
+const baseOrigin = new URL(baseUrl).origin;
 const START_TIMEOUT_MS = 30_000;
 const HEALTH_POLL_MS = 300;
 const dataDir = process.env.SBOT_DATA_DIR || path.join(app.getPath("userData"), "sbot-data");
@@ -65,6 +66,9 @@ async function startBackend() {
   const deadline = Date.now() + START_TIMEOUT_MS;
   while (Date.now() < deadline) {
     if (spawnFailure) throw spawnFailure;
+    if (child.exitCode !== null || child.signalCode !== null) {
+      throw new Error(`local backend exited early (code ${child.exitCode ?? child.signalCode})`);
+    }
     if (await isHealthy()) {
       logDesktop("backend.ready", { baseUrl });
       return;
@@ -72,6 +76,13 @@ async function startBackend() {
     await new Promise((r) => setTimeout(r, HEALTH_POLL_MS));
   }
   throw new Error(`local backend not ready at ${baseUrl}`);
+}
+
+function stopBackend() {
+  if (backendChild && !backendChild.killed) {
+    logDesktop("backend.stop", { pid: backendChild.pid });
+    backendChild.kill();
+  }
 }
 
 function createWindow() {
@@ -98,9 +109,15 @@ function createWindow() {
     return { action: "deny" };
   });
   mainWindow.webContents.on("will-navigate", (event, url) => {
-    if (!url.startsWith(baseUrl)) {
+    let sameOrigin = false;
+    try {
+      sameOrigin = new URL(url).origin === baseOrigin;
+    } catch {
+      sameOrigin = false;
+    }
+    if (!sameOrigin) {
       event.preventDefault();
-      void shell.openExternal(url);
+      if (/^https?:\/\//i.test(url)) void shell.openExternal(url);
     }
   });
   mainWindow.webContents.on("did-fail-load", (_event, code, description, url) => {
@@ -130,10 +147,12 @@ if (!gotLock) {
         // 自检截图模式：按需加载，正常启动不加载这段代码
         const { runTestCapture } = await import("./capture.js");
         await runTestCapture(win, { repoRoot, logDesktop });
+        stopBackend();
         app.exit(0);
       }
     } catch (error) {
       logDesktop("startup.failed", { error: String(error?.stack || error) });
+      stopBackend();
       app.exit(1);
     }
   });
@@ -143,9 +162,6 @@ if (!gotLock) {
   });
 
   app.on("before-quit", () => {
-    if (backendChild && !backendChild.killed) {
-      logDesktop("backend.stop", { pid: backendChild.pid });
-      backendChild.kill();
-    }
+    stopBackend();
   });
 }

@@ -79,14 +79,20 @@ export async function remoteFetch(
   init: { method?: string; headers?: RequestInit["headers"]; body?: RequestInit["body"] } = {},
 ): Promise<Response> {
   const url = `${target.url}${path.startsWith("/") ? path : `/${path}`}`;
+  // 超时只约束建连与响应头；响应体是流式透传（视频/Range），不能跟着被中止
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 120_000);
   try {
-    return await fetch(url, {
+    const response = await fetch(url, {
       method: init.method ?? "GET",
       headers: remoteHeaders(target.secret, init.headers),
       body: init.body ?? null,
-      signal: AbortSignal.timeout(120_000),
+      signal: controller.signal,
     });
+    clearTimeout(timer);
+    return response;
   } catch (error) {
+    clearTimeout(timer);
     throw httpError(502, `无法连接到服务器：${String((error as Error)?.message || error)}`, "UNREACHABLE");
   }
 }

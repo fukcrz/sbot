@@ -134,6 +134,7 @@ export interface Core {
   createProvider(botId: string, req: CreateProviderRequest): Promise<ProviderView>;
   updateProvider(botId: string, providerId: string, req: UpdateProviderRequest): Promise<ProviderView>;
   deleteProvider(botId: string, providerId: string): Promise<void>;
+  changeProviderAuth(botId: string, bot: StoredBot, provider: StoredProvider, authMethod: ProviderAuthMethod): Promise<void>;
   setProviderAuth(botId: string, providerId: string, authMethod: ProviderAuthMethod): Promise<ProviderView>;
   setProviderApiKey(botId: string, providerId: string, apiKey: string): Promise<ProviderView>;
   providerLogin(botId: string, providerId: string, action: LoginAction, body?: { code?: string }): Promise<LoginStartResponse>;

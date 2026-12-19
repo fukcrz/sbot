@@ -142,10 +142,9 @@ export function createTransferActions(env: BotEnv) {
         const result = await api.importDefinition(serverRef(c.server), c.bot.id, {
           definition,
           keys,
-          applyModel: {
-            modelRef: sourceBot?.modelRef ?? "",
-            thinking: sourceBot?.thinking ?? "low",
-          },
+          ...(sourceBot
+            ? { applyModel: { modelRef: sourceBot.modelRef, thinking: sourceBot.thinking } }
+            : {}),
         });
         set((s) => {
           const bot = findBot(s, c.serverId, c.bot.id);
@@ -173,6 +172,7 @@ export function createTransferActions(env: BotEnv) {
       if (!located) return;
       const draft = get().exportDrafts[botId] || emptyExportDraft();
       const items = await get().getTransferItems(located.serverId, botId);
+      if (items.length === 0) return; // 拉取定义项失败，已由 getTransferItems 提示
       const deselected = new Set(draft.deselected);
       const keys = items.map((item) => item.key).filter((key) => !deselected.has(key));
       try {

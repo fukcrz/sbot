@@ -466,12 +466,12 @@ export class ProviderManager {
             resolve(prompt.options[0].id);
             return;
           }
-          flow.pendingPrompt = { resolve, message: prompt.message };
-          flow.instructions = prompt.message;
           if (abort.signal.aborted) {
             reject(new Error("aborted"));
             return;
           }
+          flow.pendingPrompt = { resolve, message: prompt.message };
+          flow.instructions = prompt.message;
           abort.signal.addEventListener("abort", () => reject(new Error("aborted")), { once: true });
           emitExtra();
         }),

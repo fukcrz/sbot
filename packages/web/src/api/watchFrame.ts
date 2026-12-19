@@ -56,8 +56,9 @@ const EVENT_CHECKS: Record<WatchEvent["type"], (e: Record<string, unknown>) => b
 function parseEvent(raw: unknown): WatchEvent | null {
   if (!isObject(raw)) return null;
   if (typeof raw.seq !== "number" || !isString(raw.type)) return null;
+  if (!Object.hasOwn(EVENT_CHECKS, raw.type)) return null;
   const check = EVENT_CHECKS[raw.type as WatchEvent["type"]];
-  if (!check || !check(raw)) return null;
+  if (!check(raw)) return null;
   return raw as unknown as WatchEvent;
 }
 
@@ -70,8 +71,8 @@ export function parseWatchFrame(raw: unknown): WatchFrame | null {
       if (!Array.isArray(raw.servers)) return null;
       return { kind: "servers", servers: raw.servers as ServerView[] };
     case "server.status":
-      if (!isString(raw.serverId)) return null;
-      return { kind: "server-status", serverId: raw.serverId, online: !!raw.online };
+      if (!isString(raw.serverId) || typeof raw.online !== "boolean") return null;
+      return { kind: "server-status", serverId: raw.serverId, online: raw.online };
     case "resync":
       return {
         kind: "resync",

@@ -112,6 +112,12 @@ function formatWorker(info: { conversationId: string; title: string; status: str
 }
 
 function workerTools(host: CoreHost, botId: string): ToolRegistration[] {
+  const requireWorker = async (workerId: string) => {
+    const runtime = host.runtimeOf(botId);
+    const worker = await runtime.getWorker(workerId.trim());
+    if (!worker) throw badRequest(`找不到 Worker：${workerId}`, "not_found");
+    return { runtime, worker };
+  };
   return [
     workerCreate(host, botId),
     defineTool({
@@ -139,8 +145,7 @@ function workerTools(host: CoreHost, botId: string): ToolRegistration[] {
       parameters: obj({ workerId: str() }),
       execute: async (args) => {
         try {
-          const worker = await host.runtimeOf(botId).getWorker(args.workerId.trim());
-          if (!worker) throw badRequest(`找不到 Worker：${args.workerId}`, "not_found");
+          const { worker } = await requireWorker(args.workerId);
           return ok(`${formatWorker(worker)}\ntaskId: ${worker.taskId ?? "（无）"}\n最后活跃：${worker.lastActiveAt ?? "未知"}`);
         } catch (error) {
           return fail(error);
@@ -155,9 +160,7 @@ function workerTools(host: CoreHost, botId: string): ToolRegistration[] {
         try {
           const message = args.message.trim();
           if (message === "") throw badRequest("消息内容为空");
-          const runtime = host.runtimeOf(botId);
-          const worker = await runtime.getWorker(args.workerId.trim());
-          if (!worker) throw badRequest(`找不到 Worker：${args.workerId}`, "not_found");
+          const { runtime, worker } = await requireWorker(args.workerId);
           await runtime.sendWorkerMessage(worker.conversationId, message);
           return ok(`已发送给 Worker ${worker.conversationId}`);
         } catch (error) {
@@ -171,9 +174,7 @@ function workerTools(host: CoreHost, botId: string): ToolRegistration[] {
       parameters: obj({ workerId: str() }),
       execute: async (args) => {
         try {
-          const runtime = host.runtimeOf(botId);
-          const worker = await runtime.getWorker(args.workerId.trim());
-          if (!worker) throw badRequest(`找不到 Worker：${args.workerId}`, "not_found");
+          const { runtime, worker } = await requireWorker(args.workerId);
           await runtime.abortWorker(worker.conversationId);
           return ok(`已停止 Worker ${worker.conversationId}（会话保留）`);
         } catch (error) {
@@ -187,9 +188,7 @@ function workerTools(host: CoreHost, botId: string): ToolRegistration[] {
       parameters: obj({ workerId: str() }),
       execute: async (args) => {
         try {
-          const runtime = host.runtimeOf(botId);
-          const worker = await runtime.getWorker(args.workerId.trim());
-          if (!worker) throw badRequest(`找不到 Worker：${args.workerId}`, "not_found");
+          const { runtime, worker } = await requireWorker(args.workerId);
           await runtime.deleteWorker(worker.conversationId);
           return ok(`已删除 Worker ${worker.conversationId}`);
         } catch (error) {

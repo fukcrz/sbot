@@ -148,29 +148,33 @@ export function createProviders(core: Core) {
       });
     },
 
+    async changeProviderAuth(botId: string, bot: StoredBot, provider: StoredProvider, authMethod: ProviderAuthMethod): Promise<void> {
+      if ((provider.preset === "custom" || provider.preset === "") && authMethod === "oauth") {
+        throw badRequest("自定义供应商不支持账号登录", "oauth_unsupported");
+      }
+      const previous = provider.authMethod;
+      provider.authMethod = authMethod;
+      if (previous === "api_key" && authMethod !== "api_key") provider.apiKey = "";
+      if (previous === "oauth" && authMethod !== "oauth") {
+        const handle = core.handles.get(botId);
+        if (handle) {
+          try {
+            await handle.runtime.cancelProviderLogin(provider.id);
+            await handle.runtime.logoutProvider(provider.id);
+          } catch (error) {
+            logJson("warn", "core.logout_on_auth_change_failed", { botId, providerId: provider.id, error: errMessage(error) });
+          }
+        }
+      }
+      core.markOverride(bot, providerKey(provider.id));
+    },
+
     async setProviderAuth(botId: string, providerId: string, authMethod: ProviderAuthMethod): Promise<ProviderView> {
       return core.withDefsLock(async () => {
         if (!AUTH_METHODS.includes(authMethod)) throw badRequest(`不支持的认证方式：${authMethod}`);
         const bot = core.readBot(botId);
         const provider = core.findProvider(bot, providerId);
-        if ((provider.preset === "custom" || provider.preset === "") && authMethod === "oauth") {
-          throw badRequest("自定义供应商不支持账号登录", "oauth_unsupported");
-        }
-        const previous = provider.authMethod;
-        provider.authMethod = authMethod;
-        if (previous === "api_key" && authMethod !== "api_key") provider.apiKey = "";
-        if (previous === "oauth" && authMethod !== "oauth") {
-          const handle = core.handles.get(botId);
-          if (handle) {
-            try {
-              await handle.runtime.cancelProviderLogin(providerId);
-              await handle.runtime.logoutProvider(providerId);
-            } catch (error) {
-              logJson("warn", "core.logout_on_auth_change_failed", { botId, providerId, error: errMessage(error) });
-            }
-          }
-        }
-        core.markOverride(bot, providerKey(providerId));
+        await core.changeProviderAuth(botId, bot, provider, authMethod);
         writeBotJson(core.botDirOf(botId), bot);
         await core.afterProvidersChangedUnlocked(botId);
         const view = core.providerView(bot, provider);

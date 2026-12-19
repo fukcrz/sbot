@@ -65,7 +65,7 @@ interface RemoteConnection {
   online: boolean;
 }
 
-/** 汇聚层的全部共享状态；下面的 helper 都是它的纯操作函数。 */
+/** 汇聚层的全部共享状态；下面的 helper 都围绕它读写状态。 */
 interface AggregateState {
   options: WatchAggregateOptions;
   clients: Set<ClientConnection>;
@@ -243,6 +243,7 @@ function onRemoteClose(state: AggregateState, remote: RemoteConnection, socket: 
 }
 
 function onRemoteError(state: AggregateState, remote: RemoteConnection, socket: WsClient, error: unknown): void {
+  if (remote.socket !== socket) return;
   state.options.log.warn({ err: String(error), serverId: remote.serverId }, "watch.remote_error");
   try {
     socket.terminate();
@@ -263,7 +264,7 @@ function closeRemote(remote: RemoteConnection): void {
   }
 }
 
-/** 让远程连接集合与服务器列表对齐：新增的建连，消失的关闭。 */
+/** 让远程连接集合与服务器列表对齐：新增的建连，消失的关闭，地址或密钥变化的重连。 */
 function syncRemotes(state: AggregateState, servers: ServerView[]): void {
   // 离线只是当前探测结果，连接仍要建：退避重连会在远程恢复后自动上线，
   // 若按 online 过滤，远程一旦探测失败就再也不会重连。
@@ -275,9 +276,14 @@ function syncRemotes(state: AggregateState, servers: ServerView[]): void {
     state.remotes.delete(serverId);
   }
   for (const serverId of wanted.keys()) {
-    if (state.remotes.has(serverId)) continue;
     const record = state.options.resolveRemote(serverId);
     if (!record?.url) continue;
+    const existing = state.remotes.get(serverId);
+    if (existing) {
+      if (existing.record.url === record.url && existing.record.secret === record.secret) continue;
+      closeRemote(existing);
+      state.remotes.delete(serverId);
+    }
     const remote: RemoteConnection = {
       serverId,
       record,

@@ -55,7 +55,7 @@ export function providerFromDefinition(raw: ProviderDefinition): StoredProvider 
     api: raw.api,
     baseUrl: typeof raw.baseUrl === "string" ? raw.baseUrl : "",
     headers: Array.isArray(raw.headers)
-      ? cloneHeaders(raw.headers.map((header) => ({ name: String(header.name ?? ""), value: String(header.value ?? "") })))
+      ? raw.headers.map((header) => ({ name: String(header.name ?? ""), value: String(header.value ?? "") }))
       : [],
     authMethod: AUTH_METHODS.includes(raw.authMethod) ? raw.authMethod : "api_key",
     apiKey: typeof raw.apiKey === "string" ? raw.apiKey : "",

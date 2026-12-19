@@ -92,9 +92,8 @@ export function registerProviderRoutes(app: FastifyInstance, service: SbotServic
     const body = requireObject(req.body, "请求体");
     const authMethod = body.authMethod as ProviderAuthMethod;
     if (!AUTH_METHODS.includes(authMethod)) throw badRequest("authMethod 无效");
-      return service.setProviderAuth(req.params.botId, req.params.providerId, authMethod);
-    },
-  );
+    return service.setProviderAuth(req.params.botId, req.params.providerId, authMethod);
+  });
 
   app.put<{ Params: ProviderParams }>("/api/bots/:botId/providers/:providerId/api-key", async (req) => {
     const body = requireObject(req.body, "请求体");
@@ -103,16 +102,15 @@ export function registerProviderRoutes(app: FastifyInstance, service: SbotServic
   });
 
   app.post<{ Params: LoginParams }>("/api/bots/:botId/providers/:providerId/login/:action", async (req) => {
-      const action = req.params.action as LoginAction;
-      if (!LOGIN_ACTIONS.includes(action)) throw badRequest("action 只能是 start/finish/cancel/logout");
-      // finish/logout 可以不带请求体
-      const body = req.body && typeof req.body === "object" ? (req.body as { code?: unknown }) : {};
-      const code = typeof body.code === "string" ? body.code : undefined;
-      const result = await service.providerLogin(req.params.botId, req.params.providerId, action, code === undefined ? undefined : { code });
-      req.log.info({ botId: req.params.botId, providerId: req.params.providerId, action }, "provider login action");
-      return result;
-    },
-  );
+    const action = req.params.action as LoginAction;
+    if (!LOGIN_ACTIONS.includes(action)) throw badRequest("action 只能是 start/finish/cancel/logout");
+    // finish/logout 可以不带请求体
+    const body = req.body && typeof req.body === "object" ? (req.body as { code?: unknown }) : {};
+    const code = typeof body.code === "string" ? body.code : undefined;
+    const result = await service.providerLogin(req.params.botId, req.params.providerId, action, code === undefined ? undefined : { code });
+    req.log.info({ botId: req.params.botId, providerId: req.params.providerId, action }, "provider login action");
+    return result;
+  });
 
   app.post<{ Params: ProviderParams; Body: ProviderModelInput }>(
     "/api/bots/:botId/providers/:providerId/models",

@@ -36,7 +36,7 @@ export function registerInheritanceRoutes(app: FastifyInstance, service: SbotSer
 
   app.post<{ Params: BotParams }>("/api/bots/:botId/import", async (req) => {
     const body = requireObject(req.body, "请求体");
-    if (!body.definition || typeof body.definition !== "object") throw badRequest("definition 必须是 Bot 定义对象", "invalid_definition");
+    if (!body.definition || typeof body.definition !== "object" || Array.isArray(body.definition)) throw badRequest("definition 必须是 Bot 定义对象", "invalid_definition");
     const applyModelBody = body.applyModel && typeof body.applyModel === "object" ? (body.applyModel as Record<string, unknown>) : null;
     const applyModel = applyModelBody
       ? {

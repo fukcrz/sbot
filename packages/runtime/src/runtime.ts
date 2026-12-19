@@ -613,8 +613,7 @@ export class Runtime implements BotRuntime {
     }
     for (const id of candidates) {
       if (this.sessionResolved.has(String(id))) continue;
-      this.sessionResolved.add(String(id));
-      await this.rememberSessionId(id as unknown as ConversationId);
+      if (await this.rememberSessionId(id as unknown as ConversationId)) this.sessionResolved.add(String(id));
     }
   }
 
@@ -658,13 +657,14 @@ export class Runtime implements BotRuntime {
     return resolved;
   }
 
-  private async rememberSessionId(conversationId: ConversationId): Promise<void> {
+  private async rememberSessionId(conversationId: ConversationId): Promise<boolean> {
     try {
       const doc = await this.requireHarness().snapshot(ProviderDoc, conversationId, ROOT);
       const sessionId = (doc as { sessionId?: string } | undefined)?.sessionId;
       if (sessionId) this.sessionConversations.set(sessionId, String(conversationId));
+      return true;
     } catch {
-      /* ignore */
+      return false;
     }
   }
 

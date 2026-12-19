@@ -15,7 +15,7 @@ export default function App() {
   const settings = useAppStore((s) => s.settings);
   const mobile = useAppStore((s) => s.mobile);
   const compact = useAppStore((s) => s.compact);
-  const bot = useAppStore(currentBot);
+  const hasBot = useAppStore((s) => !!currentBot(s));
 
   useEffect(() => {
     void useAppStore.getState().bootstrap();
@@ -54,8 +54,8 @@ export default function App() {
   }, [mobile, compact]);
 
   useEffect(() => {
-    document.body.classList.toggle("noBot", !bot);
-  }, [bot]);
+    document.body.classList.toggle("noBot", !hasBot);
+  }, [hasBot]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {

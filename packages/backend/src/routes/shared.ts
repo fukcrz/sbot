@@ -1,6 +1,6 @@
 import type { FastifyRequest } from "fastify";
 import type { LoginAction, ProviderAuthMethod, ThinkingLevel, UsageRange } from "@sbot/protocol";
-import { badRequest } from "../errors.ts";
+import { badRequest, httpError } from "../errors.ts";
 
 /** 与 @sbot/bot-core 的 UploadFileInput 结构一致（backend 只依赖 SbotService 契约） */
 export interface UploadFileInput {
@@ -80,7 +80,7 @@ export async function readMultipart(req: FastifyRequest): Promise<UploadFileInpu
   } catch (err) {
     const e = err as { statusCode?: number; code?: string; message?: string };
     if (e.statusCode === 413 || e.code === "FST_REQ_FILE_TOO_LARGE") {
-      throw badRequest("上传文件超过大小限制", "TOO_LARGE");
+      throw httpError(413, "上传文件超过大小限制", "TOO_LARGE");
     }
     throw err;
   }
