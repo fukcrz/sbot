@@ -2085,6 +2085,68 @@ footer {
 .systemNoteBody svg {
   flex: none;
 }
+/* 唤醒输入（定时任务 / 心跳 / 启动检查）：居中事件条，详情按需展开 */
+.wakeNote {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+.wakeChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--muted) 10%, transparent);
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.4;
+  cursor: pointer;
+}
+.wakeChip svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+.wakeChip:disabled {
+  cursor: default;
+}
+@media (hover: hover) and (pointer: fine) {
+  .wakeChip:not(:disabled):hover {
+    background: color-mix(in srgb, var(--muted) 16%, transparent);
+    color: var(--ink);
+  }
+}
+.wakeText {
+  width: min(640px, 100%);
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+/* 来自其他 Bot 的消息：与当前 Bot 的回复气泡区分 */
+.peerHead {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-bottom: 6px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.peerHead svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+.bubble.peer {
+  background: transparent;
+  border: 1px solid var(--line);
+}
 .loadMoreRow {
   margin-bottom: 16px;
 }

@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { Icon } from "../../components/Icon";
+import { Icon, type IconName } from "../../components/Icon";
 import { Avatar } from "../../components/Avatar";
 import { Markdown } from "./Markdown";
 import { formatDateTime } from "../../lib/utils";
@@ -152,6 +152,35 @@ export function Thinking({ label = "正在琢磨" }: { label?: string }) {
   );
 }
 
+function WakeNote({ wake, text }: { wake: string; text: string }) {
+  const [open, setOpen] = useState(false);
+  const icon: IconName = wake.startsWith("定时唤醒")
+    ? "calendar-clock"
+    : wake === "心跳"
+      ? "activity"
+      : wake === "启动检查"
+        ? "history"
+        : "bell";
+  const label =
+    wake === "心跳" ? "心跳唤醒" : wake;
+  return (
+    <div className="wakeNote">
+      <button
+        type="button"
+        className="wakeChip"
+        aria-expanded={text ? open : undefined}
+        disabled={!text}
+        onClick={() => setOpen((v) => !v)}
+      >
+        <Icon name={icon} />
+        <span>{label}</span>
+        {text && <Icon name={open ? "chevron-down" : "chevron-right"} />}
+      </button>
+      {open && text && <div className="wakeText">{text}</div>}
+    </div>
+  );
+}
+
 export interface MessageItemProps {
   message: MessageView;
   index: number;
@@ -188,6 +217,9 @@ export function MessageItem({
   onChooseAnswer,
 }: MessageItemProps) {
   const chat = m.role !== "system";
+  const wake = m.wake || "";
+  const wakeInput = m.role === "system" && !!wake;
+  const peerMessage = m.role === "bot" && !!wake;
   const pendingQuestion =
     m.role === "bot" && live && !!m.question && !m.question.answered;
   const tools: ReactNode = chat ? (
@@ -213,8 +245,10 @@ export function MessageItem({
       onPointerCancel={onPointerCancel}
       onPointerMove={onPointerMove}
     >
-      {m.wake && <div className="wake">{m.wake}</div>}
-      {m.role === "bot" && m.streaming && !m.text ? (
+      {m.wake && !wakeInput && !peerMessage && <div className="wake">{m.wake}</div>}
+      {wakeInput ? (
+        <WakeNote wake={wake} text={m.text} />
+      ) : m.role === "bot" && m.streaming && !m.text ? (
         // 起跑但还没出字：用 Bot 气泡的样式装动态点与状态字
         <div className="msgRow">
           <div className="bubbleRow">
@@ -241,7 +275,13 @@ export function MessageItem({
             )}
             <div className="msgRow">
               <div className="bubbleRow">
-                <div className="bubble">
+                {peerMessage && (
+                  <div className="peerHead">
+                    <Icon name="messages-square" />
+                    <span>{wake}</span>
+                  </div>
+                )}
+                <div className={peerMessage ? "bubble peer" : "bubble"}>
                   {m.quote && <QuoteBlock quote={m.quote} />}
                   {m.role === "user" ? m.text : <Markdown text={m.text} />}
                 </div>
