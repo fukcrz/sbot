@@ -464,31 +464,47 @@ article.out {
 .msgPending .msgAvatar {
   padding-top: 0;
 }
-/* 流式占位还没出字：头像与等待态的纵向位置一致，避免出字瞬间头像跳动 */
-.msgRow.avatarOnly .msgAvatar {
-  padding-top: 0;
+.msgPending.thinkingOnly {
+  align-items: center;
 }
-/* 等待出字：头像右侧的三点脉冲与状态字 */
+/* 没头像的“正在琢磨”行用同宽占位，与气泡左边缘对齐 */
+.msgPending.thinkingOnly::before {
+  content: "";
+  flex: none;
+  width: 32px;
+}
+/* 流式占位还没出字：不挂头像，只有动态点与状态字；用同宽占位对齐气泡左边缘 */
+.msgRow.avatarOnly {
+  align-items: center;
+}
+.msgRow.avatarOnly::before {
+  content: "";
+  flex: none;
+  width: 32px;
+}
+/* 等待出字：三点脉冲与状态字 */
 .thinking {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   min-height: 28px;
   color: var(--muted);
-  font-size: 13px;
+  font-size: 14px;
   line-height: 1;
 }
 .thinkingDots {
   display: inline-flex;
-  gap: 4px;
+  align-items: center;
+  gap: 5px;
 }
 .thinkingDots i {
-  width: 5px;
-  height: 5px;
+  width: 6px;
+  height: 6px;
   border-radius: 50%;
-  background: currentColor;
-  opacity: 0.28;
-  animation: thinkingDot 1.2s ease-in-out infinite;
+  background: var(--ink);
+  opacity: 0.25;
+  transform: scale(0.8);
+  animation: thinkingDot 1.3s ease-in-out infinite;
 }
 .thinkingDots i:nth-child(2) {
   animation-delay: 0.16s;
@@ -498,14 +514,14 @@ article.out {
 }
 @keyframes thinkingDot {
   0%,
-  80%,
+  60%,
   100% {
-    opacity: 0.28;
-    transform: scale(0.85);
+    opacity: 0.25;
+    transform: scale(0.8);
   }
-  40% {
+  25% {
     opacity: 1;
-    transform: scale(1);
+    transform: scale(1.35);
   }
 }
 @media (prefers-reduced-motion: reduce) {

@@ -194,11 +194,8 @@ export function MessageItem({
     >
       {m.wake && <div className="wake">{m.wake}</div>}
       {m.role === "bot" && m.streaming && !m.text ? (
-        // 起跑但还没出字：头像 + 动态点，不出空气泡
+        // 起跑但还没出字：只出动态点与状态字，不出空气泡，也不挂头像
         <div className="msgRow avatarOnly">
-          <span className="msgAvatar">
-            <Avatar bot={bot} status={bot.status} />
-          </span>
           <Thinking />
         </div>
       ) : (

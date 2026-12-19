@@ -1,4 +1,4 @@
-import type { RefObject, UIEvent } from "react";
+import { useEffect, useState, type RefObject, UIEvent } from "react";
 import { useAppStore } from "../../store/appStore";
 import { dayStamp } from "../../lib/utils";
 import { Avatar } from "../../components/Avatar";
@@ -150,14 +150,27 @@ function MessageList({
           />
         );
       })}
-      {waiting && (
-        <div className="msgPending">
-          <span className="msgAvatar">
-            <Avatar bot={bot} status={bot.status} />
-          </span>
-          <Thinking />
-        </div>
-      )}
+      {waiting && <PendingReply bot={bot} />}
     </>
+  );
+}
+
+/** 发出后先短暂岀头像，随后换成动态点与状态字，直到第一条文字到达 */
+function PendingReply({ bot }: { bot: Bot }) {
+  const [showAvatar, setShowAvatar] = useState(true);
+  useEffect(() => {
+    const timer = setTimeout(() => setShowAvatar(false), 600);
+    return () => clearTimeout(timer);
+  }, []);
+  return (
+    <div className={showAvatar ? "msgPending" : "msgPending thinkingOnly"}>
+      {showAvatar ? (
+        <span className="msgAvatar">
+          <Avatar bot={bot} status={bot.status} />
+        </span>
+      ) : (
+        <Thinking />
+      )}
+    </div>
   );
 }
