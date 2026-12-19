@@ -38,6 +38,13 @@ export function notFound(message = "not_found"): Error {
   return httpError(404, message, "NOT_FOUND");
 }
 
+export function requireObject(body: unknown, what = "请求体"): Record<string, unknown> {
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    throw badRequest(`${what} 必须是 JSON 对象`);
+  }
+  return body as Record<string, unknown>;
+}
+
 export function installErrorHandler(app: FastifyInstance): void {
   app.setErrorHandler((err: FastifyError | Error, req: FastifyRequest, reply: FastifyReply) => {
     const status = Math.min(599, Math.max(400, statusFromError(err)));

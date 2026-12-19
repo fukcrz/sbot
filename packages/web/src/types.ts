@@ -129,13 +129,6 @@ export interface Server {
   bots: Bot[];
 }
 
-export interface StoredServer {
-  id: string;
-  name: string;
-  url: string;
-  secret?: string;
-}
-
 export type ThemeMode = "dark" | "light" | "auto";
 
 export interface SettingsPrefs {

@@ -145,11 +145,6 @@ export class UsageStore {
     });
   }
 
-  recordCount(): number {
-    this.ensureLoaded();
-    return this.records.size;
-  }
-
   query(range: UsageRange, now: Date = new Date()): UsageSummary {
     this.ensureLoaded();
     const { start, end, buckets } = rangeWindow(range, now, this.records.values());

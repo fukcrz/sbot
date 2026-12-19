@@ -3,13 +3,12 @@ import type { Server } from "../types";
 import type { StoreGet, StoreSet } from "./types";
 import {
   currentBot,
-  errorText,
   findBot,
   locateBot,
   normalizeAttachment,
   normalizeMessage,
   serverRef,
-  shouldToast,
+  toastError,
   updateLastMessage,
   upsertMessage,
 } from "./helpers";
@@ -66,6 +65,7 @@ async function buildAttachments(
 }
 
 export function createChatActions(set: StoreSet, get: StoreGet) {
+  const fail = (error: unknown) => toastError((message) => get().showToast(message), error);
   const mergeLatest = async (serverId: string, botId: string) => {
     const located = locateBot(get(), botId);
     if (!located) return;
@@ -153,7 +153,7 @@ export function createChatActions(set: StoreSet, get: StoreGet) {
           if (!b.draftQuote && quote) b.draftQuote = quote;
         }
       });
-      if (shouldToast(error)) get().showToast(errorText(error));
+      fail(error);
     } finally {
       set((s) => {
         const b = findBot(s, serverId, botId);
@@ -213,7 +213,7 @@ export function createChatActions(set: StoreSet, get: StoreGet) {
           bot.loadingMore = false;
         });
       } catch (error) {
-        if (shouldToast(error)) get().showToast(errorText(error));
+        fail(error);
       } finally {
         loadingMessages.delete(key);
       }
@@ -253,14 +253,13 @@ export function createChatActions(set: StoreSet, get: StoreGet) {
           const b = findBot(s, serverId, botId);
           if (b) b.loadingMore = false;
         });
-        if (shouldToast(error)) get().showToast(errorText(error));
+        fail(error);
       } finally {
         loadingMessages.delete(key);
       }
     },
 
     sendMessage: doSend,
-    sendWithFiles: doSend,
 
     chooseAnswer: async (botId: string, messageId: string, choice: string) => {
       const located = locateBot(get(), botId);
@@ -283,7 +282,7 @@ export function createChatActions(set: StoreSet, get: StoreGet) {
           const message = bot?.messages.find((m) => m.id === messageId);
           if (message?.question) message.question.answered = false;
         });
-        if (shouldToast(error)) get().showToast(errorText(error));
+        fail(error);
       }
     },
   };

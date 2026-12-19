@@ -121,7 +121,7 @@ export interface SbotService {
   // ---- 附件 ----
   uploadFiles(botId: string, files: UploadFileInput[]): Promise<Attachment[]>;
   registerFile(botId: string, req: RegisterFileRequest): Promise<Attachment>;
-  /** 返回附件字节流信息；id 可为 Attachment.id 或 bot 相对/登记路径的受控标识 */
+  /** 按 Attachment.id 返回附件字节流信息；不存在返回 null */
   resolveFile(botId: string, fileId: string): Promise<{ path: string; name: string; kind: string } | null>;
 
   // ---- 用量 ----

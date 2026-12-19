@@ -2,7 +2,6 @@ import type { BotSummary, Server, SettingsPrefs, ThemeMode, WatchEvent } from ".
 import type { ServerView } from "@sbot/protocol";
 import type { StoreGet, StoreSet } from "./types";
 import {
-  errorText,
   findBot,
   findServer,
   locateBot,
@@ -10,6 +9,7 @@ import {
   newBot,
   normalizeMessage,
   serverRef,
+  toastError,
   updateLastMessage,
   upsertMessage,
 } from "./helpers";
@@ -48,6 +48,7 @@ function mergeServerBots(server: Server, summaries: BotSummary[]): void {
 }
 
 export function createServerActions(set: StoreSet, get: StoreGet) {
+  const fail = (error: unknown) => toastError((message) => get().showToast(message), error);
   let watch: WatchHandle | null = null;
   let seq = 0;
   let started = false;
@@ -436,7 +437,7 @@ export function createServerActions(set: StoreSet, get: StoreGet) {
         get().closeModal();
         applyServers(await api.listServers());
       } catch (error) {
-        get().showToast(errorText(error));
+        fail(error);
       }
     },
     deleteServer: async (serverId: string) => {
@@ -444,7 +445,7 @@ export function createServerActions(set: StoreSet, get: StoreGet) {
         await api.deleteServer(serverId);
         applyServers(await api.listServers());
       } catch (error) {
-        get().showToast(errorText(error));
+        fail(error);
       }
       get().closeModal();
     },
@@ -452,7 +453,7 @@ export function createServerActions(set: StoreSet, get: StoreGet) {
       try {
         applyServers(await api.moveServer(serverId, direction));
       } catch (error) {
-        get().showToast(errorText(error));
+        fail(error);
       }
     },
     updatePrefs: (patch: Partial<SettingsPrefs>) => {

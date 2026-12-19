@@ -132,10 +132,6 @@ export class ProviderManager {
     this.credentials = new FileCredentialStore(path.join(hooks.botDir, "credentials.json"));
   }
 
-  get credentialStore(): CredentialStore {
-    return this.credentials;
-  }
-
   async init(providers: RuntimeProviderInput[]): Promise<void> {
     this.inputs = providers ?? [];
     await this.refreshLoginStates();
@@ -175,10 +171,6 @@ export class ProviderManager {
 
   getInput(providerId: string): RuntimeProviderInput | undefined {
     return this.inputs.find((p) => p.id === providerId);
-  }
-
-  getInputs(): RuntimeProviderInput[] {
-    return this.inputs;
   }
 
   hasUsableCredential(providerId: string): boolean {
@@ -304,11 +296,6 @@ export class ProviderManager {
   get models(): MutableModels {
     if (!this.baseModels) this.rebuild();
     return this.baseModels!;
-  }
-
-  /** 每次登录/登出时用当前凭据重建 Models（OAuth 凭据由 credential store 解析，无需重建，仅保证存在）。 */
-  currentModels(): MutableModels {
-    return this.models;
   }
 
   private buildProvider(input: RuntimeProviderInput): Provider | null {

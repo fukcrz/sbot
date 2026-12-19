@@ -108,8 +108,8 @@ export function botJsonPath(botDir: string): string {
   return path.join(botDir, "bot.json");
 }
 
-export function readBotJson(botDir: string): StoredBot {
-  return readJsonFile<StoredBot>(botJsonPath(botDir), null as unknown as StoredBot);
+export function readBotJson(botDir: string): StoredBot | null {
+  return readJsonFile<StoredBot | null>(botJsonPath(botDir), null);
 }
 
 export function writeBotJson(botDir: string, bot: StoredBot): void {

@@ -128,11 +128,14 @@ export function updateLastMessage(bot: Bot, message: MessageView): void {
 }
 
 export function errorText(error: unknown): string {
-  if (error instanceof ApiError) return error.message;
-  if (error instanceof Error && error.message) return error.message;
-  return "操作失败";
+  return error instanceof Error && error.message ? error.message : "操作失败";
 }
 
-export function shouldToast(error: unknown): boolean {
+function shouldToast(error: unknown): boolean {
   return !(error instanceof ApiError && error.status === 0);
+}
+
+/** 统一失败提示：网络不可达时静默（离线角标已提示），其余弹出错误文案 */
+export function toastError(showToast: (message: string) => void, error: unknown): void {
+  if (shouldToast(error)) showToast(errorText(error));
 }

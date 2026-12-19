@@ -1,6 +1,7 @@
 import { defineTask } from "@earendil-works/pi-durable";
 import type { BotRuntime } from "@sbot/runtime";
 import type { StoredBot } from "./botData.ts";
+import { errMessage } from "./util.ts";
 import { nextOccurrence, parseSchedule } from "./schedule.ts";
 
 export const ROUTINE_TASK_NAME = "sbot.routine";
@@ -46,7 +47,7 @@ export function createRoutineTask(host: TaskHost, botId: string) {
             await rt.commit(
               () => ({
                 status: "terminal",
-                outcome: { status: "failed", error: { message: error instanceof Error ? error.message : String(error) } },
+                outcome: { status: "failed", error: { message: errMessage(error) } },
               }),
               ctx,
             );
@@ -73,7 +74,7 @@ export function createRoutineTask(host: TaskHost, botId: string) {
           await rt.commit(
             () => ({
               status: "terminal",
-              outcome: { status: "failed", error: { message: error instanceof Error ? error.message : String(error) } },
+              outcome: { status: "failed", error: { message: errMessage(error) } },
             }),
             ctx,
           );

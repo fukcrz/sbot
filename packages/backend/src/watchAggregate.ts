@@ -3,6 +3,7 @@ import type { FastifyInstance } from "fastify";
 import { WebSocketServer, WebSocket as WsClient, type WebSocket } from "ws";
 import type { ServerView, WatchEvent } from "@sbot/protocol";
 import type { ServerRecord } from "./serverRegistry.ts";
+import { verifySecret } from "./auth.ts";
 
 const WATCH_PATH = "/api/watch";
 const PING_INTERVAL_MS = 30_000;
@@ -303,14 +304,9 @@ export function attachAggregateWatch(
       rejectUpgrade(socket, 404, "Not Found");
       return;
     }
-    if (options.secret) {
-      const querySecret = url.searchParams.get("secret");
-      const header = req.headers.authorization || "";
-      const bearer = header.startsWith("Bearer ") ? header.slice(7).trim() : "";
-      if (querySecret !== options.secret && bearer !== options.secret) {
-        rejectUpgrade(socket, 401, "Unauthorized");
-        return;
-      }
+    if (options.secret && !verifySecret(req.headers.authorization, url.searchParams.get("secret"), options.secret)) {
+      rejectUpgrade(socket, 401, "Unauthorized");
+      return;
     }
     wss.handleUpgrade(req, socket, head, (ws) => handleConnection(ws, url));
   };

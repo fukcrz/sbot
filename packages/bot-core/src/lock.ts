@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { conflict, ensureDir, logJson, nowIso } from "./util.ts";
+import { conflict, ensureDir, errMessage, logJson, nowIso } from "./util.ts";
 
 const LOCK_FILE = ".sbot-lock";
 
@@ -23,23 +23,22 @@ function processAlive(pid: number): boolean {
   }
 }
 
-/**
- * 读锁文件的持有者。无法解析内容也算存活：宁可拒绝启动，也不要在对方可能正在写库时接管。
- * 只有内容里的 pid 确认已退出，或读了多次仍不可解析且文件很久没变动，才当作陈旧。
+/** 读锁文件的持有者。无法解析内容也算存活：宁可拒绝启动，也不要在对方可能正在写库时接管。
+ *  只有内容里的 pid 确认已退出，或读了多次仍不可解析且文件很久没变动，才当作陈旧。
  */
-function readOwner(file: string): { alive: boolean; pid?: number; readable: boolean } {
+function readOwner(file: string): { alive: boolean; pid?: number } {
   try {
     const raw = fs.readFileSync(file, "utf8");
     try {
       const holder = JSON.parse(raw) as { pid?: unknown };
       const pid = typeof holder.pid === "number" ? holder.pid : undefined;
-      if (pid === undefined) return { alive: true, readable: false };
-      return { alive: pid === process.pid ? heldDirs.size > 0 : processAlive(pid), pid, readable: true };
+      if (pid === undefined) return { alive: true };
+      return { alive: pid === process.pid ? heldDirs.size > 0 : processAlive(pid), pid };
     } catch {
-      return { alive: true, readable: false };
+      return { alive: true };
     }
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return { alive: false, readable: true };
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return { alive: false };
     throw error;
   }
 }
@@ -80,7 +79,7 @@ export function acquireDataDirLock(dataDir: string): DataDirLock {
             } catch (error) {
               logJson("warn", "core.data_dir_unlock_failed", {
                 file,
-                error: error instanceof Error ? error.message : String(error),
+                error: errMessage(error),
               });
             }
           },

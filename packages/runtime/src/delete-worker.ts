@@ -1,6 +1,6 @@
 /**
  * Worker 物理删除：在 Harness 关闭后，按闭包清理 Durable 1.10.0 SQLite 行。
- * 依赖固定 1.10.0 表结构（见 docs/技术方案.md §7、.tmp/verify/t9.mjs）。
+ * 依赖固定 1.10.0 表结构（见 docs/技术方案.md §7）。
  */
 import { DatabaseSync } from "node:sqlite";
 
@@ -84,6 +84,30 @@ function computeClosure(db: DatabaseSync, workerConversationId: number): { convI
   return { convIds: [...convSet], taskIds: [...taskSet] };
 }
 
+const EXPECTED_TABLES = [
+  "conversations",
+  "tasks",
+  "entries",
+  "submissions",
+  "documents",
+  "document_revisions",
+  "record_ids",
+];
+
+function assertSchema(db: DatabaseSync): void {
+  const rows = db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all() as unknown as Array<{ name: string }>;
+  const names = new Set(rows.map((row) => row.name));
+  const missing = EXPECTED_TABLES.filter((table) => !names.has(table));
+  if (missing.length > 0) {
+    throw new Error(`runtime.sqlite 缺少表（pi-durable 1.10.0 表结构）：${missing.join(", ")}`);
+  }
+}
+
+function readIntegrity(db: DatabaseSync): string {
+  const rows = db.prepare("PRAGMA integrity_check").all() as unknown as Array<Record<string, string>>;
+  return Object.values(rows[0] ?? { integrity_check: "unknown" })[0] ?? "unknown";
+}
+
 /**
  * 在单事务中删除 Worker 会话及其闭包（会话、entries、submissions、tasks、documents、document_revisions、record_ids）。
  * 不触碰 Bot 主会话、其他 Worker、session 级文档、durable_metadata 与 durable_schema。
@@ -91,6 +115,7 @@ function computeClosure(db: DatabaseSync, workerConversationId: number): { convI
 export function deleteWorkerRows(dbPath: string, workerConversationId: number): DeleteWorkerResult {
   const db = new DatabaseSync(dbPath);
   try {
+    assertSchema(db);
     const exists = db
       .prepare("SELECT count(*) AS c FROM conversations WHERE id = ?")
       .all(workerConversationId) as unknown as Array<{ c: number }>;
@@ -103,8 +128,7 @@ export function deleteWorkerRows(dbPath: string, workerConversationId: number): 
       integrity: "skipped",
     };
     if (!exists[0] || Number(exists[0].c) === 0) {
-      const integrity = db.prepare("PRAGMA integrity_check").all() as unknown as Array<Record<string, string>>;
-      result.integrity = Object.values(integrity[0] ?? { integrity_check: "unknown" })[0] ?? "unknown";
+      result.integrity = readIntegrity(db);
       return result;
     }
 
@@ -150,8 +174,7 @@ export function deleteWorkerRows(dbPath: string, workerConversationId: number): 
       }
       db.exec("COMMIT");
 
-      const integrityRows = db.prepare("PRAGMA integrity_check").all() as unknown as Array<Record<string, string>>;
-      const integrity = Object.values(integrityRows[0] ?? { integrity_check: "unknown" })[0] ?? "unknown";
+      const integrity = readIntegrity(db);
       result = {
         conversationIds: convIds,
         taskIds,

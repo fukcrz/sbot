@@ -14,7 +14,7 @@ import type {
   UsageRange,
 } from "@sbot/protocol";
 import type { SbotService } from "@sbot/bot-core";
-import { badRequest } from "./errors.ts";
+import { badRequest, requireObject } from "./errors.ts";
 import { sendFileStream } from "./mime.ts";
 
 /** 与 @sbot/bot-core 的 UploadFileInput 结构一致（backend 只依赖 SbotService 契约） */
@@ -37,13 +37,6 @@ type DefinitionParams = BotParams & { key: string };
 type FileParams = BotParams & { fileId: string };
 type LoginParams = ProviderParams & { action: string };
 
-function requireObject(body: unknown, what: string): Record<string, unknown> {
-  if (body === null || typeof body !== "object" || Array.isArray(body)) {
-    throw badRequest(`${what} 必须是 JSON 对象`);
-  }
-  return body as Record<string, unknown>;
-}
-
 function requireString(value: unknown, field: string): string {
   if (typeof value !== "string" || value.length === 0) throw badRequest(`${field} 必须是非空字符串`);
   return value;
@@ -56,7 +49,7 @@ function parseLimit(value: unknown): number | undefined {
   return Math.min(200, Math.max(1, Math.floor(n)));
 }
 
-function parseIncludeKey(value: unknown): boolean {
+function parseQueryFlag(value: unknown): boolean {
   return value === true || value === "1" || value === "true";
 }
 
@@ -198,9 +191,9 @@ export function registerRoutes(app: FastifyInstance, service: SbotService): void
     const body = requireObject(req.body, "请求体") as unknown as CreateProviderRequest;
     requireString(body.name, "name");
     requireString(body.api, "api");
-    if (!Array.isArray(body.headers)) body.headers = [];
     if (!AUTH_METHODS.includes(body.authMethod)) throw badRequest("authMethod 无效");
-    return service.createProvider(req.params.botId, body);
+    const input: CreateProviderRequest = { ...body, headers: Array.isArray(body.headers) ? body.headers : [] };
+    return service.createProvider(req.params.botId, input);
   });
 
   app.patch<{ Params: ProviderParams }>("/api/bots/:botId/providers/:providerId", async (req) => {
@@ -242,8 +235,11 @@ export function registerRoutes(app: FastifyInstance, service: SbotService): void
     requireString(body.name, "name");
     requireString(body.model, "model");
     if (!Number.isFinite(Number(body.contextWindow))) throw badRequest("contextWindow 必须是数字");
-    if (!Array.isArray(body.inputModalities)) body.inputModalities = ["text"];
-    return service.addProviderModel(req.params.botId, req.params.providerId, body);
+    const input: ProviderModelInput = {
+      ...body,
+      inputModalities: Array.isArray(body.inputModalities) ? body.inputModalities : ["text"],
+    };
+    return service.addProviderModel(req.params.botId, req.params.providerId, input);
   });
 
   app.patch<{ Params: ProviderModelParams }>(
@@ -300,7 +296,7 @@ export function registerRoutes(app: FastifyInstance, service: SbotService): void
     "/api/bots/:botId/export",
     async (req) => {
       return service.exportBot(req.params.botId, {
-        includeKey: parseIncludeKey(req.query.includeKey),
+        includeKey: parseQueryFlag(req.query.includeKey),
         keys: parseKeys(req.query.keys),
       });
     },
@@ -384,14 +380,13 @@ export function registerRoutes(app: FastifyInstance, service: SbotService): void
   app.get<{ Params: FileParams; Querystring: { download?: string; secret?: string } }>(
     "/api/bots/:botId/files/:fileId",
     async (req, reply) => {
-      const fileId = decodeURIComponent(req.params.fileId);
-      const resolved = await service.resolveFile(req.params.botId, fileId);
+      const resolved = await service.resolveFile(req.params.botId, req.params.fileId);
       if (!resolved) return reply.code(404).send({ error: "file_not_found", code: "NOT_FOUND" });
       return sendFileStream(req, reply, {
         path: resolved.path,
         name: resolved.name,
         kind: resolved.kind,
-        download: parseIncludeKey(req.query.download),
+        download: parseQueryFlag(req.query.download),
       });
     },
   );

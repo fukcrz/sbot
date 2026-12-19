@@ -20,6 +20,9 @@ export interface ServerRecord {
   remoteServerId?: string;
   /** 本机自身条目：不探测、不可删除、不可改 url */
   self: boolean;
+  /** 本机自身条目附带的主机名与版本（由调用方注入，不落盘） */
+  hostname?: string;
+  version?: string;
 }
 
 interface RegistryFile {
@@ -61,14 +64,29 @@ export class ServerRegistry {
 
   async start(selfId: string): Promise<void> {
     this.selfId = selfId;
+    let raw: string | null = null;
     try {
-      const raw = await readFile(this.file, "utf8");
-      const parsed = JSON.parse(raw) as RegistryFile;
-      if (Array.isArray(parsed?.servers)) {
-        this.records = parsed.servers.filter(isRecordFileEntry).filter((record) => !record.self);
+      raw = await readFile(this.file, "utf8");
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== "ENOENT") {
+        // 读取失败（权限、磁盘等）：保留原文件，不用空表不回写
+        console.error("[sbot-backend] 读取 servers.json 失败，保留原文件", err);
+        return;
       }
-    } catch {
-      this.records = [];
+    }
+    if (raw !== null) {
+      try {
+        const parsed = JSON.parse(raw) as RegistryFile;
+        if (Array.isArray(parsed?.servers)) {
+          this.records = parsed.servers.filter(isRecordFileEntry).filter((record) => !record.self);
+        }
+      } catch (err) {
+        // 解析失败：备份损坏文件，保留内容供人工恢复，再以空表继续启动
+        const backup = `${this.file}.corrupt-${Date.now()}`;
+        console.error(`[sbot-backend] servers.json 解析失败，已备份到 ${backup}`, err);
+        await rename(this.file, backup).catch(() => undefined);
+        this.records = [];
+      }
     }
     // 远程 id 可能与本机 id 冲突时以本机为准
     this.records = this.records.filter((record) => record.remoteServerId !== selfId);
@@ -113,7 +131,7 @@ export class ServerRegistry {
       ...(selfInfo.hostname ? { hostname: selfInfo.hostname } : {}),
       ...(selfInfo.version ? { version: selfInfo.version } : {}),
     };
-    return [self as ServerRecord & { hostname?: string; version?: string }, ...this.records.map((r) => ({ ...r }))];
+    return [self, ...this.records.map((r) => ({ ...r }))];
   }
 
   /** 按远程 serverId 或本地登记 id 查找；本机自身用 selfId 命中 */
@@ -215,7 +233,7 @@ export class ServerRegistry {
   async remove(id: string): Promise<void> {
     if (id === this.selfId) throw badRequest("当前服务器不能删除");
     const index = this.records.findIndex((item) => item.id === id || item.remoteServerId === id);
-    if (index < 0) return;
+    if (index < 0) throw notFound("服务器不存在");
     this.records.splice(index, 1);
     await this.flush();
     this.emitChange();
@@ -223,7 +241,7 @@ export class ServerRegistry {
 
   async move(id: string, direction: -1 | 1): Promise<void> {
     const index = this.records.findIndex((item) => item.id === id || item.remoteServerId === id);
-    if (index < 0) return;
+    if (index < 0) throw notFound("服务器不存在");
     const target = index + direction;
     if (target < 0 || target >= this.records.length) return;
     const [item] = this.records.splice(index, 1);

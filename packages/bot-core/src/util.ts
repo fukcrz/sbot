@@ -154,8 +154,8 @@ export function sanitizeFileName(name: string): string {
   return base.length > 0 ? base.slice(0, 200) : "file";
 }
 
-export function sleepMs(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
+export function errMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }
 
 export function logJson(level: "info" | "warn" | "error", event: string, fields: Record<string, unknown> = {}): void {

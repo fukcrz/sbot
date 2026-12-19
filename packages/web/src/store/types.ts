@@ -11,7 +11,6 @@ import type {
   ProviderHeader,
   ProviderModel,
   ProviderView,
-  SendMessageRequest,
   Server,
   SettingsPrefs,
   ThemeMode,
@@ -167,7 +166,6 @@ export interface AppState {
     action: () => void | Promise<void>,
   ) => void;
   showToast: (msg: string) => void;
-  hideToast: () => void;
   openContextMenu: (botId: string, x: number, y: number) => void;
   closeContextMenu: () => void;
   openViewer: (items: PreviewItem[], index: number) => void;
@@ -277,7 +275,6 @@ export interface AppState {
   addBotFiles: (botId: string, files: File[]) => void;
   removeBotFile: (botId: string, index: number) => void;
   sendMessage: () => Promise<void>;
-  sendWithFiles: () => Promise<void>;
   chooseAnswer: (
     botId: string,
     messageId: string,
@@ -285,4 +282,3 @@ export interface AppState {
   ) => Promise<void>;
 }
 
-export type SendInput = SendMessageRequest;

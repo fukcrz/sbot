@@ -9,7 +9,10 @@ const repoRoot = path.resolve(__dirname, "../..");
 
 const port = Number(process.env.SBOT_PORT || 37459);
 const host = "127.0.0.1";
+const backendHost = process.env.SBOT_HOST || host;
 const baseUrl = `http://${host}:${port}`;
+const START_TIMEOUT_MS = 30_000;
+const HEALTH_POLL_MS = 300;
 const dataDir = process.env.SBOT_DATA_DIR || path.join(app.getPath("userData"), "sbot-data");
 const testMode = process.env.SBOT_DESKTOP_TEST === "1";
 
@@ -37,31 +40,37 @@ async function startBackend() {
   const backendEntry = path.join(repoRoot, "packages", "backend", "src", "index.ts");
   const nodeBin = process.env.SBOT_NODE_BIN || "node";
   logDesktop("backend.spawn", { nodeBin, backendEntry, port, dataDir });
-  backendChild = spawn(nodeBin, ["--import", "tsx", backendEntry], {
+  const child = spawn(nodeBin, ["--import", "tsx", backendEntry], {
     cwd: repoRoot,
     env: {
       ...process.env,
       SBOT_PORT: String(port),
-      SBOT_HOST: host,
+      SBOT_HOST: backendHost,
       SBOT_DATA_DIR: dataDir,
     },
     stdio: ["ignore", "pipe", "pipe"],
     windowsHide: true,
   });
-  backendChild.stdout?.on("data", (chunk) => process.stdout.write(`[backend] ${chunk}`));
-  backendChild.stderr?.on("data", (chunk) => process.stderr.write(`[backend:err] ${chunk}`));
-  backendChild.on("exit", (code, signal) => {
+  backendChild = child;
+  let spawnFailure = null;
+  child.once("error", (err) => {
+    spawnFailure = err;
+  });
+  child.stdout?.on("data", (chunk) => process.stdout.write(`[backend] ${chunk}`));
+  child.stderr?.on("data", (chunk) => process.stderr.write(`[backend:err] ${chunk}`));
+  child.on("exit", (code, signal) => {
     logDesktop("backend.exit", { code, signal });
-    backendChild = null;
+    if (backendChild === child) backendChild = null;
   });
 
-  const deadline = Date.now() + 30_000;
+  const deadline = Date.now() + START_TIMEOUT_MS;
   while (Date.now() < deadline) {
+    if (spawnFailure) throw spawnFailure;
     if (await isHealthy()) {
       logDesktop("backend.ready", { baseUrl });
       return;
     }
-    await new Promise((r) => setTimeout(r, 300));
+    await new Promise((r) => setTimeout(r, HEALTH_POLL_MS));
   }
   throw new Error(`local backend not ready at ${baseUrl}`);
 }

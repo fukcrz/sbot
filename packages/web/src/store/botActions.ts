@@ -16,14 +16,13 @@ import type {
 } from "./types";
 import {
   currentBot,
-  errorText,
   findBot,
   findServer,
   locateBot,
   mergeSummary,
   newBot,
   serverRef,
-  shouldToast,
+  toastError,
 } from "./helpers";
 import * as api from "../api/client";
 import { transferItems } from "../lib/inherit";
@@ -31,9 +30,7 @@ import { transferItems } from "../lib/inherit";
 export function createBotActions(set: StoreSet, get: StoreGet) {
   const itemKey = (serverId: string, botId: string) => `${serverId}:${botId}`;
 
-  const fail = (error: unknown) => {
-    if (shouldToast(error)) get().showToast(errorText(error));
-  };
+  const fail = (error: unknown) => toastError((message) => get().showToast(message), error);
 
   const ctx = () => {
     const state = get();
@@ -56,6 +53,55 @@ export function createBotActions(set: StoreSet, get: StoreGet) {
       if (index >= 0) bot.providers[index] = provider;
       else bot.providers.push(provider);
     });
+  };
+
+  const applyLoginResult = (
+    serverId: string,
+    botId: string,
+    providerId: string,
+    action: "start" | "finish" | "cancel" | "logout",
+    result: { loginState: ProviderView["loginState"]; authUrl?: string; instructions?: string },
+  ) => {
+    set((s) => {
+      const bot = findBot(s, serverId, botId);
+      if (!bot) return;
+      const provider = bot.providers.find((p) => p.id === providerId);
+      if (provider) provider.loginState = result.loginState;
+      if (action === "start") {
+        if (result.authUrl || result.instructions) {
+          bot.loginHints ||= {};
+          bot.loginHints[providerId] = {
+            providerId,
+            botId,
+            authUrl: result.authUrl,
+            instructions: result.instructions,
+          };
+        }
+      } else if (action !== "finish" || result.loginState !== "waiting") {
+        if (bot.loginHints) delete bot.loginHints[providerId];
+      }
+    });
+  };
+
+  const runLoginAction = async (
+    providerId: string,
+    action: "start" | "finish" | "cancel" | "logout",
+    body?: { code?: string },
+  ) => {
+    const c = ctx();
+    if (!c) return;
+    try {
+      const result = await api.providerLogin(
+        serverRef(c.server),
+        c.bot.id,
+        providerId,
+        action,
+        body,
+      );
+      applyLoginResult(c.serverId, c.bot.id, providerId, action, result);
+    } catch (error) {
+      fail(error);
+    }
   };
 
   const refreshSummary = async (serverId: string, botId: string) => {
@@ -169,7 +215,7 @@ export function createBotActions(set: StoreSet, get: StoreGet) {
         get().selectBot(summary.id);
         return summary;
       } catch (error) {
-        get().showToast(errorText(error));
+        fail(error);
         return undefined;
       }
     },
@@ -256,7 +302,7 @@ export function createBotActions(set: StoreSet, get: StoreGet) {
         await get().loadProviders(c.bot.id);
         return provider;
       } catch (error) {
-        get().showToast(errorText(error));
+        fail(error);
         return undefined;
       }
     },
@@ -347,103 +393,14 @@ export function createBotActions(set: StoreSet, get: StoreGet) {
       }
     },
 
-    startProviderLogin: async (providerId: string) => {
-      const c = ctx();
-      if (!c) return;
-      try {
-        const result = await api.providerLogin(
-          serverRef(c.server),
-          c.bot.id,
-          providerId,
-          "start",
-        );
-        set((s) => {
-          const bot = findBot(s, c.serverId, c.bot.id);
-          if (!bot) return;
-          const provider = bot.providers.find((p) => p.id === providerId);
-          if (provider) provider.loginState = result.loginState;
-          if (result.authUrl || result.instructions) {
-            bot.loginHints ||= {};
-            bot.loginHints[providerId] = {
-              providerId,
-              botId: c.bot.id,
-              authUrl: result.authUrl,
-              instructions: result.instructions,
-            };
-          }
-        });
-      } catch (error) {
-        fail(error);
-      }
-    },
+    startProviderLogin: (providerId: string) => runLoginAction(providerId, "start"),
 
-    finishProviderLogin: async (providerId: string, code?: string) => {
-      const c = ctx();
-      if (!c) return;
-      try {
-        const result = await api.providerLogin(
-          serverRef(c.server),
-          c.bot.id,
-          providerId,
-          "finish",
-          code?.trim() ? { code: code.trim() } : undefined,
-        );
-        set((s) => {
-          const bot = findBot(s, c.serverId, c.bot.id);
-          if (!bot) return;
-          const provider = bot.providers.find((p) => p.id === providerId);
-          if (provider) provider.loginState = result.loginState;
-          if (result.loginState !== "waiting" && bot.loginHints)
-            delete bot.loginHints[providerId];
-        });
-      } catch (error) {
-        fail(error);
-      }
-    },
+    finishProviderLogin: (providerId: string, code?: string) =>
+      runLoginAction(providerId, "finish", code?.trim() ? { code: code.trim() } : undefined),
 
-    cancelProviderLogin: async (providerId: string) => {
-      const c = ctx();
-      if (!c) return;
-      try {
-        const result = await api.providerLogin(
-          serverRef(c.server),
-          c.bot.id,
-          providerId,
-          "cancel",
-        );
-        set((s) => {
-          const bot = findBot(s, c.serverId, c.bot.id);
-          if (!bot) return;
-          const provider = bot.providers.find((p) => p.id === providerId);
-          if (provider) provider.loginState = result.loginState;
-          if (bot.loginHints) delete bot.loginHints[providerId];
-        });
-      } catch (error) {
-        fail(error);
-      }
-    },
+    cancelProviderLogin: (providerId: string) => runLoginAction(providerId, "cancel"),
 
-    logoutProvider: async (providerId: string) => {
-      const c = ctx();
-      if (!c) return;
-      try {
-        const result = await api.providerLogin(
-          serverRef(c.server),
-          c.bot.id,
-          providerId,
-          "logout",
-        );
-        set((s) => {
-          const bot = findBot(s, c.serverId, c.bot.id);
-          if (!bot) return;
-          const provider = bot.providers.find((p) => p.id === providerId);
-          if (provider) provider.loginState = result.loginState;
-          if (bot.loginHints) delete bot.loginHints[providerId];
-        });
-      } catch (error) {
-        fail(error);
-      }
-    },
+    logoutProvider: (providerId: string) => runLoginAction(providerId, "logout"),
 
     saveProviderModel: async (
       providerId: string,
@@ -817,6 +774,7 @@ export function createBotActions(set: StoreSet, get: StoreGet) {
             bot.skillsLoaded = false;
             bot.providers = [];
             bot.skills = [];
+            bot.defs = {};
           }
           delete s.inheritDrafts[c.bot.id];
           for (const key of Object.keys(s.definitionItems)) {
@@ -924,6 +882,7 @@ export function createBotActions(set: StoreSet, get: StoreGet) {
           bot.providersLoaded = true;
           bot.skills = result.skills;
           bot.skillsLoaded = true;
+          bot.defs = {};
           delete s.definitionItems[itemKey(c.serverId, c.bot.id)];
         });
         void get().getTransferItems(c.serverId, c.bot.id);

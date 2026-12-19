@@ -41,7 +41,7 @@ export async function startBackend(options: StartBackendOptions = {}): Promise<R
   try {
     // 先建应用并绑定端口，再启动 service：端口被占（EADDRINUSE）时必须在打开任何 Bot、
     // 向任何会话写入之前就失败退出，而不是写完一轮启动检查才退出。
-    app = await createApp(service, { ...resolved, dataDir: resolved.dataDir });
+    app = await createApp(service, resolved);
     await app.listen({ port: resolved.port, host: resolved.host });
     await service.start();
   } catch (err) {

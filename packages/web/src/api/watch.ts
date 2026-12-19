@@ -22,7 +22,7 @@ export interface WatchHandle {
 }
 
 export function openWatch(initialSince: number, initialHandlers: WatchHandlers): WatchHandle {
-  let handlers = initialHandlers;
+  const handlers = initialHandlers;
   let since = initialSince;
   let socket: WebSocket | null = null;
   let closed = false;

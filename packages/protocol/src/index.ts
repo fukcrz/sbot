@@ -94,7 +94,7 @@ export interface Attachment {
   kind: string;
   /** Bot files/ 内的绝对路径，或本机登记路径 */
   path: string;
-  /** 客户端可访问的受控 URL（/api/bots/:botId/files/:id 或 ?path= 形式） */
+  /** 客户端可访问的受控 URL：/api/bots/:botId/files/:id */
   url: string;
 }
 

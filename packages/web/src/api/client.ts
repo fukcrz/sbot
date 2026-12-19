@@ -72,6 +72,8 @@ type FetchInit = Omit<RequestInit, "body"> & {
   body?: BodyInit;
 };
 
+const REQUEST_TIMEOUT_MS = 30_000;
+
 export async function apiFetch<T>(
   server: ServerRef,
   path: string,
@@ -86,14 +88,18 @@ export async function apiFetch<T>(
     body = JSON.stringify(json);
   }
   if (form) body = form;
+  const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
+  const signal = rest.signal ? AbortSignal.any([rest.signal, timeout]) : timeout;
   let response: Response;
   try {
     response = await fetch(absoluteUrl(server, path), {
       ...rest,
       headers,
       body,
+      signal,
     });
   } catch {
+    if (timeout.aborted) throw new ApiError(0, "请求超时");
     throw new ApiError(0, "无法连接到服务器");
   }
   if (!response.ok) {
@@ -116,10 +122,6 @@ export async function apiFetch<T>(
   } catch {
     throw new ApiError(response.status, "服务器响应格式错误");
   }
-}
-
-export async function checkHealth(server: ServerRef): Promise<void> {
-  await apiFetch(server, Routes.health);
 }
 
 export async function listBots(server: ServerRef): Promise<BotSummary[]> {
@@ -223,13 +225,6 @@ export async function listRoutines(
   botId: string,
 ): Promise<RoutineView[]> {
   return apiFetch(server, Routes.routines(botId));
-}
-
-export async function getHeartbeat(
-  server: ServerRef,
-  botId: string,
-): Promise<Heartbeat> {
-  return apiFetch(server, Routes.heartbeat(botId));
 }
 
 export async function saveHeartbeat(
@@ -474,10 +469,6 @@ export async function answerQuestion(
   });
 }
 
-export async function abortBot(server: ServerRef, botId: string): Promise<void> {
-  await apiFetch(server, Routes.abort(botId), { method: "POST", json: {} });
-}
-
 export async function uploadFiles(
   server: ServerRef,
   botId: string,
@@ -488,17 +479,6 @@ export async function uploadFiles(
   return apiFetch<Attachment[]>(server, Routes.files(botId), {
     method: "POST",
     form,
-  });
-}
-
-export async function registerFile(
-  server: ServerRef,
-  botId: string,
-  input: { path: string; copy?: boolean; name?: string; size?: number; kind?: string },
-): Promise<Attachment> {
-  return apiFetch(server, Routes.fileRegister(botId), {
-    method: "POST",
-    json: input,
   });
 }
 
@@ -548,7 +528,3 @@ export async function savePrefs(prefs: ClientPrefs): Promise<ClientPrefs> {
   return apiFetch<ClientPrefs>(local, MultiServerRoutes.prefs, { method: "PUT", json: prefs });
 }
 
-/** 直连后端自身与远程后端都用同一个引用构造方式 */
-export function refOf(server: Pick<{ id: string; local: boolean }, "id" | "local">): ServerRef {
-  return { id: server.id, local: server.local };
-}

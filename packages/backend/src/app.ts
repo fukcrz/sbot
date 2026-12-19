@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { hostname } from "node:os";
-import { resolve } from "node:path";
+import { resolve, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
 import Fastify, { type FastifyInstance } from "fastify";
 import cors from "@fastify/cors";
 import multipart from "@fastify/multipart";
@@ -9,6 +10,7 @@ import fastifyStatic from "@fastify/static";
 import type { SbotService } from "@sbot/bot-core";
 import type { HealthResponse } from "@sbot/protocol";
 import { installErrorHandler } from "./errors.ts";
+import { verifySecret } from "./auth.ts";
 import { registerRoutes } from "./routes.ts";
 import { attachAggregateWatch } from "./watchAggregate.ts";
 import { PrefsStore } from "./prefs.ts";
@@ -19,6 +21,8 @@ export const VERSION = "0.1.0";
 export const DEFAULT_PORT = 37459;
 export const DEFAULT_HOST = "127.0.0.1";
 export const DEFAULT_DATA_DIR = "sbot-data";
+// 以源码位置为准定位 web dist，不依赖进程 cwd（npm workspace 脚本的 cwd 是包目录）
+const DEFAULT_STATIC_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "../../web/dist");
 export const DEFAULT_CORS_ORIGINS = [
   "http://127.0.0.1:37458",
   "http://localhost:37458",
@@ -52,7 +56,9 @@ export function resolveOptions(options: BackendOptions = {}): ResolvedOptions {
   const dataDir = resolve(options.dataDir ?? (process.env.SBOT_DATA_DIR || DEFAULT_DATA_DIR));
   const secret = options.secret ?? (process.env.SBOT_SECRET || undefined);
   const staticDirSource =
-    options.staticDir !== undefined ? options.staticDir : (process.env.SBOT_STATIC_DIR || resolve("packages/web/dist"));
+    options.staticDir !== undefined
+      ? options.staticDir
+      : (process.env.SBOT_STATIC_DIR || DEFAULT_STATIC_DIR);
   const staticDir = staticDirSource === null || staticDirSource === "" ? null : resolve(staticDirSource);
   const corsOrigins = options.corsOrigins ?? DEFAULT_CORS_ORIGINS;
   const logger = options.logger ?? true;
@@ -125,6 +131,9 @@ export async function createApp(service: SbotService, options: BackendOptions = 
     },
   });
 
+  const selfId = service.getServerId?.() ?? serverId(opts.dataDir, opts.host, opts.port);
+  const selfHostname = hostname();
+
   // 鉴权：配置 secret 后，除 /api/health 外都要 Bearer 或 ?secret=。
   app.addHook("onRequest", async (req, reply) => {
     if (!opts.secret) return;
@@ -132,10 +141,8 @@ export async function createApp(service: SbotService, options: BackendOptions = 
     const pathname = req.url.split("?")[0] || "/";
     if (pathname === "/api/health") return;
     if (!pathname.startsWith("/api/")) return;
-    const header = req.headers.authorization || "";
-    const bearer = header.startsWith("Bearer ") ? header.slice(7).trim() : "";
     const query = (req.query as { secret?: string } | undefined)?.secret;
-    if (bearer === opts.secret || query === opts.secret) return;
+    if (verifySecret(req.headers.authorization, query, opts.secret)) return;
     return reply.code(401).send({ error: "unauthorized", code: "UNAUTHORIZED" });
   });
 
@@ -145,8 +152,8 @@ export async function createApp(service: SbotService, options: BackendOptions = 
       ok: true,
       name: "sbot-backend",
       version: VERSION,
-      hostname: hostname(),
-      serverId: service.getServerId?.() ?? serverId(opts.dataDir, opts.host, opts.port),
+      hostname: selfHostname,
+      serverId: selfId,
       time: new Date().toISOString(),
     };
     return health;
@@ -155,7 +162,6 @@ export async function createApp(service: SbotService, options: BackendOptions = 
   registerRoutes(app, service);
 
   // 多后端：服务器登记表、客户端偏好与远程代理
-  const selfId = service.getServerId?.() ?? serverId(opts.dataDir, opts.host, opts.port);
   const registry = new ServerRegistry(opts.dataDir, { selfName: "本机服务", selfSecret: opts.secret });
   await registry.start(selfId);
   const prefs = new PrefsStore(opts.dataDir);
@@ -164,7 +170,7 @@ export async function createApp(service: SbotService, options: BackendOptions = 
     registry,
     prefs,
     serverId: selfId,
-    selfHostname: hostname(),
+    selfHostname,
     selfVersion: VERSION,
     selfSecret: opts.secret,
   };
@@ -172,8 +178,7 @@ export async function createApp(service: SbotService, options: BackendOptions = 
 
   // 静态资源（web dist）+ SPA fallback
   const staticDir = opts.staticDir;
-  const hasStatic = !!staticDir && existsSync(staticDir) && existsSync(resolve(staticDir, "index.html"));
-  if (staticDir && hasStatic) {
+  if (staticDir && existsSync(staticDir) && existsSync(resolve(staticDir, "index.html"))) {
     await app.register(fastifyStatic, {
       root: staticDir,
       prefix: "/",

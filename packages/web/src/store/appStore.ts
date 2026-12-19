@@ -108,10 +108,6 @@ export const useAppStore = create<AppState>()(
           s.modal = { kind: "confirm", title, text, action };
         }),
       showToast,
-      hideToast: () =>
-        set((s) => {
-          s.toast = null;
-        }),
       openContextMenu: (botId, x, y) =>
         set((s) => {
           s.contextMenu = { botId, x, y };

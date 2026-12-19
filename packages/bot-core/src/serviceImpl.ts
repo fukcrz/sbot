@@ -1,5 +1,4 @@
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { createRegistry, defineExtension, type AnyTask } from "@earendil-works/pi-durable";
 import { CodingTools } from "@earendil-works/pi-durable/tools";
@@ -66,6 +65,7 @@ import {
   conflict,
   copyDirRecursive,
   ensureDir,
+  errMessage,
   HttpError,
   isDirectory,
   isFile,
@@ -86,6 +86,8 @@ const PROTOCOLS = ["openai-completions", "openai-responses", "anthropic-messages
 const AUTH_METHODS: ProviderAuthMethod[] = ["api_key", "oauth", "none"];
 /** 引用回复保存的原文快照上限（字符），超出部分截断加省略号 */
 const QUOTE_MAX_CHARS = 2000;
+/** 侧栏最后消息预览上限（字符），超出部分截断加省略号 */
+const PREVIEW_MAX_CHARS = 200;
 
 interface BotHandle {
   id: string;
@@ -137,6 +139,7 @@ export class BotCoreService implements SbotService, CoreHost, TaskHost {
     this.version = options.version ?? "0.1.0";
   }
 
+  // 无輸后必须推进队列（成功或失败），保证下一个持锁者继续执行
   private withDefsLock<T>(fn: () => Promise<T>): Promise<T> {
     const run = this.lock.then(fn, fn);
     this.lock = run.then(
@@ -182,22 +185,21 @@ export class BotCoreService implements SbotService, CoreHost, TaskHost {
       try {
         await this.openBot(id);
       } catch (error) {
-        logJson("error", "core.open_bot_failed", { botId: id, error: error instanceof Error ? error.message : String(error) });
+        logJson("error", "core.open_bot_failed", { botId: id, error: errMessage(error) });
       }
     }
     for (const botId of [...this.handles.keys()]) {
       try {
         await this.ensureSchedules(botId);
       } catch (error) {
-        logJson("error", "core.ensure_schedules_failed", { botId, error: error instanceof Error ? error.message : String(error) });
+        logJson("error", "core.ensure_schedules_failed", { botId, error: errMessage(error) });
       }
       try {
         await this.submitStartupCheck(botId);
       } catch (error) {
-        logJson("error", "core.startup_check_failed", { botId, error: error instanceof Error ? error.message : String(error) });
+        logJson("error", "core.startup_check_failed", { botId, error: errMessage(error) });
       }
     }
-    this.started = true;
     logJson("info", "core.started", { serverId: this.serverId, bots: this.handles.size, dataDir: this.dataDir });
   }
 
@@ -207,7 +209,7 @@ export class BotCoreService implements SbotService, CoreHost, TaskHost {
       try {
         await handle.runtime.close();
       } catch (error) {
-        logJson("error", "core.close_bot_failed", { botId: handle.id, error: error instanceof Error ? error.message : String(error) });
+        logJson("error", "core.close_bot_failed", { botId: handle.id, error: errMessage(error) });
       }
     }
     this.handles.clear();
@@ -270,11 +272,11 @@ export class BotCoreService implements SbotService, CoreHost, TaskHost {
           .reverse()
           .find((item) => (item.role === "user" || item.role === "bot") && (item.text.trim() !== "" || (item.attachments ?? []).length > 0));
         if (last) {
-          const preview = last.text.trim() !== "" ? last.text : (last.attachments ?? []).map((item) => item.name).join("、");
+          const preview = messagePreview(last.text, last.attachments);
           this.setLastMessage(botId, { text: preview, time: last.time, out: last.role === "user" });
         }
       } catch (error) {
-        logJson("warn", "core.initial_messages_failed", { botId, error: error instanceof Error ? error.message : String(error) });
+        logJson("warn", "core.initial_messages_failed", { botId, error: errMessage(error) });
       }
       return handle;
     } catch (error) {
@@ -289,10 +291,10 @@ export class BotCoreService implements SbotService, CoreHost, TaskHost {
     if (event.type === "message.append" || event.type === "message.done") {
       const message = event.message;
       // 只带附件的消息也更新侧栏预览，用文件名代替正文
-      const preview = message.text.trim() !== "" ? message.text : (message.attachments ?? []).map((item) => item.name).join("、");
+      const preview = messagePreview(message.text, message.attachments);
       if (message.role !== "system" && preview !== "") {
         this.setLastMessage(botId, {
-          text: preview.length > 200 ? `${preview.slice(0, 200)}…` : preview,
+          text: preview,
           time: message.time,
           out: message.role === "user",
         });
@@ -302,7 +304,8 @@ export class BotCoreService implements SbotService, CoreHost, TaskHost {
   }
 
   private setLastMessage(botId: string, value: { text: string; time: string; out: boolean }): void {
-    const text = value.text.length > 200 ? `${value.text.slice(0, 200)}…` : value.text;
+    const text =
+      value.text.length > PREVIEW_MAX_CHARS ? `${value.text.slice(0, PREVIEW_MAX_CHARS)}…` : value.text;
     this.lastMessages.set(botId, { text, time: value.time, out: value.out });
   }
 
@@ -321,7 +324,10 @@ export class BotCoreService implements SbotService, CoreHost, TaskHost {
   private readBotOrNull(botId: string): StoredBot | null {
     try {
       return this.readBot(botId);
-    } catch {
+    } catch (error) {
+      if ((error as { code?: string }).code !== "bot_not_found") {
+        logJson("warn", "core.read_bot_failed", { botId, error: errMessage(error) });
+      }
       return null;
     }
   }
@@ -342,7 +348,7 @@ export class BotCoreService implements SbotService, CoreHost, TaskHost {
     try {
       this.bus.emit({ type: "bot.updated", bot: this.summaryOf(bot) });
     } catch (error) {
-      logJson("warn", "core.emit_bot_updated_failed", { botId, error: error instanceof Error ? error.message : String(error) });
+      logJson("warn", "core.emit_bot_updated_failed", { botId, error: errMessage(error) });
     }
   }
 
@@ -383,7 +389,8 @@ export class BotCoreService implements SbotService, CoreHost, TaskHost {
       let entries: fs.Dirent[];
       try {
         entries = fs.readdirSync(dir, { withFileTypes: true });
-      } catch {
+      } catch (error) {
+        logJson("warn", "core.skill_scan_failed", { dir, error: errMessage(error) });
         return;
       }
       for (const entry of entries) {
@@ -402,7 +409,8 @@ export class BotCoreService implements SbotService, CoreHost, TaskHost {
     let text = "";
     try {
       text = fs.readFileSync(path.join(dir, "SKILL.md"), "utf8");
-    } catch {
+    } catch (error) {
+      logJson("warn", "core.skill_meta_read_failed", { id, error: errMessage(error) });
       return { id, name: id, description: "" };
     }
     return parseSkillMeta(text, id);
@@ -440,10 +448,11 @@ export class BotCoreService implements SbotService, CoreHost, TaskHost {
 
   private loginStateOf(botId: string, providerId: string): ProviderView["loginState"] {
     const handle = this.handles.get(botId);
-    if (!handle) return "idle";
+    if (!handle?.runtime) return "idle";
     try {
       return handle.runtime.getLoginState(providerId);
-    } catch {
+    } catch (error) {
+      logJson("warn", "core.login_state_failed", { botId, providerId, error: errMessage(error) });
       return "idle";
     }
   }
@@ -501,13 +510,13 @@ export class BotCoreService implements SbotService, CoreHost, TaskHost {
     const handle = this.handles.get(bot.id);
     let status: BotSummary["status"] = "idle";
     let workers = 0;
-    if (handle) {
+    if (handle?.runtime) {
       try {
         const value = handle.runtime.getStatus();
         status = value.status;
         workers = value.workers;
-      } catch {
-        /* keep defaults */
+      } catch (error) {
+        logJson("warn", "core.bot_status_failed", { botId: bot.id, error: errMessage(error) });
       }
     }
     const models = bot.providers.reduce((count, provider) => count + provider.models.length, 0);
@@ -618,8 +627,8 @@ export class BotCoreService implements SbotService, CoreHost, TaskHost {
 
   // ------------------------------------------------------------------ inheritance
 
-  private inheritKeysOf(bot: StoredBot, botId?: string): string[] {
-    const skills = this.skillDirsOf(botId ?? bot.id)
+  private inheritKeysOf(bot: StoredBot): string[] {
+    const skills = this.skillDirsOf(bot.id)
       .map(({ id, dir }) => ({ id, name: this.skillMeta(dir, id).name }));
     return inheritItemsOf(bot.providers, skills).map((item) => item.key);
   }
@@ -1118,7 +1127,7 @@ export class BotCoreService implements SbotService, CoreHost, TaskHost {
             await handle.runtime.cancelProviderLogin(providerId);
             await handle.runtime.logoutProvider(providerId);
           } catch (error) {
-            logJson("warn", "core.logout_on_auth_change_failed", { botId, providerId, error: error instanceof Error ? error.message : String(error) });
+            logJson("warn", "core.logout_on_auth_change_failed", { botId, providerId, error: errMessage(error) });
           }
         }
       }
@@ -1267,7 +1276,7 @@ export class BotCoreService implements SbotService, CoreHost, TaskHost {
       try {
         await handle.runtime.abortTask(previousTaskId);
       } catch (error) {
-        logJson("warn", "core.abort_routine_task_failed", { botId, routineId, taskId: previousTaskId, error: error instanceof Error ? error.message : String(error) });
+        logJson("warn", "core.abort_routine_task_failed", { botId, routineId, taskId: previousTaskId, error: errMessage(error) });
       }
     }
     if (!routine || !routine.enabled) {
@@ -1286,7 +1295,7 @@ export class BotCoreService implements SbotService, CoreHost, TaskHost {
       bot.routineTasks[routineId] = taskId;
       writeBotJson(this.botDirOf(botId), bot);
     } catch (error) {
-      logJson("error", "core.schedule_routine_failed", { botId, routineId, error: error instanceof Error ? error.message : String(error) });
+      logJson("error", "core.schedule_routine_failed", { botId, routineId, error: errMessage(error) });
     }
   }
 
@@ -1298,7 +1307,7 @@ export class BotCoreService implements SbotService, CoreHost, TaskHost {
       try {
         await handle.runtime.abortTask(previousTaskId);
       } catch (error) {
-        logJson("warn", "core.abort_heartbeat_task_failed", { botId, taskId: previousTaskId, error: error instanceof Error ? error.message : String(error) });
+        logJson("warn", "core.abort_heartbeat_task_failed", { botId, taskId: previousTaskId, error: errMessage(error) });
       }
     }
     if (!bot.heartbeat.enabled) {
@@ -1313,7 +1322,7 @@ export class BotCoreService implements SbotService, CoreHost, TaskHost {
       bot.heartbeatTaskId = taskId;
       writeBotJson(this.botDirOf(botId), bot);
     } catch (error) {
-      logJson("error", "core.schedule_heartbeat_failed", { botId, error: error instanceof Error ? error.message : String(error) });
+      logJson("error", "core.schedule_heartbeat_failed", { botId, error: errMessage(error) });
     }
   }
 
@@ -1342,7 +1351,7 @@ export class BotCoreService implements SbotService, CoreHost, TaskHost {
       const workers = await handle.runtime.listWorkers();
       activeWorkers = workers.filter((worker) => worker.status === "running" || worker.status === "sleeping").map((worker) => ({ conversationId: worker.conversationId, title: worker.title }));
     } catch (error) {
-      logJson("warn", "core.list_workers_failed", { botId, error: error instanceof Error ? error.message : String(error) });
+      logJson("warn", "core.list_workers_failed", { botId, error: errMessage(error) });
     }
     const now = Date.now();
     const dueRoutines = bot.routines.filter((routine) => routine.enabled && routine.nextRun && Date.parse(routine.nextRun) <= now);
@@ -1383,7 +1392,7 @@ export class BotCoreService implements SbotService, CoreHost, TaskHost {
       try {
         next = computeNextRun(schedule, Date.now());
       } catch (error) {
-        throw badRequest(error instanceof Error ? error.message : String(error), "invalid_schedule");
+        throw badRequest(errMessage(error), "invalid_schedule");
       }
       if (next.kind === "once" && next.at <= Date.now()) throw badRequest("一次性时间必须在将来", "invalid_schedule");
       const bot = this.readBot(botId);
@@ -1423,7 +1432,7 @@ export class BotCoreService implements SbotService, CoreHost, TaskHost {
         try {
           parseSchedule(schedule);
         } catch (error) {
-          throw badRequest(error instanceof Error ? error.message : String(error), "invalid_schedule");
+          throw badRequest(errMessage(error), "invalid_schedule");
         }
         routine.schedule = schedule;
       }
@@ -1458,7 +1467,7 @@ export class BotCoreService implements SbotService, CoreHost, TaskHost {
         try {
           await handle.runtime.abortTask(taskId);
         } catch (error) {
-          logJson("warn", "core.abort_routine_task_failed", { botId, routineId: id, error: error instanceof Error ? error.message : String(error) });
+          logJson("warn", "core.abort_routine_task_failed", { botId, routineId: id, error: errMessage(error) });
         }
       }
       this.emitRoutines(botId);
@@ -1876,7 +1885,7 @@ export class BotCoreService implements SbotService, CoreHost, TaskHost {
         try {
           await handle.runtime.close();
         } catch (error) {
-          logJson("error", "core.close_bot_failed", { botId, error: error instanceof Error ? error.message : String(error) });
+          logJson("error", "core.close_bot_failed", { botId, error: errMessage(error) });
         }
         this.handles.delete(botId);
       }
@@ -2256,14 +2265,6 @@ export class BotCoreService implements SbotService, CoreHost, TaskHost {
     return this.bus.eventsSince(since);
   }
 
-  hostname(): string {
-    return os.hostname();
-  }
-
-  serverIdentity(): { serverId: string; hostname: string; version: string } {
-    return { serverId: this.serverId, hostname: os.hostname(), version: this.version };
-  }
-
   getServerId(): string {
     return this.serverId;
   }
@@ -2271,5 +2272,9 @@ export class BotCoreService implements SbotService, CoreHost, TaskHost {
 
 function personHeartbeat(heartbeat: Heartbeat): string {
   return heartbeat.enabled ? `开启，每 ${heartbeat.minutes} 分钟` : "关闭";
+}
+
+function messagePreview(text: string, attachments?: Attachment[]): string {
+  return text.trim() !== "" ? text : (attachments ?? []).map((item) => item.name).join("、");
 }
 

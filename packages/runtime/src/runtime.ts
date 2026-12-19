@@ -12,7 +12,6 @@ import {
   ProviderDoc,
   defineDoc,
   defineExtension,
-  SubmissionSettled,
 } from "@earendil-works/pi-durable";
 import type {
   AgentChange,
@@ -150,7 +149,7 @@ const IMAGE_MIME: Record<string, string> = {
 function mimeOf(nameOrPath: string, kind?: string): string {
   if (kind && kind.includes("/")) return kind;
   const ext = nameOrPath.toLowerCase().split(".").pop() ?? "";
-  return IMAGE_MIME[ext] ?? "image/png";
+  return IMAGE_MIME[ext] ?? "application/octet-stream";
 }
 
 export class Runtime implements BotRuntime {
@@ -364,7 +363,12 @@ export class Runtime implements BotRuntime {
   async close(): Promise<void> {
     if (this.closing) return;
     this.closing = true;
+    if (this.finalizeTimer) {
+      clearTimeout(this.finalizeTimer);
+      this.finalizeTimer = null;
+    }
     this.providers.dispose();
+    await this.finalizeChain;
     await this.teardownHarness();
   }
 
@@ -895,6 +899,8 @@ export class Runtime implements BotRuntime {
     const deleted: string[] = [];
     this.logger.info("worker delete finalizing", { ids });
     await this.teardownHarness();
+    // teardown 期间可能已进入 close：不再删行也不重开 Harness，标记留给下次启动补清
+    if (this.closing) return;
     let failure: unknown = null;
     try {
       for (const id of ids) {
@@ -922,6 +928,7 @@ export class Runtime implements BotRuntime {
     }
 
     try {
+      if (this.closing) return;
       await this.openHarness();
       this.requireHarness().resume();
     } catch (err) {

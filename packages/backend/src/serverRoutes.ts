@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { AddServerRequest, ClientPrefs, ServerView, UpdateServerRequest } from "@sbot/protocol";
-import { badRequest, notFound, httpError } from "./errors.ts";
+import { badRequest, httpError, notFound, requireObject } from "./errors.ts";
 import type { PrefsStore } from "./prefs.ts";
 import { normalizeServerUrl, ServerRegistry, type ServerRecord } from "./serverRegistry.ts";
 import { pipeRemoteResponse, remoteFetch } from "./remoteClient.ts";
@@ -21,7 +21,7 @@ function toView(record: ServerRecord, online: boolean, version?: string): Server
     url: record.url,
     local: record.self === true,
     online,
-    ...(record.self ? { hostname: (record as ServerRecord & { hostname?: string }).hostname } : {}),
+    ...(record.self ? { hostname: record.hostname } : {}),
     ...(version ? { version } : {}),
   };
 }
@@ -32,26 +32,13 @@ export async function listServerViews(ctx: ServerRouteContext): Promise<ServerVi
   const views: ServerView[] = [];
   for (const record of records) {
     if (record.self) {
-      views.push({
-        id: ctx.serverId,
-        name: record.name,
-        url: "",
-        local: true,
-        online: true,
-        hostname: ctx.selfHostname,
-        version: ctx.selfVersion,
-      });
+      views.push(toView(record, true, record.version));
       continue;
     }
     const info = await ctx.registry.probe(record);
     views.push(toView(record, !!info, info?.version));
   }
   return views;
-}
-
-function requireObject(body: unknown): Record<string, unknown> {
-  if (!body || typeof body !== "object" || Array.isArray(body)) throw badRequest("请求体必须是 JSON 对象");
-  return body as Record<string, unknown>;
 }
 
 export function registerServerRoutes(app: FastifyInstance, ctx: ServerRouteContext): void {
