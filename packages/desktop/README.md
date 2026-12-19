@@ -20,3 +20,9 @@ npm run desktop
 ## 界面桥接
 
 Web 端在发送附件时检测 `window.sbotDesktop.getPathForFile`：存在时以 `{ type: "local-path", path, copy }` 发送（`copy` 取设置项 `copyFiles`），否则上传文件内容。其余界面与 Web 版一致。
+
+## 更新页
+
+- `update.html` / `update.css` / `update.js`：更新窗口版式（下载中、已就绪、失败三态，亮/暗两套配色）。状态由宿主调用 `window.updateView({ state, progress, version })` 驱动。
+- 目前只完成版式，未接入 `electron-updater` 与更新窗口创建。
+- 截图预览：`npx electron packages/desktop/capture-update.js`，输出到 `.tmp/desktop/update-<state>-<theme>.png`。

@@ -1,0 +1,146 @@
+:root {
+  color-scheme: dark;
+  --base: #222222;
+  --ink: #f2f2f1;
+  --muted: #acacac;
+  --dim: #8b8b8b;
+  --accent: #66a9ff;
+  --track: #ffffff22;
+  --btn-bg: #f2f2f1;
+  --btn-ink: #111111;
+  font:
+    14px/1.5 "Segoe UI",
+    "Microsoft YaHei",
+    sans-serif;
+  color: var(--ink);
+  background: var(--base);
+}
+
+:root.light {
+  color-scheme: light;
+  --base: #ffffff;
+  --ink: #202020;
+  --muted: #666666;
+  --dim: #8a8a8a;
+  --accent: #2f6fd0;
+  --track: #00000014;
+  --btn-bg: #111111;
+  --btn-ink: #ffffff;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  user-select: none;
+}
+
+.update {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 320px;
+  text-align: center;
+}
+
+.brand {
+  width: 72px;
+  height: 72px;
+  border-radius: 16px;
+  margin-bottom: 22px;
+}
+
+.title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.bar {
+  width: 232px;
+  height: 6px;
+  margin-top: 22px;
+  border-radius: 3px;
+  background: var(--track);
+  overflow: hidden;
+}
+
+.fill {
+  display: block;
+  height: 100%;
+  width: 0;
+  border-radius: 3px;
+  background: var(--accent);
+  transition: width 0.2s linear;
+}
+
+.pct {
+  margin-top: 16px;
+  font-size: 13px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.version {
+  margin-top: 14px;
+  font-size: 13px;
+  color: var(--dim);
+}
+
+.action {
+  margin-top: 18px;
+  padding: 9px 22px;
+  border: none;
+  border-radius: 999px;
+  background: var(--btn-bg);
+  color: var(--btn-ink);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.action:hover {
+  opacity: 0.88;
+}
+
+.action:focus-visible,
+.link:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.link {
+  margin-top: 18px;
+  font-size: 13px;
+  color: var(--muted);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.link:hover {
+  color: var(--ink);
+}
+
+.update[data-state="downloading"] .version,
+.update[data-state="downloading"] .action,
+.update[data-state="ready"] .pct,
+.update[data-state="error"] .bar,
+.update[data-state="error"] .pct,
+.update[data-state="error"] .version {
+  display: none;
+}
+
+.update[data-state="error"] .title {
+  color: var(--ink);
+}
