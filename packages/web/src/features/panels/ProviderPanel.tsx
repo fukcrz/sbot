@@ -228,106 +228,6 @@ function ProviderModelList({ provider }: { provider: ProviderView }) {
   );
 }
 
-type CatalogModel = { id: string; name?: string };
-
-function ProviderCatalog({ provider }: { provider: ProviderView }) {
-  const state = useAppStore();
-  const [catalog, setCatalog] = useState<CatalogModel[] | null>(null);
-  const [catalogLoading, setCatalogLoading] = useState(false);
-  const [catalogError, setCatalogError] = useState("");
-  const remaining = catalog
-    ? catalog.filter((m) => !provider.models.some((x) => x.model === m.id))
-    : [];
-  const fetchCatalog = () => {
-    setCatalogLoading(true);
-    setCatalogError("");
-    void state
-      .fetchProviderModels(provider.id)
-      .then((models) => {
-        setCatalog(models);
-        if (!models.length) setCatalogError("接口未返回模型，请手动添加");
-      })
-      .catch((error: unknown) => {
-        setCatalog(null);
-        setCatalogError(error instanceof Error ? error.message : "获取失败");
-      })
-      .finally(() => setCatalogLoading(false));
-  };
-  return (
-    <>
-      <button
-        type="button"
-        className="secondary full"
-        disabled={catalogLoading}
-        onClick={fetchCatalog}
-      >
-        <Icon name="refresh-cw" />
-        {catalogLoading
-          ? "获取中"
-          : catalog === null
-            ? "获取可用模型列表"
-            : "重新获取模型列表"}
-      </button>
-      {catalogError && <div className="empty">{catalogError}</div>}
-      {catalog !== null && remaining.length > 0 && (
-        <CatalogChoices provider={provider} remaining={remaining} />
-      )}
-      {catalog !== null && catalog.length > 0 && remaining.length === 0 && (
-        <div className="empty">获取到的模型都已添加</div>
-      )}
-      {catalog !== null && catalog.length === 0 && !catalogError && (
-        <div className="empty">接口未返回模型，请手动添加</div>
-      )}
-    </>
-  );
-}
-
-function CatalogChoices({
-  provider,
-  remaining,
-}: {
-  provider: ProviderView;
-  remaining: CatalogModel[];
-}) {
-  const state = useAppStore();
-  const addModel = (m: CatalogModel) => {
-    void state
-      .saveProviderModel(provider.id, undefined, {
-        name: m.name || m.id,
-        model: m.id,
-        contextWindow: 128000,
-        inputModalities: ["text"],
-      })
-      .then((ok) => {
-        if (ok) state.showToast("已添加 " + (m.name || m.id));
-      });
-  };
-  return (
-    <>
-      <div className="section">可用模型</div>
-      <div className="group modelList">
-        {remaining.map((m) => (
-          <button
-            key={m.id}
-            type="button"
-            className="row"
-            onClick={() => addModel(m)}
-          >
-            <span className="modelGlyph">
-              <Icon name="plus" />
-            </span>
-            <span className="grow">
-              {m.name || m.id}
-              {m.name && m.name !== m.id && <small>{m.id}</small>}
-            </span>
-            <Icon name="chevron-right" />
-          </button>
-        ))}
-      </div>
-    </>
-  );
-}
-
 export function ProviderPanel() {
   const state = useAppStore();
   const bot = currentBot(state);
@@ -345,16 +245,15 @@ export function ProviderPanel() {
       </div>
       <div className="section">模型</div>
       <ProviderModelList provider={provider} />
-      <ProviderCatalog provider={provider} />
       <button
         type="button"
         className="secondary full"
         onClick={() =>
-          state.openModal({ kind: "edit-model", providerId: provider.id })
+          state.openModal({ kind: "add-model", providerId: provider.id })
         }
       >
         <Icon name="plus" />
-        手动添加模型
+        添加模型
       </button>
       <button
         type="button"

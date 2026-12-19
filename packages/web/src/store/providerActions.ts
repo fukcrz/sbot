@@ -154,9 +154,6 @@ export function createProviderActions(env: BotEnv) {
             })
           : await api.addProviderModel(serverRef(c.server), c.bot.id, providerId, fields);
         replaceProvider(c.serverId, c.bot.id, provider);
-        set((s) => {
-          s.modal = null;
-        });
         return true;
       } catch (error) {
         fail(error);

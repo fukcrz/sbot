@@ -1,9 +1,141 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { DialogShell } from "../../components/DialogShell";
+import { Icon } from "../../components/Icon";
 import { currentBot, useAppStore } from "../../store/appStore";
 import { modelLabel } from "../../lib/utils";
 import { presetOf } from "../../data/providers";
 import { formatContext, modalityLabel } from "./shared";
+
+export function AddModelDialog({ providerId }: { providerId: string }) {
+  const state = useAppStore();
+  const bot = currentBot(state);
+  const provider = bot?.providers.find((p) => p.id === providerId);
+  const [catalog, setCatalog] = useState<CatalogModel[] | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [query, setQuery] = useState("");
+  const [addingId, setAddingId] = useState("");
+
+  const loadCatalog = () => {
+    setLoading(true);
+    setError("");
+    void useAppStore
+      .getState()
+      .fetchProviderModels(providerId)
+      .then((models) => setCatalog(models))
+      .catch((err: unknown) => {
+        setCatalog(null);
+        setError(err instanceof Error ? err.message : "获取失败");
+      })
+      .finally(() => setLoading(false));
+  };
+
+  useEffect(() => {
+    loadCatalog();
+  }, [providerId]);
+
+  if (!bot || !provider) return null;
+  const q = query.trim().toLowerCase();
+  const remaining = (catalog ?? []).filter(
+    (m) =>
+      !provider.models.some((x) => x.model === m.id) &&
+      (!q ||
+        m.id.toLowerCase().includes(q) ||
+        (m.name ?? "").toLowerCase().includes(q)),
+  );
+
+  const addModel = (m: CatalogModel) => {
+    setAddingId(m.id);
+    void state
+      .saveProviderModel(provider.id, undefined, {
+        name: m.name || m.id,
+        model: m.id,
+        contextWindow: 128000,
+        inputModalities: ["text"],
+      })
+      .then((ok) => {
+        setAddingId("");
+        if (ok) state.showToast("已添加 " + (m.name || m.id));
+      });
+  };
+
+  return (
+    <DialogShell
+      title="添加模型"
+      footer={
+        <>
+          <button
+            type="button"
+            className="secondary"
+            onClick={() =>
+              state.openModal({ kind: "edit-model", providerId })
+            }
+          >
+            手动添加
+          </button>
+          <button
+            type="button"
+            className="secondary"
+            onClick={() => state.closeModal()}
+          >
+            关闭
+          </button>
+        </>
+      }
+    >
+      <input
+        type="search"
+        placeholder="搜索模型"
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+      />
+      {loading ? (
+        <div className="empty">加载中</div>
+      ) : error ? (
+        <>
+          <div className="empty">{error}</div>
+          <button
+            type="button"
+            className="secondary full"
+            onClick={loadCatalog}
+          >
+            <Icon name="refresh-cw" />
+            重试
+          </button>
+        </>
+      ) : catalog && catalog.length === 0 ? (
+        <div className="empty">接口未返回模型</div>
+      ) : remaining.length === 0 && !q ? (
+        <div className="empty">已全部添加</div>
+      ) : remaining.length === 0 ? (
+        <div className="empty">没有匹配的模型</div>
+      ) : (
+        <div className="group modelList">
+          {remaining.map((m) => (
+            <button
+              key={m.id}
+              type="button"
+              className="row"
+              disabled={addingId === m.id}
+              onClick={() => addModel(m)}
+            >
+              <span className="modelGlyph">
+                <Icon name="plus" />
+              </span>
+              <span className="grow">
+                {m.name || m.id}
+                {m.name && m.name !== m.id && <small>{m.id}</small>}
+              </span>
+              <Icon name="chevron-right" />
+            </button>
+          ))}
+        </div>
+      )}
+    </DialogShell>
+  );
+}
+
+type CatalogModel = { id: string; name?: string };
 
 export function EditModelDialog({
   providerId,

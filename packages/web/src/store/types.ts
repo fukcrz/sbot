@@ -47,6 +47,7 @@ export type ModalState =
   | { kind: "add-provider" }
   | { kind: "edit-provider"; providerId: string }
   | { kind: "edit-model"; providerId: string; modelId?: string }
+  | { kind: "add-model"; providerId: string }
   | { kind: "choose-model" }
   | { kind: "choose-thinking" }
   | { kind: "edit-server"; serverId?: string }

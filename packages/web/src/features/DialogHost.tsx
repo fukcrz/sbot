@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useAppStore, currentBot } from "../store/appStore";
 import {
   AddProviderDialog,
+  AddModelDialog,
   EditModelDialog,
   EditProviderDialog,
   ChooseModelDialog,
@@ -154,6 +155,10 @@ export function DialogHost() {
           providerId={modal.providerId}
           modelId={modal.modelId}
         />
+      );
+    case "add-model":
+      return (
+        <AddModelDialog key={modal.providerId} providerId={modal.providerId} />
       );
     case "choose-model":
       return <ChooseModelDialog />;
