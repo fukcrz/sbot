@@ -169,6 +169,8 @@ export function MessageItem({
   onChooseAnswer,
 }: MessageItemProps) {
   const chat = m.role !== "system";
+  const pendingQuestion =
+    m.role === "bot" && live && !!m.question && !m.question.answered;
   const tools: ReactNode = chat ? (
     <MessageTools onCopy={onCopy} onReply={onReply} />
   ) : null;
@@ -194,9 +196,13 @@ export function MessageItem({
     >
       {m.wake && <div className="wake">{m.wake}</div>}
       {m.role === "bot" && m.streaming && !m.text ? (
-        // 起跑但还没出字：只出动态点与状态字，不出空气泡，也不挂头像
-        <div className="msgRow avatarOnly">
-          <Thinking />
+        // 起跑但还没出字：用 Bot 气泡的样式装动态点与状态字
+        <div className="msgRow">
+          <div className="bubbleRow">
+            <div className="bubble">
+              <Thinking />
+            </div>
+          </div>
         </div>
       ) : (
         m.text &&
@@ -206,26 +212,24 @@ export function MessageItem({
             <span>{m.text}</span>
           </div>
         ) : (
-          <div
-            className={
-              m.role === "bot" && !(live && m.question && !m.question.answered)
-                ? "msgRow noAvatar"
-                : "msgRow"
-            }
-          >
-            {live && m.question && !m.question.answered && (
-              <span className="msgAvatar">
-                <Avatar bot={bot} status={bot.status} />
-              </span>
-            )}
-            <div className="bubbleRow">
-              <div className="bubble">
-                {m.quote && <QuoteBlock quote={m.quote} />}
-                {m.role === "user" ? m.text : <Markdown text={m.text} />}
+          <>
+            {pendingQuestion && (
+              <div className="msgAvatarSolo">
+                <span className="msgAvatar">
+                  <Avatar bot={bot} status={bot.status} />
+                </span>
               </div>
-              {chat && tools}
+            )}
+            <div className="msgRow">
+              <div className="bubbleRow">
+                <div className="bubble">
+                  {m.quote && <QuoteBlock quote={m.quote} />}
+                  {m.role === "user" ? m.text : <Markdown text={m.text} />}
+                </div>
+                {chat && tools}
+              </div>
             </div>
-          </div>
+          </>
         ))
       )}
       {m.attachments && m.attachments.length > 0 && (

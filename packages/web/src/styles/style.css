@@ -434,7 +434,7 @@ article.out {
   margin-left: auto;
   max-width: 78%;
 }
-/* Bot 消息左侧头像：与气泡顶部对齐，不参与气泡宽度计算 */
+/* Bot 与用户的消息行，不带内嵌头像；Bot 消息左边缘与输入框对齐 */
 .msgRow {
   display: flex;
   align-items: flex-start;
@@ -442,19 +442,13 @@ article.out {
   width: fit-content;
   max-width: 100%;
 }
-/* 没带头像的 Bot 消息行用同宽占位，保持气泡左边缘不变（宽度 = .face 的 1em） */
-.msgRow.noAvatar::before {
-  content: "";
-  flex: none;
-  width: 32px;
-}
 .msgAvatar {
   flex: none;
   font-size: 26px;
   line-height: 0;
   padding-top: 6px;
 }
-/* 已开始运行但还没有文字：只给头像，不进占位气泡 */
+/* 已开始运行但还没有文字：先短暂只给头像 */
 .msgPending {
   display: flex;
   align-items: flex-start;
@@ -464,33 +458,23 @@ article.out {
 .msgPending .msgAvatar {
   padding-top: 0;
 }
-.msgPending.thinkingOnly {
-  align-items: center;
+/* 待回答提问：头像单独占一行，在气泡上方 */
+.msgAvatarSolo {
+  display: flex;
+  margin-bottom: 8px;
 }
-/* 没头像的“正在琢磨”行用同宽占位，与气泡左边缘对齐 */
-.msgPending.thinkingOnly::before {
-  content: "";
-  flex: none;
-  width: 32px;
+.msgAvatarSolo .msgAvatar {
+  padding-top: 0;
 }
-/* 流式占位还没出字：不挂头像，只有动态点与状态字；用同宽占位对齐气泡左边缘 */
-.msgRow.avatarOnly {
-  align-items: center;
-}
-.msgRow.avatarOnly::before {
-  content: "";
-  flex: none;
-  width: 32px;
-}
-/* 等待出字：三点脉冲与状态字 */
+/* 等待出字：三点脉冲与状态字，放进 Bot 气泡内 */
 .thinking {
   display: flex;
   align-items: center;
   gap: 8px;
-  min-height: 28px;
+  min-height: 22px;
   color: var(--muted);
   font-size: 14px;
-  line-height: 1;
+  line-height: 1.55;
 }
 .thinkingDots {
   display: inline-flex;

@@ -162,15 +162,19 @@ function PendingReply({ bot }: { bot: Bot }) {
     const timer = setTimeout(() => setShowAvatar(false), 600);
     return () => clearTimeout(timer);
   }, []);
-  return (
-    <div className={showAvatar ? "msgPending" : "msgPending thinkingOnly"}>
-      {showAvatar ? (
+  if (showAvatar)
+    return (
+      <div className="msgPending">
         <span className="msgAvatar">
           <Avatar bot={bot} status={bot.status} />
         </span>
-      ) : (
+      </div>
+    );
+  return (
+    <div className="msgPending">
+      <div className="bubble">
         <Thinking />
-      )}
+      </div>
     </div>
   );
 }
