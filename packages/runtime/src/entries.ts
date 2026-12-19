@@ -2,7 +2,7 @@
 import type { JsonValue } from "@earendil-works/chord/json";
 import { defineEntry } from "@earendil-works/pi-durable";
 import type { EntryRecord } from "@earendil-works/pi-durable";
-import type { Attachment, MessageView } from "@sbot/protocol";
+import type { Attachment, MessageQuote, MessageView } from "@sbot/protocol";
 
 /** 用户可见输入（真实用户消息、唤醒标记消息、其他 Bot 消息） */
 export type UserMessageData = {
@@ -11,6 +11,8 @@ export type UserMessageData = {
   from?: string;
   wake?: string;
   attachments?: JsonValue;
+  /** 引用回复：被引用消息的 id、作者与摘要（已落库，展示时不再回查） */
+  quote?: JsonValue;
   /** 发送时预分配的消息 id（与 POST /messages 返回值一致，requestId 去重时稳定） */
   messageId?: string;
 };
@@ -26,8 +28,8 @@ export type InternalInputData = {
 };
 export const InternalInputEntry = defineEntry<JsonValue>("sbot.internal_input");
 
-/** Bot 主动发给用户的可见消息（send_user_message），不进入模型上下文 */
-export type BotMessageData = { text: string; time: number; wake?: string };
+/** Bot 主动发给用户的可见消息（send_files），不进入模型上下文 */
+export type BotMessageData = { text: string; time: number; wake?: string; attachments?: JsonValue };
 export const BotMessageEntry = defineEntry<JsonValue>("sbot.bot_message");
 
 /** 结构化提问 */
@@ -104,6 +106,7 @@ export function projectEntry(entry: EntryRecord, answers: Map<string, string>): 
         text,
         ...(data?.wake ? { wake: data.wake } : {}),
         ...(attachments ? { attachments } : {}),
+        ...(data?.quote && !Array.isArray(data.quote) ? { quote: data.quote as unknown as MessageQuote } : {}),
       };
     }
     case "pi.user": {
@@ -113,6 +116,7 @@ export function projectEntry(entry: EntryRecord, answers: Map<string, string>): 
     }
     case BotMessageEntry.kind: {
       const data = entryData<BotMessageData>(entry);
+      const attachments = attachmentsFrom(data?.attachments);
       return {
         id,
         time: isoFrom(data?.time),
@@ -120,6 +124,7 @@ export function projectEntry(entry: EntryRecord, answers: Map<string, string>): 
         kind: "message",
         text: data?.text ?? "",
         ...(data?.wake ? { wake: data.wake } : {}),
+        ...(attachments ? { attachments } : {}),
       };
     }
     case QuestionEntry.kind: {

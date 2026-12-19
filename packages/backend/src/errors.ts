@@ -41,11 +41,13 @@ export function notFound(message = "not_found"): Error {
 export function installErrorHandler(app: FastifyInstance): void {
   app.setErrorHandler((err: FastifyError | Error, req: FastifyRequest, reply: FastifyReply) => {
     const status = Math.min(599, Math.max(400, statusFromError(err)));
-    if (status >= 500) {
+    const code = (err as { code?: string }).code;
+    // 明确标注 code 的 5xx 是可读的上游/依赖失败（如远程后端不可达），按原样返回
+    if (status >= 500 && !code) {
       req.log.error({ err }, "request failed");
       return reply.code(status).send({ error: "internal_error" });
     }
-    const code = (err as { code?: string }).code;
+    if (status >= 500) req.log.warn({ err: (err as Error).message, code }, "request failed");
     const body: { error: string; code?: string } = { error: (err as Error).message || "error" };
     if (typeof code === "string") body.code = code;
     return reply.code(status).send(body);

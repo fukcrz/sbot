@@ -195,6 +195,73 @@ export class ProviderManager {
     return this.loginStates.get(providerId) ?? "idle";
   }
 
+  async fetchProviderModels(providerId: string): Promise<Array<{ id: string; name?: string }>> {
+    const input = this.getInput(providerId);
+    if (!input) throw new Error(`供应商不存在：${providerId}`);
+    if (input.authMethod === "api_key" && !input.apiKey.trim()) {
+      throw new Error("请先配置 API Key");
+    }
+    if (input.authMethod === "oauth" && this.getLoginState(providerId) !== "connected") {
+      throw new Error("请先完成账号登录");
+    }
+    const baseUrl = input.baseUrl || this.builtinMap().get(input.preset)?.baseUrl || "";
+    if (!baseUrl) throw new Error("请先配置 API 地址");
+    let base = baseUrl.replace(/\/+$/u, "");
+    if (input.api === "anthropic-messages" && !/\/v\d+(?:beta\d*)?$/u.test(base)) base += "/v1";
+    if (input.api === "google-generative-ai" && !/\/v\d+(?:beta\d*)?$/u.test(base)) base += "/v1beta";
+    const url = input.api === "google-generative-ai"
+      ? `${base}/models?pageSize=1000`
+      : `${base}/models`;
+    const provider = this.models.getProvider(this.prefixedId(providerId));
+    if (!provider) throw new Error("供应商协议不受支持");
+    const auth = await this.models.getAuth(this.prefixedId(providerId));
+    const headers = new Headers();
+    for (const header of input.headers ?? []) {
+      if (header.name.trim() && header.value) headers.set(header.name.trim(), header.value);
+    }
+    for (const [name, value] of Object.entries(auth?.auth.headers ?? {})) {
+      if (value !== null) headers.set(name, value);
+    }
+    if (auth?.auth.apiKey) {
+      if (input.api === "anthropic-messages") {
+        headers.set("x-api-key", auth.auth.apiKey);
+        if (!headers.has("anthropic-version")) headers.set("anthropic-version", "2023-06-01");
+      } else if (input.api === "google-generative-ai") {
+        headers.set("x-goog-api-key", auth.auth.apiKey);
+      } else {
+        headers.set("authorization", `Bearer ${auth.auth.apiKey}`);
+      }
+    }
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 10_000);
+    try {
+      const response = await fetch(url, { headers, signal: controller.signal });
+      if (!response.ok) throw new Error(`模型列表接口返回 ${response.status}`);
+      const body: unknown = await response.json();
+      const rows = input.api === "google-generative-ai"
+        ? (body && typeof body === "object" && Array.isArray((body as { models?: unknown }).models) ? (body as { models: unknown[] }).models : [])
+        : (body && typeof body === "object" && Array.isArray((body as { data?: unknown }).data) ? (body as { data: unknown[] }).data : []);
+      const models = new Map<string, string | undefined>();
+      for (const row of rows) {
+        if (!row || typeof row !== "object") continue;
+        const value = row as Record<string, unknown>;
+        const rawId = input.api === "google-generative-ai" ? value.name : value.id;
+        if (typeof rawId !== "string" || !rawId) continue;
+        const id = input.api === "google-generative-ai" ? rawId.replace(/^models\//u, "") : rawId;
+        if (!id) continue;
+        const rawName = input.api === "anthropic-messages" ? value.display_name : input.api === "google-generative-ai" ? value.displayName : undefined;
+        models.set(id, typeof rawName === "string" && rawName !== id ? rawName : undefined);
+      }
+      return [...models].map(([id, name]) => ({ id, ...(name ? { name } : {}) })).sort((a, b) => a.id.localeCompare(b.id));
+    } catch (error) {
+      if (error instanceof Error && error.name === "AbortError") throw new Error("获取模型列表超时");
+      if (error instanceof Error && error.message.startsWith("模型列表接口返回 ")) throw error;
+      throw new Error("无法获取模型列表，请检查 API 地址、认证方式与请求头");
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   private setLoginState(
     providerId: string,
     state: ProviderLoginState,

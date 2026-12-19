@@ -1,0 +1,237 @@
+import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { dirname, join, resolve } from "node:path";
+import { randomBytes } from "node:crypto";
+import { normalizeServerUrl, type ResultServer } from "./remoteClient.ts";
+
+/**
+ * 后端保存的「服务器」登记表：本机自身 + 用户添加的其他后端。
+ * 客户端只认自己直连的后端，服务器列表与远程凭据都由这里持久化，不下发到浏览器。
+ */
+
+export interface ServerRecord {
+  /** 本地登记 id，不对外暴露 */
+  id: string;
+  name: string;
+  /** 远程基址（无尾斜杠）；本机自身为空字符串 */
+  url: string;
+  secret?: string;
+  /** 远程后端自身 serverId（健康检查得到），对外的稳定标识 */
+  remoteServerId?: string;
+  /** 本机自身条目：不探测、不可删除、不可改 url */
+  self: boolean;
+}
+
+interface RegistryFile {
+  version: 1;
+  servers: Array<Omit<ServerRecord, "self"> & { self?: boolean }>;
+}
+
+const PROBE_TIMEOUT_MS = 2000;
+const CACHE_TTL_MS = 5000;
+
+export function newServerId(): string {
+  return `srv_${randomBytes(9).toString("base64url")}`;
+}
+
+export { normalizeServerUrl };
+
+function isRecordFileEntry(value: unknown): value is ServerRecord {
+  if (!value || typeof value !== "object") return false;
+  const record = value as Partial<ServerRecord>;
+  return typeof record.id === "string" && typeof record.url === "string";
+}
+
+export class ServerRegistry {
+  private readonly file: string;
+  private readonly selfName: string;
+  private readonly selfSecret?: string;
+  private records: ServerRecord[] = [];
+  private readonly probes = new Map<string, { at: number; info: ResultServer | null }>();
+  private readonly listeners = new Set<() => void>();
+
+  constructor(dataDir: string, options: { selfName?: string; selfSecret?: string } = {}) {
+    this.file = join(resolve(dataDir), "servers.json");
+    this.selfName = options.selfName || "本机服务";
+    this.selfSecret = options.selfSecret;
+  }
+
+  /** 本机自身条目：id 用后端自己的 serverId，url 留空表示「客户端当前 origin」 */
+  selfId = "";
+
+  async start(selfId: string): Promise<void> {
+    this.selfId = selfId;
+    try {
+      const raw = await readFile(this.file, "utf8");
+      const parsed = JSON.parse(raw) as RegistryFile;
+      if (Array.isArray(parsed?.servers)) {
+        this.records = parsed.servers.filter(isRecordFileEntry).filter((record) => !record.self);
+      }
+    } catch {
+      this.records = [];
+    }
+    // 远程 id 可能与本机 id 冲突时以本机为准
+    this.records = this.records.filter((record) => record.remoteServerId !== selfId);
+    await this.flush();
+  }
+
+  onChange(listener: () => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  async stop(): Promise<void> {
+    this.listeners.clear();
+  }
+
+  private emitChange(): void {
+    for (const listener of [...this.listeners]) {
+      try {
+        listener();
+      } catch {
+        // 监听方异常不影响登记表
+      }
+    }
+  }
+
+  private async flush(): Promise<void> {
+    await mkdir(dirname(this.file), { recursive: true });
+    const payload: RegistryFile = { version: 1, servers: this.records.map(({ self: _self, ...rest }) => rest) };
+    const tmp = `${this.file}.tmp`;
+    await writeFile(tmp, `${JSON.stringify(payload, null, 2)}\n`, "utf8");
+    await rename(tmp, this.file);
+  }
+
+  /** 全部条目，本机自身排在最前 */
+  list(selfInfo: { hostname?: string; version?: string } = {}): ServerRecord[] {
+    const self: ServerRecord = {
+      id: this.selfId,
+      name: this.selfName,
+      url: "",
+      self: true,
+      ...(this.selfSecret ? { secret: this.selfSecret } : {}),
+      ...(selfInfo.hostname ? { hostname: selfInfo.hostname } : {}),
+      ...(selfInfo.version ? { version: selfInfo.version } : {}),
+    };
+    return [self as ServerRecord & { hostname?: string; version?: string }, ...this.records.map((r) => ({ ...r }))];
+  }
+
+  /** 按远程 serverId 或本地登记 id 查找；本机自身用 selfId 命中 */
+  byId(id: string): ServerRecord | undefined {
+    if (id === this.selfId) {
+      const [self] = this.list();
+      return self;
+    }
+    const record = this.records.find((item) => item.remoteServerId === id) ?? this.records.find((item) => item.id === id);
+    return record ? { ...record } : undefined;
+  }
+
+  async probe(record: Pick<ServerRecord, "url" | "secret">): Promise<ResultServer | null> {
+    if (!record.url) return null;
+    const key = `${record.url}|${record.secret ?? ""}`;
+    const hit = this.probes.get(key);
+    const now = Date.now();
+    if (hit && now - hit.at < CACHE_TTL_MS) return hit.info;
+    let info: ResultServer | null = null;
+    try {
+      const headers: Record<string, string> = {};
+      if (record.secret) headers.Authorization = `Bearer ${record.secret}`;
+      const response = await fetch(`${record.url}/api/health`, {
+        headers,
+        signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
+      });
+      if (response.ok) info = (await response.json()) as ResultServer;
+    } catch {
+      info = null;
+    }
+    this.probes.set(key, { at: now, info });
+    return info;
+  }
+
+  /** 远程条目在线状态（探测失败的远程条目仍在列表里，标记离线） */
+  async isOnline(record: ServerRecord): Promise<boolean> {
+    if (record.self) return true;
+    return (await this.probe(record)) !== null;
+  }
+
+  private duplicate(url: string, exceptId?: string): ServerRecord | undefined {
+    return this.records.find((item) => item.url === url && item.id !== exceptId);
+  }
+
+  async add(input: { name?: string; url: string; secret?: string }): Promise<ServerRecord> {
+    const url = normalizeServerUrl(input.url);
+    if (!url) throw Object.assign(new Error("服务器地址不能为空"), { statusCode: 400, code: "BAD_REQUEST" });
+    const existing = this.duplicate(url);
+    if (existing) return { ...existing };
+    const record: ServerRecord = {
+      id: newServerId(),
+      name: input.name?.trim() || url,
+      url,
+      self: false,
+      ...(input.secret?.trim() ? { secret: input.secret.trim() } : {}),
+    };
+    const info = await this.probe(record);
+    if (!info) throw Object.assign(new Error("无法连接到该服务器"), { statusCode: 502, code: "UNREACHABLE" });
+    if (info.serverId === this.selfId) {
+      throw Object.assign(new Error("这就是当前服务器"), { statusCode: 400, code: "BAD_REQUEST" });
+    }
+    record.remoteServerId = info.serverId;
+    record.name = input.name?.trim() || info.hostname || url;
+    this.records.push(record);
+    await this.flush();
+    this.emitChange();
+    return { ...record };
+  }
+
+  async update(id: string, patch: { name?: string; url?: string; secret?: string | null }): Promise<ServerRecord> {
+    if (id === this.selfId) {
+      throw Object.assign(new Error("当前服务器不能在列表里修改"), { statusCode: 400, code: "BAD_REQUEST" });
+    }
+    const index = this.records.findIndex((item) => item.id === id || item.remoteServerId === id);
+    if (index < 0) throw Object.assign(new Error("服务器不存在"), { statusCode: 404, code: "NOT_FOUND" });
+    const current = this.records[index]!;
+    const next: ServerRecord = { ...current };
+    if (typeof patch.name === "string" && patch.name.trim()) next.name = patch.name.trim();
+    if (typeof patch.url === "string" && patch.url.trim()) {
+      const url = normalizeServerUrl(patch.url);
+      if (url !== current.url) {
+        const duplicate = this.duplicate(url, current.id);
+        if (duplicate) throw Object.assign(new Error("该服务器已存在"), { statusCode: 409, code: "CONFLICT" });
+        next.url = url;
+        delete next.remoteServerId;
+      }
+    }
+    if (patch.secret === null) delete next.secret;
+    else if (typeof patch.secret === "string" && patch.secret.trim()) next.secret = patch.secret.trim();
+    if (next.url !== current.url || next.secret !== current.secret) {
+      const info = await this.probe(next);
+      if (!info) throw Object.assign(new Error("无法连接到该服务器"), { statusCode: 502, code: "UNREACHABLE" });
+      next.remoteServerId = info.serverId;
+    }
+    this.records[index] = next;
+    await this.flush();
+    this.emitChange();
+    return { ...next };
+  }
+
+  async remove(id: string): Promise<void> {
+    if (id === this.selfId) {
+      throw Object.assign(new Error("当前服务器不能删除"), { statusCode: 400, code: "BAD_REQUEST" });
+    }
+    const index = this.records.findIndex((item) => item.id === id || item.remoteServerId === id);
+    if (index < 0) return;
+    this.records.splice(index, 1);
+    await this.flush();
+    this.emitChange();
+  }
+
+  async move(id: string, direction: -1 | 1): Promise<void> {
+    const index = this.records.findIndex((item) => item.id === id || item.remoteServerId === id);
+    if (index < 0) return;
+    const target = index + direction;
+    if (target < 0 || target >= this.records.length) return;
+    const [item] = this.records.splice(index, 1);
+    this.records.splice(target, 0, item!);
+    await this.flush();
+    this.emitChange();
+  }
+}

@@ -1,34 +1,27 @@
-import { Routes } from "@sbot/protocol";
-import type { WatchEvent } from "@sbot/protocol";
-import { absoluteUrl, type ServerRef } from "./client";
+import { Routes, MultiServerRoutes } from "@sbot/protocol";
+import type { ServerView, WatchEvent } from "@sbot/protocol";
+
+/**
+ * 单连接 watch。
+ *
+ * 客户端只连自己直连后端的 /api/watch，所有后端的事件都从这条连接下发：
+ * 业务事件带 `serverId`，服务器列表快照由同一连接推送，远程离线时收到 `server.status`。
+ */
 
 export interface WatchHandlers {
-  onEvent: (event: WatchEvent) => void;
-  onResync: () => void;
+  onEvent: (serverId: string, event: WatchEvent) => void;
+  onServers: (servers: ServerView[]) => void;
+  onServerStatus: (serverId: string, online: boolean) => void;
+  onResync: (serverId?: string) => void;
   onOnline: (online: boolean) => void;
 }
 
 export interface WatchHandle {
   close(): void;
-  /** 重新连接到同一服务器时替换回调（服务器地址/密钥可能被编辑） */
-  update(handlers: WatchHandlers, server?: ServerRef): void;
   setSince(seq: number): void;
 }
 
-function watchUrl(server: ServerRef, since: number): string {
-  const url = new URL(absoluteUrl(server, Routes.watch));
-  url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
-  if (server.secret) url.searchParams.set("secret", server.secret);
-  if (since > 0) url.searchParams.set("since", String(since));
-  return url.toString();
-}
-
-export function openWatch(
-  server: ServerRef,
-  initialSince: number,
-  initialHandlers: WatchHandlers,
-): WatchHandle {
-  let currentServer: ServerRef = server;
+export function openWatch(initialSince: number, initialHandlers: WatchHandlers): WatchHandle {
   let handlers = initialHandlers;
   let since = initialSince;
   let socket: WebSocket | null = null;
@@ -37,7 +30,14 @@ export function openWatch(
   let opened = false;
   let retryTimer: ReturnType<typeof setTimeout> | undefined;
 
-  const schedule = () => {
+  const url = (): string => {
+    const target = new URL(Routes.watch, window.location.origin);
+    target.protocol = target.protocol === "https:" ? "wss:" : "ws:";
+    if (since > 0) target.searchParams.set("since", String(since));
+    return target.toString();
+  };
+
+  const schedule = (): void => {
     if (closed) return;
     attempt += 1;
     if (attempt >= 3) handlers.onOnline(false);
@@ -45,16 +45,17 @@ export function openWatch(
     retryTimer = setTimeout(connect, delay);
   };
 
-  const connect = () => {
+  const connect = (): void => {
     if (closed) return;
     let ws: WebSocket;
     try {
-      ws = new WebSocket(watchUrl(currentServer, since));
+      ws = new WebSocket(url());
     } catch {
       schedule();
       return;
     }
     socket = ws;
+
     ws.onopen = () => {
       if (socket !== ws) return;
       attempt = 0;
@@ -63,6 +64,7 @@ export function openWatch(
       handlers.onOnline(true);
       if (reconnected) handlers.onResync();
     };
+
     ws.onmessage = (event) => {
       if (socket !== ws) return;
       let data: unknown;
@@ -72,21 +74,33 @@ export function openWatch(
         return;
       }
       if (!data || typeof data !== "object") return;
-      const payload = data as Record<string, unknown>;
-      if (payload.type === "ping") return;
-      if (payload.type === "resync") {
-        handlers.onResync();
+      const frame = data as Record<string, unknown>;
+      if (frame.type === "ping") return;
+      if (frame.type === "servers") {
+        if (Array.isArray(frame.servers)) handlers.onServers(frame.servers as ServerView[]);
         return;
       }
-      if (typeof payload.seq !== "number") return;
-      since = payload.seq;
-      handlers.onEvent(payload as unknown as WatchEvent);
+      if (frame.type === "server.status") {
+        if (typeof frame.serverId === "string")
+          handlers.onServerStatus(frame.serverId, !!frame.online);
+        return;
+      }
+      if (frame.type === "resync") {
+        handlers.onResync(typeof frame.serverId === "string" ? frame.serverId : undefined);
+        return;
+      }
+      if (typeof frame.seq !== "number" || typeof frame.serverId !== "string") return;
+      since = frame.seq;
+      if (frame.event && typeof frame.event === "object")
+        handlers.onEvent(frame.serverId, frame.event as WatchEvent);
     };
+
     ws.onclose = () => {
       if (socket !== ws) return;
       socket = null;
       schedule();
     };
+
     ws.onerror = () => {
       try {
         ws.close();
@@ -109,10 +123,6 @@ export function openWatch(
       } catch {
         // 已关闭
       }
-    },
-    update(nextHandlers, nextServer) {
-      handlers = nextHandlers;
-      if (nextServer) currentServer = nextServer;
     },
     setSince(seq) {
       since = seq;

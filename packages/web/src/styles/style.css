@@ -684,24 +684,30 @@ article[data-flash] .msgMedia {
 }
 .gallery {
   margin-top: 9px;
-  display: grid;
-  grid-template-columns: 1.4fr 1fr;
-  gap: 3px;
-  grid-auto-rows: clamp(90px, 13vh, 150px);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 4px;
   width: min(480px, 100%);
-  border-radius: 16px;
-  overflow: hidden;
+  max-width: 100%;
 }
 article:has(.gallery:not(.single)) {
   width: 480px;
 }
 .gallery button {
+  flex: none;
+  height: var(--gallery-h, 168px);
+  max-width: 100%;
+  border-radius: 12px;
   overflow: hidden;
   cursor: zoom-in;
+  background: var(--bubble);
 }
 .gallery img {
-  width: 100%;
+  display: block;
   height: 100%;
+  width: auto;
+  max-width: 100%;
   object-fit: cover;
 }
 .gallery button:first-child:nth-last-child(odd) {
@@ -718,6 +724,7 @@ article:has(.gallery:not(.single)) {
 .gallery.single button {
   display: block;
   max-width: 100%;
+  border-radius: 16px;
 }
 .gallery.single img {
   display: block;
@@ -1891,7 +1898,7 @@ footer {
     gap: 3px;
   }
   .gallery {
-    grid-auto-rows: 90px;
+    --gallery-h: 120px;
   }
   .choice {
     min-height: 40px;

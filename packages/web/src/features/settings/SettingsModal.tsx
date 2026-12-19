@@ -261,49 +261,54 @@ function SettingsDialog() {
         {group(
           store.servers.map((s, i) => (
             <div className="settingRow serverRow" key={s.id}>
-              <Icon
-                name={
-                  /127\.0\.0\.1|localhost/.test(s.url) ? "monitor" : "server"
-                }
-              />
+              <Icon name={s.local ? "monitor" : "server"} />
               <span className="grow">
                 {s.name}
-                <small>{s.url}</small>
+                <small>{s.local ? window.location.origin : s.url}</small>
               </span>
               <small>{s.online === false ? "离线" : "已连接"}</small>
-              {(
-                [
-                  [
-                    "up",
-                    "arrow-up",
-                    "上移",
-                    i === 0,
-                    () => store.moveServer(s.id, -1),
-                  ],
-                  [
-                    "down",
-                    "arrow-down",
-                    "下移",
-                    i === store.servers.length - 1,
-                    () => store.moveServer(s.id, 1),
-                  ],
-                  [
-                    "connect",
-                    "refresh-cw",
-                    "重新连接",
-                    false,
-                    () => {
-                      void store.connectServer(s.id);
-                    },
-                  ],
-                  [
-                    "edit-server",
-                    "pencil",
-                    "编辑",
-                    false,
-                    () => store.openModal({ kind: "edit-server", serverId: s.id }),
-                  ],
-                ] as [string, IconName, string, boolean, () => void][]
+              {(s.local
+                ? ([
+                    [
+                      "edit-server",
+                      "pencil",
+                      "编辑",
+                      false,
+                      () => store.openModal({ kind: "edit-server", serverId: s.id }),
+                    ],
+                  ] as [string, IconName, string, boolean, () => void][])
+                : ([
+                    [
+                      "up",
+                      "arrow-up",
+                      "上移",
+                      i <= 1,
+                      () => store.moveServer(s.id, -1),
+                    ],
+                    [
+                      "down",
+                      "arrow-down",
+                      "下移",
+                      i === store.servers.length - 1,
+                      () => store.moveServer(s.id, 1),
+                    ],
+                    [
+                      "connect",
+                      "refresh-cw",
+                      "重新连接",
+                      false,
+                      () => {
+                        void store.connectServer(s.id);
+                      },
+                    ],
+                    [
+                      "edit-server",
+                      "pencil",
+                      "编辑",
+                      false,
+                      () => store.openModal({ kind: "edit-server", serverId: s.id }),
+                    ],
+                  ] as [string, IconName, string, boolean, () => void][])
               ).map(([act, symbol, title, disabled, action]) => (
                 <button
                   key={act}

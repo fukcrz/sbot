@@ -10,7 +10,10 @@ import type { SbotService } from "@sbot/bot-core";
 import type { HealthResponse } from "@sbot/protocol";
 import { installErrorHandler } from "./errors.ts";
 import { registerRoutes } from "./routes.ts";
-import { attachWatch } from "./watch.ts";
+import { attachAggregateWatch } from "./watchAggregate.ts";
+import { PrefsStore } from "./prefs.ts";
+import { ServerRegistry } from "./serverRegistry.ts";
+import { listServerViews, registerServerRoutes } from "./serverRoutes.ts";
 
 export const VERSION = "0.1.0";
 export const DEFAULT_PORT = 37459;
@@ -151,6 +154,22 @@ export async function createApp(service: SbotService, options: BackendOptions = 
 
   registerRoutes(app, service);
 
+  // 多后端：服务器登记表、客户端偏好与远程代理
+  const selfId = service.getServerId?.() ?? serverId(opts.dataDir, opts.host, opts.port);
+  const registry = new ServerRegistry(opts.dataDir, { selfName: "本机服务", selfSecret: opts.secret });
+  await registry.start(selfId);
+  const prefs = new PrefsStore(opts.dataDir);
+  await prefs.start();
+  const serverCtx = {
+    registry,
+    prefs,
+    serverId: selfId,
+    selfHostname: hostname(),
+    selfVersion: VERSION,
+    selfSecret: opts.secret,
+  };
+  registerServerRoutes(app, serverCtx);
+
   // 静态资源（web dist）+ SPA fallback
   const staticDir = opts.staticDir;
   const hasStatic = !!staticDir && existsSync(staticDir) && existsSync(resolve(staticDir, "index.html"));
@@ -179,13 +198,22 @@ export async function createApp(service: SbotService, options: BackendOptions = 
     });
   }
 
-  // WebSocket watch + 关闭时清理
-  let cleanupWatch: (() => void) | null = attachWatch(app, service, { secret: opts.secret });
+  // WebSocket watch（本机 + 各远程后端汇聚）+ 关闭时清理
+  const cleanupWatch = attachAggregateWatch(
+    app,
+    { subscribe: (listener) => service.subscribe(listener) },
+    {
+      secret: opts.secret,
+      serverId: selfId,
+      listServers: () => listServerViews(serverCtx),
+      resolveRemote: (id) => registry.byId(id),
+      onRegistryChange: (listener) => registry.onChange(listener),
+      log: app.log,
+    },
+  );
   app.addHook("onClose", async () => {
-    if (cleanupWatch) {
-      cleanupWatch();
-      cleanupWatch = null;
-    }
+    cleanupWatch();
+    await registry.stop();
   });
 
   return app;

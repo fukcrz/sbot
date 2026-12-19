@@ -261,6 +261,12 @@ export function createBotActions(set: StoreSet, get: StoreGet) {
       }
     },
 
+    fetchProviderModels: async (providerId: string) => {
+      const c = ctx();
+      if (!c) return [];
+      return api.fetchProviderModels(serverRef(c.server), c.bot.id, providerId);
+    },
+
     updateProvider: async (providerId: string, fields: ProviderEditFields) => {
       const c = ctx();
       if (!c) return;
@@ -882,6 +888,54 @@ export function createBotActions(set: StoreSet, get: StoreGet) {
         draft.includeKey = includeKey;
         s.exportDrafts[botId] = draft;
       }),
+
+    importIntoBot: async (sourceServerId: string, sourceBotId: string, keys: string[]) => {
+      const c = ctx();
+      if (!c) return false;
+      if (c.bot.id === sourceBotId && c.serverId === sourceServerId) {
+        get().showToast("不能从自身导入");
+        return false;
+      }
+      const sourceServer = findServer(get(), sourceServerId);
+      if (!sourceServer) return false;
+      if (keys.length === 0) {
+        get().showToast("请选择要导入的内容");
+        return false;
+      }
+      try {
+        const definition = await api.exportBot(
+          serverRef(sourceServer),
+          sourceBotId,
+          { includeKey: true },
+        );
+        const sourceBot = findBot(get(), sourceServerId, sourceBotId);
+        const result = await api.importDefinition(serverRef(c.server), c.bot.id, {
+          definition,
+          keys,
+          applyModel: {
+            modelRef: sourceBot?.modelRef ?? "",
+            thinking: sourceBot?.thinking ?? "low",
+          },
+        });
+        set((s) => {
+          const bot = findBot(s, c.serverId, c.bot.id);
+          if (!bot) return;
+          bot.providers = result.providers;
+          bot.providersLoaded = true;
+          bot.skills = result.skills;
+          bot.skillsLoaded = true;
+          delete s.definitionItems[itemKey(c.serverId, c.bot.id)];
+        });
+        void get().getTransferItems(c.serverId, c.bot.id);
+        void refreshSummary(c.serverId, c.bot.id);
+        get().closeModal();
+        get().showToast(`已导入 ${result.imported.length} 项`);
+        return true;
+      } catch (error) {
+        fail(error);
+        return false;
+      }
+    },
 
     exportBot: async (botId: string) => {
       const located = locateBot(get(), botId);

@@ -11,7 +11,8 @@ import { locateBot } from "./helpers";
 import { createServerActions } from "./serverActions";
 import { createBotActions } from "./botActions";
 import { createChatActions } from "./chatActions";
-import { persistClient } from "../lib/persist";
+import * as api from "../api/client";
+import { prefsPayload, saveUi } from "../lib/persist";
 import type { ThemeMode } from "../types";
 
 export type { AppState, ModalState, PanelKey, NewBotMode, ProfileFields } from "./types";
@@ -83,7 +84,7 @@ export const useAppStore = create<AppState>()(
         set((s) => {
           s.theme = theme;
         });
-        persistClient(get());
+        void api.savePrefs(prefsPayload(get().theme, get().settings)).catch(() => undefined);
       },
       openSettings: () =>
         set((s) => {
@@ -152,7 +153,12 @@ export const useAppStore = create<AppState>()(
             located.bot.unread = false;
           }
         });
-        persistClient(get());
+        const state = get();
+        saveUi({
+          currentServerId: state.currentServerId,
+          active: Object.fromEntries(state.servers.map((server) => [server.id, server.active])),
+          collapsed: state.collapsed,
+        });
         const located = locateBot(get(), id);
         if (!located) return;
         void get().loadProviders(id);

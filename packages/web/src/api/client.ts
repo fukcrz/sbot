@@ -1,12 +1,17 @@
-import { Routes } from "@sbot/protocol";
+import { MultiServerRoutes, Routes } from "@sbot/protocol";
 import type {
+  AddServerRequest,
   AnswerQuestionRequest,
   Attachment,
   BotDefinitionExport,
+  ClientPrefs,
   BotSummary,
   CreateBotRequest,
   CreateProviderRequest,
   Heartbeat,
+  FetchedProviderModel,
+  ImportDefinitionRequest,
+  ImportDefinitionResult,
   InheritanceView,
   LoginStartResponse,
   MemoryFileView,
@@ -17,10 +22,12 @@ import type {
   RoutineView,
   SendMessageRequest,
   SendMessageResponse,
+  ServerView,
   SkillView,
   ThinkingLevel,
   UpdateBotProfileRequest,
   UpdateProviderRequest,
+  UpdateServerRequest,
   UsageRange,
   UsageSummary,
 } from "@sbot/protocol";
@@ -35,14 +42,17 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * 请求目标：客户端只与自己的直连后端通信。
+ * `local` 表示目标就是直连后端本身（同源）；否则经 `/api/remote/:id` 代理。
+ */
 export interface ServerRef {
-  url: string;
-  secret?: string;
+  id: string;
+  local: boolean;
 }
 
-export function serverBase(url: string): string {
-  if (!url) return window.location.origin;
-  return url.replace(/\/+$/, "");
+export function serverBase(_url?: string): string {
+  return window.location.origin;
 }
 
 export function normalizeServerUrl(input: string): string {
@@ -52,14 +62,18 @@ export function normalizeServerUrl(input: string): string {
   return withScheme.replace(/\/+$/, "");
 }
 
+/** 后端返回的资源相对路径 → 本客户端可访问的绝对 URL（本地同源，远程走代理） */
 export function absoluteUrl(server: ServerRef, path: string): string {
   if (!path) return "";
-  if (/^(https?:|blob:|data:)/i.test(path)) return path;
-  return `${serverBase(server.url)}${path.startsWith("/") ? path : `/${path}`}`;
+  if (/^(https?:|blob:|data:|file:)/i.test(path)) return path;
+  const rel = path.startsWith("/") ? path : `/${path}`;
+  const base = server.local ? rel : MultiServerRoutes.remote(server.id, rel);
+  return `${window.location.origin}${base}`;
 }
 
-function authHeaders(server: ServerRef): Record<string, string> {
-  return server.secret ? { Authorization: `Bearer ${server.secret}` } : {};
+/** 本客户端与直连后端同机（Electron 壳提供本机路径桥）时，后端据此接受 local-path 附件 */
+function clientKind(): string {
+  return window.sbotDesktop?.getPathForFile ? "local" : "web";
 }
 
 type FetchInit = Omit<RequestInit, "body"> & {
@@ -75,8 +89,7 @@ export async function apiFetch<T>(
 ): Promise<T> {
   const { json, form, headers: rawHeaders, ...rest } = init;
   const headers = new Headers(rawHeaders);
-  for (const [key, value] of Object.entries(authHeaders(server)))
-    headers.set(key, value);
+  headers.set("X-Sbot-Client", clientKind());
   let body = rest.body;
   if (json !== undefined) {
     headers.set("Content-Type", "application/json");
@@ -85,7 +98,7 @@ export async function apiFetch<T>(
   if (form) body = form;
   let response: Response;
   try {
-    response = await fetch(`${serverBase(server.url)}${path}`, {
+    response = await fetch(absoluteUrl(server, path), {
       ...rest,
       headers,
       body,
@@ -317,6 +330,19 @@ export async function providerLogin(
   });
 }
 
+export async function fetchProviderModels(
+  server: ServerRef,
+  botId: string,
+  providerId: string,
+): Promise<FetchedProviderModel[]> {
+  const result = await apiFetch<{ models: FetchedProviderModel[] }>(
+    server,
+    Routes.fetchProviderModels(botId, providerId),
+    { method: "POST", json: {} },
+  );
+  return result.models;
+}
+
 export async function addProviderModel(
   server: ServerRef,
   botId: string,
@@ -408,6 +434,18 @@ export async function exportBot(
   );
 }
 
+/** 把其他 Bot 的定义并入当前 Bot；同名供应商 / Skill 以来源内容替换 */
+export async function importDefinition(
+  server: ServerRef,
+  botId: string,
+  request: ImportDefinitionRequest,
+): Promise<ImportDefinitionResult> {
+  return apiFetch(server, Routes.importDefinition(botId), {
+    method: "POST",
+    json: request,
+  });
+}
+
 export async function listMessages(
   server: ServerRef,
   botId: string,
@@ -480,4 +518,47 @@ export async function queryUsage(
   range: UsageRange,
 ): Promise<UsageSummary> {
   return apiFetch(server, `${Routes.usage(botId)}?range=${range}`);
+}
+
+// ---------------------------------------------------------------------------
+// 多后端：服务器登记与客户端偏好都由直连后端持有，客户端不做持久化
+// ---------------------------------------------------------------------------
+
+/** 直连后端自身的引用（同源） */
+const local: ServerRef = { id: "self", local: true };
+
+export async function listServers(): Promise<ServerView[]> {
+  return apiFetch<ServerView[]>(local, MultiServerRoutes.servers);
+}
+
+export async function addServer(input: AddServerRequest): Promise<ServerView> {
+  return apiFetch<ServerView>(local, MultiServerRoutes.servers, { method: "POST", json: input });
+}
+
+export async function updateServer(serverId: string, input: UpdateServerRequest): Promise<ServerView> {
+  return apiFetch<ServerView>(local, MultiServerRoutes.server(serverId), { method: "PATCH", json: input });
+}
+
+export async function deleteServer(serverId: string): Promise<void> {
+  await apiFetch<undefined>(local, MultiServerRoutes.server(serverId), { method: "DELETE" });
+}
+
+export async function moveServer(serverId: string, direction: -1 | 1): Promise<ServerView[]> {
+  return apiFetch<ServerView[]>(local, MultiServerRoutes.serverMove(serverId), {
+    method: "POST",
+    json: { direction },
+  });
+}
+
+export async function loadPrefs(): Promise<ClientPrefs> {
+  return apiFetch<ClientPrefs>(local, MultiServerRoutes.prefs);
+}
+
+export async function savePrefs(prefs: ClientPrefs): Promise<ClientPrefs> {
+  return apiFetch<ClientPrefs>(local, MultiServerRoutes.prefs, { method: "PUT", json: prefs });
+}
+
+/** 直连后端自身与远程后端都用同一个引用构造方式 */
+export function refOf(server: Pick<{ id: string; local: boolean }, "id" | "local">): ServerRef {
+  return { id: server.id, local: server.local };
 }

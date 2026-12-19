@@ -92,21 +92,7 @@ export const DEFAULT_SOUL = `# 身份
 你是一个长期存在的 Bot。
 `;
 
-export const DEFAULT_RULES = `# 工作规则
-
-- 你的每条文字回复都会直接显示给用户，工具调用对用户不可见；对话按“收到消息就先回应、再做事”推进。
-- 简单问题直接回答。
-- 需要读文件、调用其他工具、创建 Routine 或交给 Worker 时，先用一句话回应（例如“收到，我来看一下”），再开始调用工具；除需要用户决定/补充信息外，中间不要发消息，也不要逐个播报步骤，大部分任务只发“开始一句 + 最终结果”，不要等全部做完才第一次开口。
-- 最终结果只说一次，说完就结束，不要再用 send_user_message 或另一条回复重复相同内容。
-- 需要实际动手的复杂事项交给 Worker 推进。
-- 一次任务期间可以连续发送多条消息，用 send_user_message 告诉用户进展和结果。
-- Sbot 不提供内置扩展能力和插件系统，所有功能上的扩展性都由 Skill 承担。遇到自己做不到的需求（操控浏览器、联网搜索、接入 MCP 等），说明缺什么能力、做成 Skill 后能怎么用，并询问用户是否现在创建。
-- Skill 属于 Bot 级别，写在 skills/ 目录；调度 Worker 时把要用的 Skill 文件路径给 Worker，由 Worker 读取。
-- 用户希望某些任务使用特定模型时，记入 memory/USER.md 或 memory/MEMORY.md，并在调度 Worker 时选用。
-- Worker 不能创建 Worker；创建、发消息、停止、删除 Worker 都用对应工具。
-- 长期记忆在 memory/USER.md 与 memory/MEMORY.md；主题内容按需新建 memory/ 下的文件。
-- 修改 SOUL.md、AGENTS.md、memory/、skills/、供应商与模型、Routine、心跳会在下一次模型请求生效；本地改动优先。
-`;
+export const DEFAULT_RULES = "";
 
 export const DEFAULT_USER_MEMORY = `# 用户画像
 `;

@@ -1,40 +1,44 @@
-import type { Server, SettingsPrefs, ThemeMode } from "../types";
+import type { ClientPrefs } from "@sbot/protocol";
+import type { SettingsPrefs, ThemeMode } from "../types";
 
-export const PERSIST_KEY = "sbot.client.v1";
+/**
+ * 客户端持久化。
+ *
+ * 服务器列表、远程凭据与偏好都不存浏览器：后端 `/api/servers`、`/api/prefs` 是唯一来源，
+ * 这里只保留纯前端的瞬时 UI 状态（当前展开的分组、当前选中的 Bot）。
+ */
 
-export function loadJson<T>(key: string, fallback: T): T {
-  try {
-    const raw = localStorage.getItem(key);
-    if (!raw) return fallback;
-    return { ...fallback, ...(JSON.parse(raw) as T) };
-  } catch {
-    return fallback;
-  }
-}
+const UI_KEY = "sbot.ui.v1";
 
-export function saveJson(key: string, value: unknown): void {
-  try {
-    localStorage.setItem(key, JSON.stringify(value));
-  } catch {
-    // 存储不可用时忽略：本地偏好丢失不影响会话
-  }
-}
-
-export function persistClient(state: {
-  servers: Server[];
+export interface UiState {
   currentServerId: string;
-  theme: ThemeMode;
-  settings: SettingsPrefs;
-}): void {
-  saveJson(PERSIST_KEY, {
-    servers: state.servers.map(({ id, name, url, secret }) => ({
-      id,
-      name,
-      url,
-      secret,
-    })),
-    currentServerId: state.currentServerId,
-    theme: state.theme,
-    settings: state.settings,
-  });
+  active: Record<string, string>;
+  collapsed: string[];
+}
+
+export function loadUi(): UiState {
+  try {
+    const raw = localStorage.getItem(UI_KEY);
+    if (!raw) return { currentServerId: "", active: {}, collapsed: [] };
+    const parsed = JSON.parse(raw) as Partial<UiState>;
+    return {
+      currentServerId: typeof parsed.currentServerId === "string" ? parsed.currentServerId : "",
+      active: parsed.active && typeof parsed.active === "object" ? (parsed.active as Record<string, string>) : {},
+      collapsed: Array.isArray(parsed.collapsed) ? parsed.collapsed.filter((x): x is string => typeof x === "string") : [],
+    };
+  } catch {
+    return { currentServerId: "", active: {}, collapsed: [] };
+  }
+}
+
+export function saveUi(state: UiState): void {
+  try {
+    localStorage.setItem(UI_KEY, JSON.stringify(state));
+  } catch {
+    // 存储不可用时忽略：UI 状态丢失不影响会话
+  }
+}
+
+export function prefsPayload(theme: ThemeMode, settings: SettingsPrefs): ClientPrefs {
+  return { theme, settings: settings as unknown as Record<string, unknown> };
 }

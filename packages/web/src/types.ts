@@ -3,6 +3,7 @@ import type {
   BotSummary,
   InheritanceView,
   MemoryFileView,
+  MessageQuote,
   MessageView,
   ProviderAuthMethod,
   ProviderView,
@@ -30,9 +31,11 @@ export type {
   LoginStartResponse,
   MemoryFileView,
   MessageKind,
+  MessageQuote,
   MessageRole,
   MessagesPage,
   MessageView,
+  QuoteRole,
   ProviderAuthMethod,
   ProviderHeader,
   ProviderLoginState,
@@ -78,6 +81,7 @@ export interface Bot extends Omit<BotSummary, "status" | "thinking"> {
   unread?: boolean;
   draft?: string;
   draftFiles?: File[];
+  draftQuote?: MessageQuote;
   usageRange?: UsageRange;
   sending?: boolean;
 
@@ -109,12 +113,18 @@ export interface LoginHint {
   botId: string;
 }
 
+/** 客户端侧服务器视图：由后端 /api/servers 下发，客户端不持久化服务器信息 */
 export interface Server {
   id: string;
   name: string;
+  /** 远程基址；本机自身为空字符串 */
   url: string;
-  secret?: string;
+  /** 是否为当前直连后端自身 */
+  local: boolean;
   online?: boolean;
+  hostname?: string;
+  version?: string;
+  /** 当前展开在该服务器上的 Bot（纯客户端 UI 状态） */
   active: string;
   bots: Bot[];
 }

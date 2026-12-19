@@ -128,6 +128,27 @@ export interface BotSummary {
 
 export type CreateBotMode = "blank" | "copy" | "inherit" | "import";
 
+/** 供应商定义：导出、导入与跨 Bot 复用的通用形状 */
+export interface ProviderDefinition {
+  id: string;
+  name: string;
+  preset: string;
+  api: string;
+  baseUrl: string;
+  headers: ProviderHeader[];
+  authMethod: ProviderAuthMethod;
+  apiKey: string;
+  models: ProviderModel[];
+}
+
+/** Skill 定义：导出、导入与跨 Bot 复用的通用形状 */
+export interface SkillDefinition {
+  id: string;
+  name: string;
+  description: string;
+  files: Record<string, string>;
+}
+
 export interface BotDefinitionExport {
   format: "sbot-bot-definition";
   version: 1;
@@ -137,19 +158,28 @@ export interface BotDefinitionExport {
   shape: Shape;
   soul: string;
   rules: string;
-  providers: Array<{
-    id: string;
-    name: string;
-    preset: string;
-    api: string;
-    baseUrl: string;
-    headers: ProviderHeader[];
-    authMethod: ProviderAuthMethod;
-    apiKey: string;
-    models: ProviderModel[];
-  }>;
-  skills: Array<{ id: string; name: string; description: string; files: Record<string, string> }>;
+  providers: ProviderDefinition[];
+  skills: SkillDefinition[];
   memory: MemoryFileView[];
+}
+
+/**
+ * 把其他 Bot 的定义项并入当前 Bot。
+ * `definition` 由来源服务器的 export 接口取得（跨服务器因此可用），
+ * `keys` 与继承/导出同源：`soul`、`rules`、`providers:<id>`、`skills:<id>`。
+ */
+export interface ImportDefinitionRequest {
+  definition: BotDefinitionExport;
+  keys: string[];
+  /** 带入来源的主模型与思考等级；对应模型不存在时主模型置空 */
+  applyModel?: { modelRef: string; thinking: ThinkingLevel };
+}
+
+export interface ImportDefinitionResult {
+  /** 实际并入的项 */
+  imported: string[];
+  providers: ProviderView[];
+  skills: SkillView[];
 }
 
 export interface CreateBotRequest {
@@ -175,6 +205,15 @@ export interface UpdateBotProfileRequest {
 export type MessageRole = "user" | "bot" | "system";
 export type MessageKind = "message" | "question" | "answer";
 
+export type QuoteRole = "user" | "bot";
+
+/** 引用回复：被引用消息的作者、摘要与消息 id（仅用于界面展示原始消息片段） */
+export interface MessageQuote {
+  id: string;
+  role: QuoteRole;
+  text: string;
+}
+
 export interface MessageView {
   id: string;
   time: string;
@@ -182,6 +221,7 @@ export interface MessageView {
   kind: MessageKind;
   text: string;
   wake?: string;
+  quote?: MessageQuote;
   streaming?: boolean;
   attachments?: Attachment[];
   question?: {
@@ -205,6 +245,8 @@ export type AttachmentInput =
 export interface SendMessageRequest {
   text: string;
   attachments?: AttachmentInput[];
+  /** 引用回复：被引用消息的 id */
+  quoteMessageId?: string;
   requestId?: string;
 }
 
@@ -240,6 +282,11 @@ export interface ProviderModelInput {
   model: string;
   contextWindow: number;
   inputModalities: InputModality[];
+}
+
+export interface FetchedProviderModel {
+  id: string;
+  name?: string;
 }
 
 export interface LoginStartResponse {
@@ -354,12 +401,14 @@ export const Routes = {
   providerLogin: (botId: string, providerId: string, action: "start" | "finish" | "cancel" | "logout") =>
     `/api/bots/${botId}/providers/${providerId}/login/${action}`,
   providerModels: (botId: string, providerId: string) => `/api/bots/${botId}/providers/${providerId}/models`,
+  fetchProviderModels: (botId: string, providerId: string) => `/api/bots/${botId}/providers/${providerId}/models/fetch`,
   providerModel: (botId: string, providerId: string, modelId: string) =>
     `/api/bots/${botId}/providers/${providerId}/models/${modelId}`,
   model: (botId: string) => `/api/bots/${botId}/model`,
   inheritance: (botId: string) => `/api/bots/${botId}/inheritance`,
   inheritanceReset: (botId: string) => `/api/bots/${botId}/inheritance/reset`,
   exportBot: (botId: string) => `/api/bots/${botId}/export`,
+  importDefinition: (botId: string) => `/api/bots/${botId}/import`,
   messages: (botId: string) => `/api/bots/${botId}/messages`,
   answer: (botId: string, messageId: string) => `/api/bots/${botId}/messages/${messageId}/answer`,
   abort: (botId: string) => `/api/bots/${botId}/abort`,
@@ -368,4 +417,61 @@ export const Routes = {
   file: (botId: string, fileId: string) => `/api/bots/${botId}/files/${fileId}`,
   usage: (botId: string) => `/api/bots/${botId}/usage`,
   watch: "/api/watch",
+} as const;
+
+// ---------------------------------------------------------------------------
+// 多后端：服务器登记、代理与汇聚 watch
+// ---------------------------------------------------------------------------
+
+/**
+ * 后端登记的服务器视图。id 取远程后端自身 serverId（重启稳定），本地条目取本机 serverId。
+ * secret 永不下发到客户端。
+ */
+export interface ServerView {
+  id: string;
+  name: string;
+  /** 远程基址；本地条目为空字符串（客户端即当前 origin） */
+  url: string;
+  /** 是否为客户端当前直连的后端自身 */
+  local: boolean;
+  online: boolean;
+  hostname?: string;
+  version?: string;
+}
+
+export interface AddServerRequest {
+  name?: string;
+  url: string;
+  /** 远程后端设置了 SBOT_SECRET 时必填 */
+  secret?: string;
+}
+
+export interface UpdateServerRequest {
+  name?: string;
+  url?: string;
+  /** null 表示清除 */
+  secret?: string | null;
+}
+
+/** 汇聚后的 watch 事件：所有后端的事件都从直连后端的一条连接下发 */
+export interface WatchEnvelope {
+  serverId: string;
+  event: WatchEvent;
+}
+
+/** 客户端偏好，存在直连后端；与连接的具体服务器无关的纯前端状态仍然留在浏览器 */
+export interface ClientPrefs {
+  theme: string;
+  settings: Record<string, unknown>;
+}
+
+/** 服务器登记与代理路由 */
+export const MultiServerRoutes = {
+  servers: "/api/servers",
+  server: (serverId: string) => `/api/servers/${serverId}`,
+  serverMove: (serverId: string) => `/api/servers/${serverId}/move`,
+  prefs: "/api/prefs",
+  /** 远程后端 API 代理：/api/remote/:serverId/api/... */
+  remote: (serverId: string, path: string) =>
+    `/api/remote/${serverId}${path.startsWith("/") ? path : `/${path}`}`,
 } as const;

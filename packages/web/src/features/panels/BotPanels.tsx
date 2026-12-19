@@ -532,15 +532,9 @@ export function ProviderPanel() {
   const provider = bot?.providers.find((p) => p.id === state.providerId);
   const [apiKey, setApiKey] = useState("");
   const [code, setCode] = useState("");
-  const [catalog, setCatalog] = useState<
-    | {
-        name: string;
-        model: string;
-        contextWindow: number;
-        inputModalities: ("text" | "image")[];
-      }[]
-    | null
-  >(null);
+  const [catalog, setCatalog] = useState<Array<{ id: string; name?: string }> | null>(null);
+  const [catalogLoading, setCatalogLoading] = useState(false);
+  const [catalogError, setCatalogError] = useState("");
   if (!bot) return null;
   if (!bot.providersLoaded) return <div className="empty">加载中</div>;
   if (!provider)
@@ -549,7 +543,7 @@ export function ProviderPanel() {
   const custom = provider.preset === customPreset.id;
   const hint = bot.loginHints?.[provider.id];
   const remaining = catalog
-    ? catalog.filter((m) => !provider.models.some((x) => x.model === m.model))
+    ? catalog.filter((m) => !provider.models.some((x) => x.model === m.id))
     : [];
 
   return (
@@ -727,51 +721,61 @@ export function ProviderPanel() {
       <button
         type="button"
         className="secondary full"
-        onClick={() => setCatalog(preset.models)}
+        disabled={catalogLoading}
+        onClick={() => {
+          setCatalogLoading(true);
+          setCatalogError("");
+          void state.fetchProviderModels(provider.id).then((models) => {
+            setCatalog(models);
+            if (!models.length) setCatalogError("接口未返回模型，请手动添加");
+          }).catch((error: unknown) => {
+            setCatalog(null);
+            setCatalogError(error instanceof Error ? error.message : "获取失败");
+          }).finally(() => setCatalogLoading(false));
+        }}
       >
         <Icon name="refresh-cw" />
-        获取可用模型列表
+        {catalogLoading ? "获取中" : catalog === null ? "获取可用模型列表" : "重新获取模型列表"}
       </button>
-      {catalog !== null && (
+      {catalogError && <div className="empty">{catalogError}</div>}
+      {catalog !== null && remaining.length > 0 && (
         <>
           <div className="section">可用模型</div>
-          {remaining.length ? (
-            <div className="group modelList">
-              {remaining.map((m) => (
-                <button
-                  key={m.model}
-                  type="button"
-                  className="row"
-                  onClick={() => {
-                    void state
-                      .saveProviderModel(provider.id, undefined, {
-                        name: m.name,
-                        model: m.model,
-                        contextWindow: m.contextWindow,
-                        inputModalities: m.inputModalities,
-                      })
-                      .then((ok) => {
-                        if (ok) state.showToast("已添加 " + m.name);
-                      });
-                  }}
-                >
-                  <span className="modelGlyph">
-                    <Icon name="plus" />
-                  </span>
-                  <span className="grow">
-                    {m.name}
-                    <small>{m.model}</small>
-                  </span>
-                  <Icon name="chevron-right" />
-                </button>
-              ))}
-            </div>
-          ) : (
-            <div className="empty">
-              {catalog.length ? "没有更多模型" : "没有获取到模型"}
-            </div>
-          )}
+          <div className="group modelList">
+            {remaining.map((m) => (
+              <button
+                key={m.id}
+                type="button"
+                className="row"
+                onClick={() => {
+                  void state
+                    .saveProviderModel(provider.id, undefined, {
+                      name: m.name || m.id,
+                      model: m.id,
+                      contextWindow: 128000,
+                      inputModalities: ["text"],
+                    })
+                    .then((ok) => {
+                      if (ok) state.showToast("已添加 " + (m.name || m.id));
+                    });
+                }}
+              >
+                <span className="modelGlyph"><Icon name="plus" /></span>
+                <span className="grow">
+                  {m.name || m.id}
+                  {m.name && m.name !== m.id && <small>{m.id}</small>}
+                </span>
+                <Icon name="chevron-right" />
+              </button>
+            ))}
+          </div>
         </>
+      )}
+      {catalog !== null && catalog.length > 0 && remaining.length === 0 && (
+        <div className="empty">获取到的模型都已添加</div>
+      )}
+      {catalog !== null && catalog.length === 0 && !catalogError && (
+        <div className="empty">接口未返回模型，请手动添加</div>
       )}
       <button
         type="button"

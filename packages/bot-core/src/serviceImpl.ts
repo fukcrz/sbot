@@ -12,12 +12,16 @@ import type {
   CreateBotRequest,
   CreateProviderRequest,
   Heartbeat,
+  ImportDefinitionRequest,
+  ImportDefinitionResult,
   InheritanceView,
   LoginAction,
   LoginStartResponse,
   MemoryFileView,
+  MessageQuote,
   MessagesPage,
   ProviderAuthMethod,
+  ProviderDefinition,
   ProviderModelInput,
   ProviderView,
   RoutineView,
@@ -47,8 +51,8 @@ import {
   type StoredProvider,
   type StoredRoutine,
 } from "./botData.ts";
-import { createBotExtension, BOT_EXTENSION_NAME, botToolNames, workerToolNames } from "./botTools.ts";
-import { createWorkerExtension, WORKER_EXTENSION_NAME } from "./workerTools.ts";
+import { createBotExtension, BOT_EXTENSION_NAME, botToolNames } from "./botTools.ts";
+import { createWorkerExtension, WORKER_EXTENSION_NAME, workerToolNames } from "./workerTools.ts";
 import { EventBus } from "./eventBus.ts";
 import type { ConfigUpdatePatch, CoreHost, DefinitionScope } from "./host.ts";
 import { inheritItemsOf, providerKey, RULES_KEY, skillKey, SOUL_KEY } from "./inherit.ts";
@@ -75,9 +79,12 @@ import {
   writeJsonFile,
   writeTextFileAtomic,
 } from "./util.ts";
+import { acquireDataDirLock, type DataDirLock } from "./lock.ts";
 
 const PROTOCOLS = ["openai-completions", "openai-responses", "anthropic-messages", "google-generative-ai"];
 const AUTH_METHODS: ProviderAuthMethod[] = ["api_key", "oauth", "none"];
+/** 引用回复保存的原文快照上限（字符），超出部分截断加省略号 */
+const QUOTE_MAX_CHARS = 2000;
 
 interface BotHandle {
   id: string;
@@ -140,6 +147,7 @@ export class BotCoreService implements SbotService, CoreHost, TaskHost {
   private lock: Promise<void> = Promise.resolve();
   private serverId = "";
   private started = false;
+  private dataDirLock: DataDirLock | null = null;
 
   constructor(options: SbotServiceOptions) {
     this.dataDir = path.resolve(options.dataDir);
@@ -161,6 +169,20 @@ export class BotCoreService implements SbotService, CoreHost, TaskHost {
     if (this.started) return;
     const botsRoot = path.join(this.dataDir, "bots");
     ensureDir(botsRoot);
+    // 进入任何 Bot 目录、铸造任何 record id 之前先占用数据目录，避免第二个进程同时写入。
+    const lock = acquireDataDirLock(this.dataDir);
+    this.dataDirLock = lock;
+    try {
+      await this.startUnlocked(botsRoot);
+    } catch (error) {
+      lock.release();
+      this.dataDirLock = null;
+      throw error;
+    }
+    this.started = true;
+  }
+
+  private async startUnlocked(botsRoot: string): Promise<void> {
     const serverFile = path.join(this.dataDir, "server.json");
     const meta = readJsonFile<{ serverId?: string; createdAt?: string }>(serverFile, {});
     if (!meta.serverId) {
@@ -207,6 +229,8 @@ export class BotCoreService implements SbotService, CoreHost, TaskHost {
     }
     this.handles.clear();
     this.started = false;
+    this.dataDirLock?.release();
+    this.dataDirLock = null;
     logJson("info", "core.stopped", {});
   }
 
@@ -259,8 +283,13 @@ export class BotCoreService implements SbotService, CoreHost, TaskHost {
       await runtime.configureRoot({ modelRef: bot.modelRef, thinking: bot.thinking });
       try {
         const page = await runtime.listMessages({ limit: 30 });
-        const last = [...page.items].reverse().find((item) => (item.role === "user" || item.role === "bot") && item.text.trim() !== "");
-        if (last) this.setLastMessage(botId, { text: last.text, time: last.time, out: last.role === "user" });
+        const last = [...page.items]
+          .reverse()
+          .find((item) => (item.role === "user" || item.role === "bot") && (item.text.trim() !== "" || (item.attachments ?? []).length > 0));
+        if (last) {
+          const preview = last.text.trim() !== "" ? last.text : (last.attachments ?? []).map((item) => item.name).join("、");
+          this.setLastMessage(botId, { text: preview, time: last.time, out: last.role === "user" });
+        }
       } catch (error) {
         logJson("warn", "core.initial_messages_failed", { botId, error: error instanceof Error ? error.message : String(error) });
       }
@@ -276,9 +305,11 @@ export class BotCoreService implements SbotService, CoreHost, TaskHost {
     if (event.type === "provider.login") return; // 由 onProviderLogin 统一发出
     if (event.type === "message.append" || event.type === "message.done") {
       const message = event.message;
-      if (message.role !== "system" && message.text.trim() !== "") {
+      // 只带附件的消息也更新侧栏预览，用文件名代替正文
+      const preview = message.text.trim() !== "" ? message.text : (message.attachments ?? []).map((item) => item.name).join("、");
+      if (message.role !== "system" && preview !== "") {
         this.setLastMessage(botId, {
-          text: message.text.length > 200 ? `${message.text.slice(0, 200)}…` : message.text,
+          text: preview.length > 200 ? `${preview.slice(0, 200)}…` : preview,
           time: message.time,
           out: message.role === "user",
         });
@@ -1048,6 +1079,12 @@ export class BotCoreService implements SbotService, CoreHost, TaskHost {
     return this.providerViews(botId);
   }
 
+  async fetchProviderModels(botId: string, providerId: string): Promise<Array<{ id: string; name?: string }>> {
+    const bot = this.readBot(botId);
+    this.findProvider(bot, providerId);
+    return this.runtimeOf(botId).fetchProviderModels(providerId);
+  }
+
   async createProvider(botId: string, req: CreateProviderRequest): Promise<ProviderView> {
     return this.withDefsLock(async () => {
       const bot = this.readBot(botId);
@@ -1354,13 +1391,22 @@ export class BotCoreService implements SbotService, CoreHost, TaskHost {
     }
     const now = Date.now();
     const dueRoutines = bot.routines.filter((routine) => routine.enabled && routine.nextRun && Date.parse(routine.nextRun) <= now);
-    const lines = [
-      "启动检查：服务已恢复。",
-      `- 未结束 Worker：${activeWorkers.length} 个${activeWorkers.length > 0 ? `（${activeWorkers.slice(0, 10).map((worker) => `${worker.conversationId} ${worker.title || ""}`.trim()).join("；")}）` : ""}`,
-      `- 恢复失败任务：${resume?.failedTasks ?? 0} 个`,
-      `- 到期 Routine：${dueRoutines.length} 个${dueRoutines.length > 0 ? `（${dueRoutines.slice(0, 10).map((routine) => routine.name).join("、")}）` : ""}`,
-      "请检查未完成工作，决定继续、重试、重新安排或告知用户。",
-    ];
+    // 没有残留时服务恢复本身不构成事件：不发唤醒、也不在对话里留一条空清单。
+    if (activeWorkers.length === 0 && (resume?.failedTasks ?? 0) === 0 && dueRoutines.length === 0) {
+      logJson("info", "core.startup_check_skipped", { botId, reason: "nothing_pending" });
+      return;
+    }
+    const lines = ["启动检查：服务已恢复，有待处理的工作。"];
+    if (activeWorkers.length > 0) {
+      const names = activeWorkers.slice(0, 10).map((worker) => `${worker.conversationId} ${worker.title || ""}`.trim()).join("；");
+      lines.push(`- 未结束 Worker：${activeWorkers.length} 个（${names}）`);
+    }
+    if ((resume?.failedTasks ?? 0) > 0) lines.push(`- 恢复失败任务：${resume?.failedTasks ?? 0} 个`);
+    if (dueRoutines.length > 0) {
+      const names = dueRoutines.slice(0, 10).map((routine) => routine.name).join("、");
+      lines.push(`- 到期 Routine：${dueRoutines.length} 个（${names}）`);
+    }
+    lines.push("请检查未完成工作，决定继续、重试、重新安排或告知用户。");
     await handle.runtime.submitInput({
       text: lines.join("\n"),
       visible: true,
@@ -1521,6 +1567,51 @@ export class BotCoreService implements SbotService, CoreHost, TaskHost {
     return lines.join("\n");
   }
 
+  async reloadBot(botId: string, scopes: string[] = ["all"]): Promise<string> {
+    return this.withDefsLock(async () => {
+      const bot = this.readBot(botId);
+      const handle = this.handles.get(botId);
+      if (!handle) throw notFound(`Bot 未运行：${botId}`, "bot_not_open");
+      const selected = new Set(scopes.includes("all") || scopes.length === 0 ? ["all"] : scopes);
+      const includes = (...names: string[]) => selected.has("all") || names.some((name) => selected.has(name));
+      const refreshed: string[] = [];
+      if (includes("identity", "memory", "skills")) {
+        if (includes("identity")) {
+          this.markOverride(bot, SOUL_KEY);
+          this.markOverride(bot, RULES_KEY);
+          this.emitDefinition(botId, "soul");
+          this.emitDefinition(botId, "rules");
+        }
+        if (includes("memory")) this.emitDefinition(botId, "memory");
+        if (includes("skills")) {
+          for (const key of bot.links.filter((item) => item.startsWith("skills:"))) this.markOverride(bot, key);
+          this.emitDefinition(botId, "skills");
+        }
+        writeBotJson(this.botDirOf(botId), bot);
+        await this.syncDescendantsUnlocked(botId);
+        refreshed.push("definitions");
+      }
+      if (includes("providers", "models", "config")) {
+        await this.afterProvidersChangedUnlocked(botId, bot);
+        refreshed.push("providers/models");
+      }
+      if (includes("routines", "all")) {
+        const routineIds = new Set([...Object.keys(bot.routineTasks), ...bot.routines.map((routine) => routine.id)]);
+        for (const routineId of routineIds) await this.scheduleRoutineTaskUnlocked(botId, routineId, bot, true);
+        this.emitDefinition(botId, "routines");
+        refreshed.push("routines");
+      }
+      if (includes("heartbeat", "config")) {
+        await this.scheduleHeartbeatTaskUnlocked(botId, bot, true);
+        this.emitDefinition(botId, "heartbeat");
+        refreshed.push("heartbeat");
+      }
+      this.emitBotUpdated(botId);
+      logJson("info", "core.bot_reloaded", { botId, scopes: [...selected], refreshed });
+      return `已重载 Bot ${bot.name}：${refreshed.join("、") || "无变更范围"}`;
+    });
+  }
+
   async applyConfigUpdate(botId: string, patch: ConfigUpdatePatch): Promise<string> {
     return this.withDefsLock(async () => {
       const bot = this.readBot(botId);
@@ -1660,6 +1751,19 @@ export class BotCoreService implements SbotService, CoreHost, TaskHost {
     void target;
   }
 
+  async sendFilesToUser(botId: string, input: { paths: string[]; text?: string }): Promise<Attachment[]> {
+    const bot = this.readBot(botId);
+    const attachments: Attachment[] = [];
+    for (const rel of input.paths) {
+      attachments.push(await this.resolveAttachmentInput(bot, { type: "path", path: rel }));
+    }
+    if (attachments.length === 0) throw badRequest("没有要发送的文件", "empty_attachments");
+    const text = input.text?.trim() ?? "";
+    await this.runtimeOf(botId).appendBotMessage({ text, attachments });
+    logJson("info", "bot.files_sent", { botId, files: attachments.map((item) => item.id) });
+    return attachments;
+  }
+
   // ------------------------------------------------------------------ bots (service)
 
   listBots(): BotSummary[] {
@@ -1722,32 +1826,7 @@ export class BotCoreService implements SbotService, CoreHost, TaskHost {
     writeTextFileAtomic(path.join(destDir, "AGENTS.md"), definition.rules ?? "");
     dest.providers = [];
     for (const raw of definition.providers ?? []) {
-      if (!raw || typeof raw.name !== "string" || typeof raw.api !== "string" || !PROTOCOLS.includes(raw.api)) {
-        throw badRequest("导入的供应商配置不合法", "invalid_definition");
-      }
-      const provider: StoredProvider = {
-        id: typeof raw.id === "string" && raw.id ? raw.id : newId("prov_"),
-        name: raw.name,
-        preset: typeof raw.preset === "string" && raw.preset ? raw.preset : "custom",
-        api: raw.api,
-        baseUrl: typeof raw.baseUrl === "string" ? raw.baseUrl : "",
-        headers: Array.isArray(raw.headers) ? raw.headers.map((h) => ({ name: String(h.name ?? ""), value: String(h.value ?? "") })) : [],
-        authMethod: AUTH_METHODS.includes(raw.authMethod) ? raw.authMethod : "api_key",
-        apiKey: typeof raw.apiKey === "string" ? raw.apiKey : "",
-        models: Array.isArray(raw.models)
-          ? raw.models.map((model) => ({
-              id: typeof model.id === "string" && model.id ? model.id : newId("m_"),
-              name: String(model.name ?? model.model ?? ""),
-              model: String(model.model ?? ""),
-              contextWindow: Number.isInteger(model.contextWindow) && model.contextWindow > 0 ? model.contextWindow : 128000,
-              inputModalities: Array.isArray(model.inputModalities)
-                ? model.inputModalities.filter((m): m is "text" | "image" => m === "text" || m === "image")
-                : ["text"],
-            }))
-          : [],
-      };
-      if (provider.models.length === 0) provider.models = [];
-      dest.providers.push(provider);
+      dest.providers.push(this.storedProviderOf(raw));
     }
     const skillsRoot = path.join(destDir, "skills");
     ensureDir(skillsRoot);
@@ -1859,9 +1938,121 @@ export class BotCoreService implements SbotService, CoreHost, TaskHost {
     const bot = this.readBot(botId);
     const allKeys = this.inheritKeysOf(bot);
     const keys = options.keys && options.keys.length > 0 ? options.keys.filter((key) => allKeys.includes(key)) : allKeys;
+    const def = await this.definitionItemsOf(botId, keys, options.includeKey === true);
+    return {
+      format: "sbot-bot-definition",
+      version: 1,
+      name: bot.name,
+      role: bot.role,
+      color: bot.color,
+      shape: bot.shape,
+      soul: def.soul,
+      rules: def.rules,
+      providers: def.providers,
+      skills: def.skills,
+      memory: [],
+    };
+  }
+
+  async importDefinition(botId: string, req: ImportDefinitionRequest): Promise<ImportDefinitionResult> {
+    const definition = req.definition;
+    if (!definition || definition.format !== "sbot-bot-definition" || definition.version !== 1) {
+      throw badRequest("导入内容不是有效的 Bot 定义", "invalid_definition");
+    }
+    const wanted = Array.isArray(req.keys) ? req.keys.map((key) => String(key)) : [];
+    if (wanted.length === 0) throw badRequest("未选择任何可导入内容", "nothing_selected");
+    const keys = wanted;
+    return this.withDefsLock(async () => {
+      const bot = this.readBot(botId);
+      const dir = this.botDirOf(botId);
+      const imported: string[] = [];
+      if (keys.includes(SOUL_KEY) && definition.soul) {
+        writeTextFileAtomic(path.join(dir, "SOUL.md"), definition.soul);
+        this.markOverride(bot, SOUL_KEY);
+        imported.push(SOUL_KEY);
+      }
+      if (keys.includes(RULES_KEY) && definition.rules) {
+        writeTextFileAtomic(path.join(dir, "AGENTS.md"), definition.rules);
+        this.markOverride(bot, RULES_KEY);
+        imported.push(RULES_KEY);
+      }
+      for (const raw of definition.providers ?? []) {
+        if (!keys.includes(providerKey(raw.id))) continue;
+        const provider = this.storedProviderOf(raw);
+        // 同名即视为同一供应商：整块用来源配置替换，包括凭据与模型清单
+        const sameName = bot.providers.find((item) => item.name === provider.name);
+        if (sameName) {
+          provider.id = sameName.id;
+          this.mergeProviderInto(sameName, provider);
+          imported.push(providerKey(sameName.id));
+        } else {
+          // 保留来源 id，两个 Bot 从同一来源导入时仍然指向同一个供应商
+          bot.providers = bot.providers.filter((item) => item.id !== provider.id);
+          bot.providers.push(provider);
+          imported.push(providerKey(provider.id));
+        }
+      }      const skillsRoot = path.join(dir, "skills");
+      for (const skill of definition.skills ?? []) {
+        if (!keys.includes(skillKey(skill.id))) continue;
+        const sameName = this.skillDirsOf(botId).find(
+          (item) => this.skillMeta(item.dir, item.id).name === skill.name,
+        );
+        const targetId = sameName ? sameName.id : skill.id;
+        const skillDir = resolveInside(skillsRoot, targetId);
+        // 同名 Skill 直接替换，先清空避免残留旧文件
+        fs.rmSync(skillDir, { recursive: true, force: true });
+        for (const [rel, content] of Object.entries(skill.files ?? {})) {
+          writeTextFileAtomic(resolveInside(skillDir, rel), String(content));
+        }
+        this.markOverride(bot, skillKey(targetId));
+        imported.push(skillKey(targetId));
+      }
+      if (req.applyModel) {
+        bot.modelRef = req.applyModel.modelRef && this.findModel(bot, req.applyModel.modelRef) ? req.applyModel.modelRef : "";
+        bot.thinking = req.applyModel.thinking;
+      }
+      writeBotJson(dir, bot);
+      await this.afterProvidersChangedUnlocked(botId, bot);
+      if (imported.includes(SOUL_KEY)) this.emitDefinition(botId, "soul");
+      if (imported.includes(RULES_KEY)) this.emitDefinition(botId, "rules");
+      if ((definition.skills ?? []).length > 0) this.emitDefinition(botId, "skills");
+      this.emitDefinition(botId, "inheritance");
+      logJson("info", "core.import_definition", { botId, keys: imported });
+      const updated = this.readBot(botId);
+      return {
+        imported,
+        providers: updated.providers.map((provider) => this.providerView(updated, provider)),
+        skills: await this.skillViews(botId),
+      };
+    });
+  }
+
+  /** 同名供应商被替换时保留目标 id，避免已有引用失效 */
+  private mergeProviderInto(target: StoredProvider, source: StoredProvider): void {
+    target.name = source.name;
+    target.preset = source.preset;
+    target.api = source.api;
+    target.baseUrl = source.baseUrl;
+    target.headers = source.headers;
+    target.authMethod = source.authMethod;
+    target.apiKey = source.apiKey;
+    target.models = source.models;
+  }
+
+  /** 按 keys 读取定义内容；includeKey=false 时清空供应商 API Key */
+  private async definitionItemsOf(
+    botId: string,
+    keys: string[],
+    includeKey: boolean,
+  ): Promise<Pick<BotDefinitionExport, "soul" | "rules" | "providers" | "skills">> {
+    const bot = this.readBot(botId);
     const dir = this.botDirOf(botId);
+    const readFile = (fileName: string): string => {
+      const file = path.join(dir, fileName);
+      return isFile(file) ? fs.readFileSync(file, "utf8") : "";
+    };
     const skills = (await this.skillViews(botId))
-      .filter((skill) => keys.includes(`skills:${skill.id}`))
+      .filter((skill) => keys.includes(skillKey(skill.id)))
       .map((skill) => ({ id: skill.id, name: skill.name, description: skill.description, files: skill.files }));
     const providers = bot.providers
       .filter((provider) => keys.includes(providerKey(provider.id)))
@@ -1873,25 +2064,42 @@ export class BotCoreService implements SbotService, CoreHost, TaskHost {
         baseUrl: provider.baseUrl,
         headers: provider.headers.map((header) => ({ ...header })),
         authMethod: provider.authMethod,
-        apiKey: options.includeKey ? provider.apiKey : "",
+        apiKey: includeKey ? provider.apiKey : "",
         models: provider.models.map((model) => ({ ...model, inputModalities: [...model.inputModalities] })),
       }));
-    const readFile = (fileName: string): string => {
-      const file = path.join(dir, fileName);
-      return isFile(file) ? fs.readFileSync(file, "utf8") : "";
-    };
     return {
-      format: "sbot-bot-definition",
-      version: 1,
-      name: bot.name,
-      role: bot.role,
-      color: bot.color,
-      shape: bot.shape,
       soul: keys.includes(SOUL_KEY) ? readFile("SOUL.md") : "",
       rules: keys.includes(RULES_KEY) ? readFile("AGENTS.md") : "",
       providers,
       skills,
-      memory: [],
+    };
+  }
+
+  /** 导入的供应商定义 → 存储形状（未提供的字段用既有默认值） */
+  private storedProviderOf(raw: ProviderDefinition): StoredProvider {
+    if (!raw || typeof raw.name !== "string" || typeof raw.api !== "string" || !PROTOCOLS.includes(raw.api)) {
+      throw badRequest("导入的供应商配置不合法", "invalid_definition");
+    }
+    return {
+      id: typeof raw.id === "string" && raw.id ? raw.id : newId("prov_"),
+      name: raw.name,
+      preset: typeof raw.preset === "string" && raw.preset ? raw.preset : "custom",
+      api: raw.api,
+      baseUrl: typeof raw.baseUrl === "string" ? raw.baseUrl : "",
+      headers: Array.isArray(raw.headers) ? raw.headers.map((h) => ({ name: String(h.name ?? ""), value: String(h.value ?? "") })) : [],
+      authMethod: AUTH_METHODS.includes(raw.authMethod) ? raw.authMethod : "api_key",
+      apiKey: typeof raw.apiKey === "string" ? raw.apiKey : "",
+      models: Array.isArray(raw.models)
+        ? raw.models.map((model) => ({
+            id: typeof model.id === "string" && model.id ? model.id : newId("m_"),
+            name: String(model.name ?? model.model ?? ""),
+            model: String(model.model ?? ""),
+            contextWindow: Number.isInteger(model.contextWindow) && model.contextWindow > 0 ? model.contextWindow : 128000,
+            inputModalities: Array.isArray(model.inputModalities)
+              ? model.inputModalities.filter((m): m is "text" | "image" => m === "text" || m === "image")
+              : ["text"],
+          }))
+        : [],
     };
   }
 
@@ -1910,14 +2118,32 @@ export class BotCoreService implements SbotService, CoreHost, TaskHost {
     for (const input of inputs) {
       attachments.push(await this.resolveAttachmentInput(bot, input));
     }
+    const quote = await this.resolveQuote(botId, req.quoteMessageId);
     const result = await this.runtimeOf(botId).submitInput({
       text,
       attachments,
+      quote,
       visible: true,
       from: "user",
       requestId: req.requestId ?? newId("req_"),
     });
     return { accepted: true, messageId: result.messageId ?? "" };
+  }
+
+  /** 引用回复：按消息 id 取被引用消息的作者与文本摘要快照。 */
+  private async resolveQuote(botId: string, messageId: string | undefined): Promise<MessageQuote | undefined> {
+    if (!messageId) return undefined;
+    const message = await this.runtimeOf(botId).getMessage(messageId);
+    if (!message) throw notFound(`引用的消息不存在：${messageId}`, "quoted_message_not_found");
+    if (message.role !== "user" && message.role !== "bot") {
+      throw badRequest("只能引用用户消息或 Bot 消息", "quote_unsupported");
+    }
+    if (message.text.trim() === "") throw badRequest("被引用的消息没有文字内容", "quote_empty");
+    return {
+      id: message.id,
+      role: message.role,
+      text: message.text.length > QUOTE_MAX_CHARS ? `${message.text.slice(0, QUOTE_MAX_CHARS)}…` : message.text,
+    };
   }
 
   private attachmentFromRecord(botId: string, record: StoredBot["attachments"][string]): Attachment {

@@ -10,18 +10,22 @@ import type {
   CreateBotRequest,
   CreateProviderRequest,
   Heartbeat,
+  ImportDefinitionRequest,
+  ImportDefinitionResult,
   InheritanceView,
   LoginStartResponse,
   LoginAction,
   MemoryFileView,
   MessagesPage,
   ProviderAuthMethod,
+  ProviderDefinition,
   ProviderModelInput,
   ProviderView,
   RoutineView,
   SaveInheritanceRequest,
   SendMessageRequest,
   SendMessageResponse,
+  SkillDefinition,
   SkillView,
   ThinkingLevel,
   UpdateBotProfileRequest,
@@ -30,6 +34,7 @@ import type {
   UsageSummary,
   WatchEvent,
 } from "@sbot/protocol";
+
 
 export interface SbotServiceOptions {
   dataDir: string;
@@ -77,6 +82,7 @@ export interface SbotService {
 
   // ---- 供应商与模型 ----
   listProviders(botId: string): Promise<ProviderView[]>;
+  fetchProviderModels(botId: string, providerId: string): Promise<Array<{ id: string; name?: string }>>;
   createProvider(botId: string, req: CreateProviderRequest): Promise<ProviderView>;
   updateProvider(botId: string, providerId: string, req: UpdateProviderRequest): Promise<ProviderView>;
   deleteProvider(botId: string, providerId: string): Promise<void>;
@@ -103,6 +109,8 @@ export interface SbotService {
   saveInheritance(botId: string, req: SaveInheritanceRequest): Promise<InheritanceView>;
   resetInheritanceItem(botId: string, key: string): Promise<InheritanceView>;
   exportBot(botId: string, options: { includeKey?: boolean; keys?: string[] }): Promise<BotDefinitionExport>;
+  /** 把其他 Bot 的定义项（来自其导出）并入指定 Bot；同名供应商 / Skill 以来源内容替换 */
+  importDefinition(botId: string, req: ImportDefinitionRequest): Promise<ImportDefinitionResult>;
 
   // ---- 对话 ----
   listMessages(botId: string, options: { before?: string; limit?: number }): Promise<MessagesPage>;

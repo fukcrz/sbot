@@ -1,7 +1,7 @@
-.tmp/
-
 node_modules/
 dist/
 *.tsbuildinfo
 .playwright-cli/
 .workbuddy-ai/
+.tmp/
+packages/backend/sbot-data/

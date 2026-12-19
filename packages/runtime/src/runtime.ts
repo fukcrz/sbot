@@ -18,6 +18,7 @@ import type {
   AgentChange,
   Conversation,
   ConversationId,
+  Cursor,
   ConversationView,
   ConversationWatch,
   EntryRecord,
@@ -55,6 +56,7 @@ import type {
 } from "./types.ts";
 import {
   AnswerEntry,
+  BotMessageEntry,
   InternalInputEntry,
   QuestionEntry,
   SystemStatusEntry,
@@ -121,6 +123,12 @@ function failureText(reason: string, detail?: string): string {
 function extractAssistantText(message: unknown): string {
   if (!message || typeof message !== "object") return "";
   return extractText((message as { content?: unknown }).content);
+}
+
+/** 单条输出/文本的截断上限：进度摘要与对话投影共用，避免一次灌进过长内容 */
+function clip(text: string, max: number): string {
+  const trimmed = text.trim();
+  return trimmed.length > max ? `${trimmed.slice(0, max)}…` : trimmed;
 }
 
 function isImageAttachment(a: Attachment): boolean {
@@ -375,6 +383,10 @@ export class Runtime implements BotRuntime {
     return this.providers.getLoginState(providerId);
   }
 
+  fetchProviderModels(providerId: string) {
+    return this.providers.fetchProviderModels(providerId);
+  }
+
   async startProviderLogin(providerId: string) {
     return this.providers.startLogin(providerId);
   }
@@ -479,6 +491,23 @@ export class Runtime implements BotRuntime {
     const root = this.requireRoot();
     const entry = await root.commit(
       (tx) => tx.appendEntry(SystemStatusEntry, root.id, { data: { text, time: Date.now() } }),
+      ROOT,
+    );
+    return { messageId: String(entry.id) };
+  }
+
+  async appendBotMessage(input: { text?: string; attachments?: Attachment[] }): Promise<{ messageId: string }> {
+    const root = this.requireRoot();
+    const attachments = input.attachments ?? [];
+    const entry = await root.commit(
+      (tx) =>
+        tx.appendEntry(BotMessageEntry, root.id, {
+          data: {
+            text: input.text ?? "",
+            time: Date.now(),
+            ...(attachments.length ? { attachments: attachments as unknown as JsonValue } : {}),
+          },
+        }),
       ROOT,
     );
     return { messageId: String(entry.id) };
@@ -959,19 +988,116 @@ export class Runtime implements BotRuntime {
         } else {
           const node = this.graph.tasks[meta.anchorTaskId];
           const nodeStatus = node?.state.status;
-          if (nodeStatus === "sleeping" || nodeStatus === "waiting") status = "sleeping";
+          // anchor 任务在 Worker 提交消息后即 park，不能反映 Worker 是否在跑：以 Worker 会话自身的 run/generation 为准。
+          const workerLive = await harness
+            .snapshot(LiveDoc, Number(meta.conversationId) as unknown as ConversationId, ROOT)
+            .catch(() => undefined);
+          const workerBusy = !!workerLive?.run || !!workerLive?.generation;
+          if (workerBusy) status = "running";
+          else if (nodeStatus === "sleeping" || nodeStatus === "waiting") status = "sleeping";
           else status = "running";
         }
       } else if (meta.lastStatus === "failed") status = "failed";
       else if (meta.lastStatus === "completed") status = "completed";
     } else if (meta.lastStatus === "failed") status = "failed";
     else if (meta.lastStatus === "completed") status = "completed";
+    const progress = status === "running" || status === "sleeping" ? await this.workerProgress(meta.conversationId) : undefined;
     return {
       conversationId: meta.conversationId,
       ...(taskId ? { taskId } : {}),
       title: meta.title,
       status,
       ...(lastActiveAt ? { lastActiveAt } : {}),
+      ...(meta.cwd ? { cwd: meta.cwd } : {}),
+      ...(progress ? { progress } : {}),
+    };
+  }
+
+  /**
+   * 一句话进度：当前轮次、正在执行的工具、最近一段输出。全部来自 `pi.live` 与近期 entry，只读。
+   * 内容硬截断，供 Bot 直接读，不需要再做加工。
+   */
+  private async workerProgress(conversationId: string): Promise<string | undefined> {
+    const harness = this.harness;
+    if (!harness) return undefined;
+    const parts: string[] = [];
+    try {
+      const live = await harness.snapshot(LiveDoc, Number(conversationId) as unknown as ConversationId, ROOT);
+      if (live?.run) parts.push(`轮次 ${live.run.turns}`);
+      const slots = live?.tools ?? [];
+      const active = slots.filter((slot) => slot.status === "pending" || slot.status === "running" || slot.status === "sleeping" || slot.status === "waiting");
+      if (active.length > 0) {
+        const labels = active.map((slot) => {
+          const state =
+            slot.status === "sleeping" || slot.status === "waiting" ? "等待中" : slot.status === "pending" ? "未开始" : "执行中";
+          return `${slot.name}（${state}）`;
+        });
+        parts.push(`正在执行 ${labels.join("、")}`);
+        const output = active.map((slot) => slot.output ?? "").find((text) => text.trim() !== "");
+        if (output) parts.push(`输出：${clip(output, 200)}`);
+      }
+      if (slots.length > 0 && active.length === 0) parts.push(`本轮 ${slots.length} 个工具调用已完成`);
+      if (live?.runFailure) parts.push(`上次运行失败：${redact(live.runFailure.reason)}`);
+    } catch {
+      /* 快照不可用时只报状态 */
+    }
+    try {
+      const conv = await harness.conversation(Number(conversationId) as unknown as ConversationId, ROOT);
+      if (conv) {
+        const page = await conv.entries({ order: "descending" }, 12, undefined, ROOT);
+        const said = page.items
+          .filter((entry) => entry.kind === "pi.assistant")
+          .map((entry) => extractAssistantText(firstModelMessage(entry)))
+          .find((text) => text.trim() !== "");
+        if (said) parts.push(`最近一句：${clip(said, 160)}`);
+      }
+    } catch {
+      /* ignore */
+    }
+    if (parts.length === 0) return undefined;
+    return clip(parts.join(" · "), 400);
+  }
+
+  async listSessions(): Promise<Array<{ conversationId: string; kind: "bot" | "worker"; title: string; status?: string; cwd?: string; lastActiveAt?: string }>> {
+    const workers = await this.listWorkers();
+    return [
+      { conversationId: this.rootConversationId, kind: "bot", title: "Bot 主会话", status: this.cachedStatus.status },
+      ...workers.map((worker) => ({
+        conversationId: worker.conversationId,
+        kind: "worker" as const,
+        title: worker.title,
+        status: worker.status,
+        ...(worker.cwd ? { cwd: worker.cwd } : {}),
+        ...(worker.lastActiveAt ? { lastActiveAt: worker.lastActiveAt } : {}),
+      })),
+    ];
+  }
+
+  async readSessionEntries(
+    conversationId: string,
+    input: { limit?: number; cursor?: string; kinds?: string[] } = {},
+  ): Promise<{ items: EntryRecord[]; next?: string }> {
+    const convNum = Number(conversationId);
+    if (!Number.isFinite(convNum)) throw new Error(`无效的会话：${conversationId}`);
+    if (conversationId !== this.rootConversationId && !(await this.getWorkerMeta(conversationId))) {
+      throw new Error(`会话不属于当前 Bot：${conversationId}`);
+    }
+    const conv = await this.requireHarness().conversation(convNum as unknown as ConversationId, ROOT);
+    if (!conv) throw new Error(`找不到会话：${conversationId}`);
+    const limit = Math.min(100, Math.max(1, Math.floor(input.limit ?? 20)));
+    let cursor: Cursor | undefined;
+    if (input.cursor) {
+      try {
+        cursor = JSON.parse(Buffer.from(input.cursor, "base64url").toString("utf8")) as Cursor;
+      } catch {
+        throw new Error("无效的会话读取游标");
+      }
+    }
+    const page = await conv.entries({ order: "ascending" }, limit, cursor, ROOT);
+    const kinds = input.kinds ? new Set(input.kinds) : undefined;
+    return {
+      items: page.items.filter((entry) => !kinds || kinds.has(entry.kind)),
+      ...(page.next ? { next: Buffer.from(JSON.stringify(page.next)).toString("base64url") } : {}),
     };
   }
 

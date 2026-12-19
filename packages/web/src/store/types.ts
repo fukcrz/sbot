@@ -5,6 +5,7 @@ import type {
   CreateBotRequest,
   ExportDraft,
   InheritDraft,
+  MessageQuote,
   PreviewItem,
   ProviderAuthMethod,
   ProviderHeader,
@@ -74,6 +75,7 @@ export type ModalState =
   | { kind: "memory-file"; path: string }
   | { kind: "skill-file"; path: string; skillId: string }
   | { kind: "inherit-links" }
+  | { kind: "import-from-bot" }
   | { kind: "search-chat" }
   | { kind: "download-path" };
 
@@ -207,6 +209,7 @@ export interface AppState {
   // definitions
   saveDefinition: (key: "soul" | "rules", value: string) => Promise<void>;
   saveProvider: (fields: ProviderDraft) => Promise<ProviderView | undefined>;
+  fetchProviderModels: (providerId: string) => Promise<Array<{ id: string; name?: string }>>;
   updateProvider: (
     providerId: string,
     fields: ProviderEditFields,
@@ -261,9 +264,16 @@ export interface AppState {
   setExportDeselected: (botId: string, deselected: string[]) => void;
   setExportIncludeKey: (botId: string, includeKey: boolean) => void;
   exportBot: (botId: string) => Promise<void>;
+  /** 从任意服务器上的 Bot 导入选定定义项到当前 Bot */
+  importIntoBot: (
+    sourceServerId: string,
+    sourceBotId: string,
+    keys: string[],
+  ) => Promise<boolean>;
 
   // chat
   setBotDraft: (botId: string, draft: string) => void;
+  setBotQuote: (botId: string, quote: MessageQuote | null) => void;
   addBotFiles: (botId: string, files: File[]) => void;
   removeBotFile: (botId: string, index: number) => void;
   sendMessage: () => Promise<void>;

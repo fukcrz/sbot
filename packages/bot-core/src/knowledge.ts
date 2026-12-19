@@ -25,12 +25,11 @@ export function loadKnowledge(): Array<{ name: string; content: string; summary:
   return items;
 }
 
-export function knowledgeIndexText(): string {
+/** 内置说明文档全文，直接进系统提示（文档量小，不需要模型自己读取）。 */
+export function knowledgeText(): string | undefined {
   const items = loadKnowledge();
-  if (items.length === 0) return "";
-  const lines = items.map((item) => `- knowledge/${item.name}：${item.summary}`);
-  return [
-    "系统内置说明文档（只读，位于 knowledge/ 下）。需要时用 bot_read 读取具体文件，不要凭空猜测工具名和参数：",
-    ...lines,
-  ].join("\n");
+  if (items.length === 0) return undefined;
+  const head = "系统内置说明（只读）：Sbot 的结构、运行机制、可用能力与约定。";
+  const body = items.map((item) => `## ${item.name}\n${item.content.trim()}`).join("\n\n");
+  return `${head}\n\n${body}`;
 }

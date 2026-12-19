@@ -2,6 +2,7 @@ import type { FastifyInstance, FastifyRequest } from "fastify";
 import type {
   CreateBotRequest,
   CreateProviderRequest,
+  ImportDefinitionRequest,
   LoginAction,
   ProviderAuthMethod,
   ProviderModelInput,
@@ -171,6 +172,20 @@ export function registerRoutes(app: FastifyInstance, service: SbotService): void
   // ---------------- 供应商与模型 ----------------
   app.get<{ Params: BotParams }>("/api/bots/:botId/providers", async (req) => service.listProviders(req.params.botId));
 
+  app.post<{ Params: ProviderParams }>("/api/bots/:botId/providers/:providerId/models/fetch", async (req) => {
+    const startedAt = Date.now();
+    req.log.info({ botId: req.params.botId, providerId: req.params.providerId }, "provider.models.fetch.started");
+    try {
+      const models = await service.fetchProviderModels(req.params.botId, req.params.providerId);
+      req.log.info({ botId: req.params.botId, providerId: req.params.providerId, count: models.length, durationMs: Date.now() - startedAt }, "provider.models.fetch.completed");
+      return { models };
+    } catch (error) {
+      req.log.warn({ botId: req.params.botId, providerId: req.params.providerId, durationMs: Date.now() - startedAt, err: error }, "provider.models.fetch.failed");
+      if ((error as { statusCode?: number }).statusCode) throw error;
+      throw badRequest(error instanceof Error ? error.message : "无法获取模型列表", "PROVIDER_MODELS_FETCH_FAILED");
+    }
+  });
+
   app.post<{ Params: BotParams }>("/api/bots/:botId/providers", async (req) => {
     const body = requireObject(req.body, "请求体") as unknown as CreateProviderRequest;
     requireString(body.name, "name");
@@ -283,6 +298,27 @@ export function registerRoutes(app: FastifyInstance, service: SbotService): void
     },
   );
 
+  app.post<{ Params: BotParams }>("/api/bots/:botId/import", async (req) => {
+    const body = requireObject(req.body, "请求体");
+    if (!body.definition || typeof body.definition !== "object") throw badRequest("definition 必须是 Bot 定义对象", "invalid_definition");
+    const applyModelBody = body.applyModel && typeof body.applyModel === "object" ? (body.applyModel as Record<string, unknown>) : null;
+    const applyModel = applyModelBody
+      ? {
+          modelRef: typeof applyModelBody.modelRef === "string" ? applyModelBody.modelRef : "",
+          thinking: (THINKING_LEVELS.includes(applyModelBody.thinking as ThinkingLevel) ? applyModelBody.thinking : "low") as ThinkingLevel,
+        }
+      : undefined;
+    const request: ImportDefinitionRequest = {
+      definition: body.definition as ImportDefinitionRequest["definition"],
+      keys: Array.isArray(body.keys) ? body.keys.map((v) => String(v)) : [],
+      applyModel,
+    };
+    if (request.keys.length === 0) throw badRequest("未选择任何可导入内容", "nothing_selected");
+    const result = await service.importDefinition(req.params.botId, request);
+    req.log.info({ botId: req.params.botId, keys: result.imported }, "bot definition imported");
+    return result;
+  });
+
   // ---------------- 对话与消息 ----------------
   app.get<{ Params: BotParams; Querystring: { before?: string; limit?: string } }>(
     "/api/bots/:botId/messages",
@@ -298,8 +334,15 @@ export function registerRoutes(app: FastifyInstance, service: SbotService): void
     const body = requireObject(req.body, "请求体") as unknown as SendMessageRequest;
     if (typeof body.text !== "string") throw badRequest("text 必须是字符串");
     if (body.attachments !== undefined && !Array.isArray(body.attachments)) throw badRequest("attachments 必须是数组");
+    if (body.quoteMessageId !== undefined && typeof body.quoteMessageId !== "string") throw badRequest("quoteMessageId 必须是字符串");
+    // 本机路径只对声明与后端同机的客户端有效（Electron 壳提供本机路径桥）；
+    // 浏览器与经代理转发的远程请求拿到的路径不属于这台后端所在的机器。
+    const localClient = String(req.headers["x-sbot-client"] || "").toLowerCase() === "local";
+    if (!localClient && body.attachments?.some((item) => item?.type === "local-path")) {
+      throw badRequest("本机路径只对同机客户端有效，请改为上传文件内容", "UPLOAD_REQUIRED");
+    }
     const result = await service.sendMessage(req.params.botId, body);
-    req.log.info({ botId: req.params.botId, messageId: result.messageId, attachments: body.attachments?.length ?? 0 }, "message accepted");
+    req.log.info({ botId: req.params.botId, messageId: result.messageId, attachments: body.attachments?.length ?? 0, quoteMessageId: body.quoteMessageId }, "message accepted");
     return result;
   });
 
@@ -323,6 +366,10 @@ export function registerRoutes(app: FastifyInstance, service: SbotService): void
   app.post<{ Params: BotParams }>("/api/bots/:botId/files/register", async (req) => {
     const body = requireObject(req.body, "请求体");
     const path = requireString(body.path, "path");
+    // 与发消息一致：本机路径只接受声明同机的客户端，否则必须先上传文件内容
+    if (String(req.headers["x-sbot-client"] || "").toLowerCase() !== "local") {
+      throw badRequest("本机路径只对同机客户端有效，请改为上传文件内容", "UPLOAD_REQUIRED");
+    }
     const input = {
       path,
       copy: body.copy === true,

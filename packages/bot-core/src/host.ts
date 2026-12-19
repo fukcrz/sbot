@@ -1,5 +1,5 @@
 import type { BotRuntime } from "@sbot/runtime";
-import type { Heartbeat, ProviderView, RoutineView, SkillView, ThinkingLevel, BotSummary } from "@sbot/protocol";
+import type { Attachment, Heartbeat, ProviderView, RoutineView, SkillView, ThinkingLevel, BotSummary } from "@sbot/protocol";
 import type { StoredBot } from "./botData.ts";
 
 export type DefinitionScope =
@@ -59,6 +59,8 @@ export interface CoreHost {
   describeConfig(botId: string): Promise<string>;
   /** 应用 bot_config_update 的补丁 */
   applyConfigUpdate(botId: string, patch: ConfigUpdatePatch): Promise<string>;
+  /** 从磁盘重载指定 Bot 的配置与定义变更。 */
+  reloadBot(botId: string, scopes?: string[]): Promise<string>;
   /** worker_create 的模型解析：缺省返回当前主模型 modelRef */
   resolveWorkerModel(botId: string, spec?: string): string;
   /** 解析主模型选择并设置 */
@@ -73,6 +75,8 @@ export interface CoreHost {
   /** 同一后端上的其他 Bot（公开身份） */
   listOtherBots(botId: string): Array<{ id: string; name: string; role: string }>;
   sendBotMessage(fromBotId: string, toBotId: string, message: string): Promise<void>;
+  /** 把 Bot 目录内的多个文件登记为附件并发给用户（单个文件不存在时整次失败） */
+  sendFilesToUser(botId: string, input: { paths: string[]; text?: string }): Promise<Attachment[]>;
 
   providerViews(botId: string): Promise<ProviderView[]>;
   skillViews(botId: string): Promise<SkillView[]>;

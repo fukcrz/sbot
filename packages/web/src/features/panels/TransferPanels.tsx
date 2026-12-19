@@ -163,11 +163,26 @@ export function TransferPanel() {
   const allKeys = (items || []).map((item) => item.key);
   const deselected = new Set(draft.deselected);
   const selected = allKeys.filter((key) => !deselected.has(key));
+  const importFromBotRow = (
+    <button
+      className="row transferImportRow"
+      type="button"
+      onClick={() => store.openModal({ kind: "import-from-bot" })}
+    >
+      <Icon name="download" />
+      <span className="grow">
+        从其他 Bot 导入
+        <small>选择供应商、Skill 与身份规则</small>
+      </span>
+      <Icon name="chevron-right" />
+    </button>
+  );
 
   if (!items)
     return (
       <>
         <div className="empty">加载中</div>
+        {importFromBotRow}
         <button
           className="row transferImportRow"
           type="button"
@@ -236,6 +251,7 @@ export function TransferPanel() {
         <Icon name="download" />
         导出 {current.name}
       </button>
+      {importFromBotRow}
       <button
         className="row transferImportRow"
         type="button"
@@ -250,8 +266,8 @@ export function TransferPanel() {
       >
         <Icon name="upload" />
         <span className="grow">
-          导入 Bot
-          <small>选择 JSON 文件并按类别导入</small>
+          新建并导入 Bot
+          <small>选择 JSON 文件创建新 Bot</small>
         </span>
         <Icon name="chevron-right" />
       </button>

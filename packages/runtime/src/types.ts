@@ -4,10 +4,11 @@
  * 逐请求用量采集、conversation 消息投影与实时事件、Worker anchor task 与删除。
  * 产品定义文件 / 继承 / 工具语义属于 bot-core，不在 runtime。
  */
-import type { Registry } from "@earendil-works/pi-durable";
+import type { Cursor, EntryRecord, Registry } from "@earendil-works/pi-durable";
 import type {
   Attachment,
   BotStatus,
+  MessageQuote,
   MessageView,
   MessagesPage,
   ProviderAuthMethod,
@@ -53,11 +54,17 @@ export interface WorkerInfo {
   title: string;
   status: "running" | "sleeping" | "idle" | "completed" | "failed" | "aborted";
   lastActiveAt?: string;
+  /** Worker 的工作目录（创建时指定；未指定则为 Bot 目录） */
+  cwd?: string;
+  /** 一句话进度：当前轮次、正在执行的工具、最近一段输出（已截断，供 Bot 直接读取） */
+  progress?: string;
 }
 
 export interface BotInputDraft {
   text: string;
   attachments?: Attachment[];
+  /** 引用回复：被引用消息的作者与内容，随输入一起进模型上下文并落库 */
+  quote?: MessageQuote;
   /** 是否投影到用户可见消息列表；Worker 内部通信等为 false */
   visible: boolean;
   /** 唤醒标记文本（定时唤醒、心跳、启动检查、其他 Bot 消息） */
@@ -121,6 +128,7 @@ export interface BotRuntime {
   updateProviders(providers: RuntimeProviderInput[]): void;
   hasUsableCredential(providerId: string): boolean;
   getLoginState(providerId: string): ProviderLoginState;
+  fetchProviderModels(providerId: string): Promise<Array<{ id: string; name?: string }>>;
   startProviderLogin(providerId: string): Promise<{ loginState: ProviderLoginState; authUrl?: string; instructions?: string }>;
   finishProviderLogin(providerId: string, code?: string): Promise<{ loginState: ProviderLoginState }>;
   cancelProviderLogin(providerId: string): Promise<void>;
@@ -130,12 +138,12 @@ export interface BotRuntime {
   /** 设置 Bot 主会话使用的模型与思考等级；模型来自 Bot 定义中的 modelRef（"model:<modelId>" 或 ""） */
   configureRoot(input: { modelRef: string; thinking: ThinkingLevel }): Promise<void>;
   submitInput(input: BotInputDraft): Promise<{ submissionId: string; messageId?: string }>;
-  /** Bot 对用户发出的可见消息（send_user_message 工具用）；立即追加，不触发推理 */
-  appendBotMessage(text: string, opts?: { wake?: string }): Promise<{ messageId: string }>;
   /** 追加一条结构化提问消息（Bot 工具用），返回消息 id */
   appendQuestion(input: { question: string; choices: string[] }): Promise<{ messageId: string }>;
   /** 追加一条无 model 的系统状态消息（run 失败、恢复提示等），不进入模型上下文 */
   appendSystemStatus(text: string): Promise<{ messageId: string }>;
+  /** 追加一条 Bot 主动发给用户的可见消息（可带多个附件），不进入模型上下文 */
+  appendBotMessage(input: { text?: string; attachments?: Attachment[] }): Promise<{ messageId: string }>;
   /** 标记提问已答并向 Bot 提交所选文本 */
   answerQuestion(messageId: string, choice: string, requestId?: string): Promise<void>;
   abortRoot(): Promise<void>;
@@ -162,6 +170,10 @@ export interface BotRuntime {
   deleteWorker(conversationId: string): Promise<void>;
   listWorkers(): Promise<WorkerInfo[]>;
   getWorker(conversationId: string): Promise<WorkerInfo | null>;
+  /** 列出当前 Bot 主会话及其 Worker 会话。 */
+  listSessions(): Promise<Array<{ conversationId: string; kind: "bot" | "worker"; title: string; status?: string; cwd?: string; lastActiveAt?: string }>>;
+  /** 分页读取本 Bot 会话的原始 Durable entries。 */
+  readSessionEntries(conversationId: string, input?: { limit?: number; cursor?: string; kinds?: string[] }): Promise<{ items: EntryRecord[]; next?: string }>;
 
   // ---- 通用后台任务（Routine/定时/心跳由 bot-core 定义任务类型并在此调度） ----
   createBackgroundTask(input: {

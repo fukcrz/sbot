@@ -1,19 +1,119 @@
-import { defineExtension, defineTool, type Extension, type ToolRegistration } from "@earendil-works/pi-durable";
-import { bool, obj, opt, str } from "@earendil-works/pi-schema";
+/**
+ * Worker 会话扩展：执行任务、修改 Bot 的定义与配置、管理 Routine 与 Bot 间消息、向 Bot 提问。
+ * Bot 不做这些事，只有 Worker 有执行面，因此这些能力都在这里。
+ */
+import fs from "node:fs";
+import path from "node:path";
+import { defineExtension, defineTool, section, type Extension, type ToolRegistration } from "@earendil-works/pi-durable";
+import { arr, bool, num, obj, opt, oneOf, str } from "@earendil-works/pi-schema";
 import { WorkerBotReplySignal } from "@sbot/runtime";
 import type { CoreHost } from "./host.ts";
+import { sharedBotPromptSections } from "./sharedPrompts.ts";
+import { badRequest, isDirectory } from "./util.ts";
 
 export const WORKER_EXTENSION_NAME = "sbot-worker";
 const REPLY_KEY = "bot_reply";
 
-function fail(error: unknown) {
-  const message = error instanceof Error ? error.message : String(error);
-  return { output: [{ type: "text" as const, text: `错误：${message}` }], isError: true };
+type ToolResult = { output: Array<{ type: "text"; text: string }>; isError?: boolean };
+
+function ok(text: string): ToolResult {
+  return { output: [{ type: "text", text }] };
 }
 
-/** Worker 会话扩展：向 Bot 提问 / 请求协助，可等待 Bot 回复（park 等待信号） */
-export function createWorkerExtension(host: CoreHost, botId: string): Extension {
-  const askBot: ToolRegistration = defineTool({
+function fail(error: unknown): ToolResult {
+  const message = error instanceof Error ? error.message : String(error);
+  return { output: [{ type: "text", text: `错误：${message}` }], isError: true };
+}
+
+function configTools(host: CoreHost, botId: string): ToolRegistration[] {
+  return [
+    defineTool({
+      name: "bot_config_read",
+      description: "查看 Bot 的主模型、思考等级、心跳、供应商与模型清单（API Key 打码）。",
+      parameters: obj({}),
+      execute: async () => {
+        try {
+          return ok(await host.describeConfig(botId));
+        } catch (error) {
+          return fail(error);
+        }
+      },
+    }),
+    defineTool({
+      name: "bot_config_update",
+      description:
+        "修改 Bot 配置。可改：model（『供应商/模型』）、thinking、heartbeat、新增/修改 provider、新增/修改 providerModel、deleteProvider、deleteProviderModel。",
+      parameters: obj({
+        model: opt(str()),
+        thinking: opt(str()),
+        heartbeat: opt(obj({ enabled: bool(), minutes: num() })),
+        provider: opt(
+          obj({
+            id: opt(str()),
+            name: str(),
+            preset: opt(str()),
+            api: str(),
+            baseUrl: str(),
+            headers: opt(arr(obj({ name: str(), value: str() }))),
+            authMethod: opt(oneOf(["api_key", "oauth", "none"] as const)),
+            apiKey: opt(str()),
+          }),
+        ),
+        providerModel: opt(
+          obj({
+            providerId: str(),
+            id: opt(str()),
+            name: str(),
+            model: str(),
+            contextWindow: num(),
+            image: opt(bool()),
+          }),
+        ),
+        deleteProvider: opt(str()),
+        deleteProviderModel: opt(obj({ providerId: str(), modelId: str() })),
+      }),
+      execute: async (args) => {
+        try {
+          const patch = {
+            ...(args.model !== undefined ? { model: args.model } : {}),
+            ...(args.thinking !== undefined ? { thinking: args.thinking } : {}),
+            ...(args.heartbeat !== undefined ? { heartbeat: args.heartbeat } : {}),
+            ...(args.provider !== undefined ? { provider: args.provider } : {}),
+            ...(args.providerModel !== undefined ? { providerModel: args.providerModel } : {}),
+            ...(args.deleteProvider !== undefined ? { deleteProvider: args.deleteProvider } : {}),
+            ...(args.deleteProviderModel !== undefined ? { deleteProviderModel: args.deleteProviderModel } : {}),
+          } as Parameters<CoreHost["applyConfigUpdate"]>[1];
+          const message = await host.applyConfigUpdate(botId, patch);
+          return ok(message);
+        } catch (error) {
+          return fail(error);
+        }
+      },
+    }),
+  ];
+}
+
+function botToBotTools(host: CoreHost, botId: string): ToolRegistration[] {
+  return [
+    defineTool({
+      name: "send_to_bot",
+      description: "向同一后端上的另一个 Bot 发送消息。",
+      parameters: obj({ botId: str(), message: str() }),
+      execute: async (args) => {
+        try {
+          if (args.message.trim() === "") throw badRequest("消息内容为空");
+          await host.sendBotMessage(botId, args.botId.trim(), args.message);
+          return ok(`已发送给 Bot ${args.botId}`);
+        } catch (error) {
+          return fail(error);
+        }
+      },
+    }),
+  ];
+}
+
+function askBot(host: CoreHost, botId: string): ToolRegistration {
+  return defineTool({
     name: "ask_bot",
     description:
       "向 Bot 提问或请求协助。wait 缺省为 true：等待 Bot 回复后继续；wait 为 false 时不等待，Bot 之后的回复会作为新消息到达。",
@@ -57,9 +157,91 @@ export function createWorkerExtension(host: CoreHost, botId: string): Extension 
       }
     },
   });
+}
 
+export function workerToolNames(): string[] {
+  return ["read", "write", "edit", "bash", "list", "session_list", "session_read", "routine_list", "routine_manage", "bot_config_read", "bot_config_update", "bot_reload", "send_to_bot", "ask_bot"];
+}
+
+function listTool(host: CoreHost, botId: string): ToolRegistration {
+  return defineTool({
+    name: "list",
+    description: "列出目录内容，或列出同一后端上的其他 Bot。",
+    parameters: obj({ path: opt(str()), bots: opt(bool()) }),
+    execute: async (args) => {
+      try {
+        if (args.bots) {
+          const bots = host.listOtherBots(botId);
+          return ok(bots.length ? bots.map((bot) => `${bot.id}  ${bot.name}${bot.role ? `  ${bot.role}` : ""}`).join("\n") : "没有其他 Bot。");
+        }
+        const dir = path.resolve(args.path ?? ".");
+        if (!isDirectory(dir)) throw badRequest(`目录不存在：${dir}`, "not_found");
+        return ok(fs.readdirSync(dir, { withFileTypes: true }).map((entry) => entry.isDirectory() ? `${entry.name}/` : entry.name).sort().join("\n"));
+      } catch (error) { return fail(error); }
+    },
+  });
+}
+
+function sessionTools(host: CoreHost, botId: string): ToolRegistration[] {
+  return [
+    defineTool({ name: "session_list", description: "列出当前 Bot 主会话及其全部 Worker 会话。", parameters: obj({}), execute: async () => {
+      try { return ok(JSON.stringify(await host.runtimeOf(botId).listSessions())); } catch (error) { return fail(error); }
+    } }),
+    defineTool({ name: "session_read", description: "按页读取当前 Bot 主会话或 Worker 会话的原始 Durable entries，可按 kind 过滤。", parameters: obj({ conversationId: str(), limit: opt(num()), cursor: opt(str()), kinds: opt(arr(str())) }), execute: async (args) => {
+      try { return ok(JSON.stringify(await host.runtimeOf(botId).readSessionEntries(args.conversationId, { limit: args.limit, cursor: args.cursor, kinds: args.kinds }))); } catch (error) { return fail(error); }
+    } }),
+  ];
+}
+
+function routineManage(host: CoreHost, botId: string): ToolRegistration {
+  return defineTool({
+    name: "routine_manage", description: "创建、修改、启停、删除或立即运行 Routine。",
+    parameters: obj({ action: oneOf(["create", "update", "toggle", "delete", "run_now"] as const), id: opt(str()), name: opt(str()), schedule: opt(str()), prompt: opt(str()), enabled: opt(bool()) }),
+    execute: async (args) => {
+      try {
+        if (args.action === "create") {
+          if (!args.name || !args.schedule || !args.prompt) throw badRequest("create 需要 name、schedule、prompt");
+          const item = await host.createRoutine(botId, { name: args.name, schedule: args.schedule, prompt: args.prompt, enabled: args.enabled });
+          return ok(`已创建 Routine ${item.id}`);
+        }
+        if (!args.id) throw badRequest(`${args.action} 需要 id`);
+        if (args.action === "update" || args.action === "toggle") {
+          const item = await host.updateRoutine(botId, args.id, args.action === "toggle" ? { enabled: args.enabled } : { name: args.name, schedule: args.schedule, prompt: args.prompt, enabled: args.enabled });
+          return ok(`已更新 Routine ${item.id}`);
+        }
+        if (args.action === "delete") { await host.deleteRoutine(botId, args.id); return ok(`已删除 Routine ${args.id}`); }
+        await host.runRoutineNow(botId, args.id);
+        return ok(`已触发 Routine ${args.id}`);
+      } catch (error) { return fail(error); }
+    },
+  });
+}
+
+function botReload(host: CoreHost): ToolRegistration {
+  return defineTool({ name: "bot_reload", description: "修改文件完成后，触发 Sbot 重新加载指定 Bot 的配置或定义。", parameters: obj({ botId: str(), scopes: opt(arr(str())) }), execute: async (args) => {
+    try { return ok(await host.reloadBot(args.botId, args.scopes)); } catch (error) { return fail(error); }
+  } });
+}
+
+/** Worker 会话扩展：Bot 定义与配置写入、Routine、Bot 间通信与向 Bot 提问 */
+export function createWorkerExtension(host: CoreHost, botId: string): Extension {
   return defineExtension({
     name: WORKER_EXTENSION_NAME,
-    tools: [askBot],
+    sections: [
+      ...sharedBotPromptSections(host, botId),
+      section("sbot-worker-runtime", () => "你是 Sbot Bot 创建的 Worker，运行在独立会话中，拥有独立工作目录；Bot 可在任务完成后继续向你发送消息。"),
+    ],
+    tools: [
+      listTool(host, botId),
+      ...sessionTools(host, botId),
+      defineTool({ name: "routine_list", description: "列出 Routine 与上次、下次运行时间。", parameters: obj({}), execute: async () => {
+        try { return ok(JSON.stringify(host.listRoutineViews(botId))); } catch (error) { return fail(error); }
+      } }),
+      routineManage(host, botId),
+      ...configTools(host, botId),
+      botReload(host),
+      ...botToBotTools(host, botId),
+      askBot(host, botId),
+    ],
   });
 }

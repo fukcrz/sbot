@@ -16,6 +16,7 @@ import {
   NewBotDialog,
   EditProfileDialog,
   EditServerDialog,
+  ImportFromBotDialog,
 } from "./panels/TransferDialogs";
 import { DialogShell } from "../components/DialogShell";
 import { formatDateTime } from "../lib/utils";
@@ -175,6 +176,8 @@ export function DialogHost() {
       return <SkillFileDialog skillId={modal.skillId} path={modal.path} />;
     case "inherit-links":
       return <InheritLinksDialog />;
+    case "import-from-bot":
+      return <ImportFromBotDialog />;
     case "search-chat":
       return <SearchChatDialog />;
     case "download-path":
