@@ -98,7 +98,6 @@ export function resolveInside(root: string, rel: string): string {
   if (parts.some((part) => part === ".")) throw badRequest("路径不能包含 .", "invalid_path");
   const rootAbs = path.resolve(root);
   ensureDir(rootAbs);
-  const rootReal = fs.realpathSync(rootAbs);
   const target = path.resolve(rootAbs, ...parts);
   // 找最近存在的祖先做 realpath 校验
   let probe = target;
@@ -109,16 +108,30 @@ export function resolveInside(root: string, rel: string): string {
   } catch {
     throw badRequest("路径不可访问", "invalid_path");
   }
-  if (real !== rootReal && !real.startsWith(rootReal + path.sep)) {
-    throw badRequest("路径越界", "path_escape");
-  }
+  assertRealInside(fs.realpathSync(rootAbs), real);
   return target;
+}
+
+/** 把已存在的绝对路径解析为真实路径，并确认仍在 root 内；越界时报 path_escape */
+export function resolveRealInside(root: string, target: string, message = "路径越界"): string {
+  const rootReal = fs.realpathSync(root);
+  const real = fs.realpathSync(target);
+  assertRealInside(rootReal, real, message);
+  return real;
+}
+
+function assertRealInside(rootReal: string, real: string, message = "路径越界"): void {
+  if (real !== rootReal && !real.startsWith(rootReal + path.sep)) {
+    throw badRequest(message, "path_escape");
+  }
 }
 
 export function isDirectory(p: string): boolean {
   try {
     return fs.statSync(p).isDirectory();
+
   } catch {
+    // 不存在或不可访问：按「不是目录」处理
     return false;
   }
 }
@@ -126,7 +139,9 @@ export function isDirectory(p: string): boolean {
 export function isFile(p: string): boolean {
   try {
     return fs.statSync(p).isFile();
+
   } catch {
+    // 不存在或不可访问：按「不是文件」处理
     return false;
   }
 }

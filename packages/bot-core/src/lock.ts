@@ -34,7 +34,9 @@ function readOwner(file: string): { alive: boolean; pid?: number } {
       const pid = typeof holder.pid === "number" ? holder.pid : undefined;
       if (pid === undefined) return { alive: true };
       return { alive: pid === process.pid ? heldDirs.size > 0 : processAlive(pid), pid };
+
     } catch {
+      // 锁文件内容解析不了：视为仍被持有，宁可拒绝启动
       return { alive: true };
     }
   } catch (error) {

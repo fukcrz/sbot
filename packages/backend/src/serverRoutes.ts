@@ -4,6 +4,18 @@ import { badRequest, httpError, notFound, requireObject } from "./errors.ts";
 import type { PrefsStore } from "./prefs.ts";
 import { normalizeServerUrl, ServerRegistry, type ServerRecord } from "./serverRegistry.ts";
 import { pipeRemoteResponse, remoteFetch } from "./remoteClient.ts";
+import { objectBody } from "./routes/shared.ts";
+
+const UPDATE_SERVER_BODY = objectBody({
+  name: { type: "string" },
+  url: { type: "string" },
+  secret: { type: ["string", "null"] },
+});
+
+const CLIENT_PREFS_BODY = objectBody({
+  theme: { type: "string" },
+  settings: { type: "object", additionalProperties: true },
+});
 
 export interface ServerRouteContext {
   registry: ServerRegistry;
@@ -58,9 +70,9 @@ export function registerServerRoutes(app: FastifyInstance, ctx: ServerRouteConte
     return views.find((view) => view.id === (record.remoteServerId ?? record.id)) ?? toView(record, true);
   });
 
-  app.patch("/api/servers/:serverId", async (req) => {
+  app.patch<{ Body: UpdateServerRequest }>("/api/servers/:serverId", { schema: { body: UPDATE_SERVER_BODY } }, async (req) => {
     const { serverId } = req.params as { serverId: string };
-    const body = requireObject(req.body) as UpdateServerRequest;
+    const body = req.body;
     const record = await ctx.registry.update(serverId, {
       name: body.name,
       url: body.url,
@@ -87,9 +99,8 @@ export function registerServerRoutes(app: FastifyInstance, ctx: ServerRouteConte
 
   app.get("/api/prefs", async () => ctx.prefs.get() ?? { theme: "dark", settings: {} });
 
-  app.put("/api/prefs", async (req) => {
-    const body = requireObject(req.body) as unknown as ClientPrefs;
-    await ctx.prefs.save(body);
+  app.put<{ Body: ClientPrefs }>("/api/prefs", { schema: { body: CLIENT_PREFS_BODY } }, async (req) => {
+    await ctx.prefs.save(req.body);
     return ctx.prefs.get();
   });
 

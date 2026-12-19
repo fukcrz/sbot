@@ -1,0 +1,362 @@
+import { useAppStore } from "../../store/appStore";
+import { allBots } from "../../lib/inherit";
+import type { SelectOption, ThemeMode } from "../../types";
+import { Icon, type IconName } from "../../components/Icon";
+import { Avatar } from "../../components/Avatar";
+import {
+  ChoiceRow,
+  MiniScene,
+  SettingGroup,
+  SettingRow,
+  SwitchRow,
+  toOptions,
+} from "./controls";
+
+const THEMES: [ThemeMode, string][] = [
+  ["dark", "深色"],
+  ["light", "浅色"],
+  ["auto", "跟随系统"],
+];
+
+const ACCENTS = ["#66a9ff", "#45b99a", "#e9a15d", "#ee7d9a", "#9c8cf0"];
+
+export function GeneralPage() {
+  const store = useAppStore();
+  const prefs = store.settings;
+  const startupOptions: SelectOption[] = [
+    ["", "上次使用的 Bot"],
+    ...allBots(store).map((b) => [b.id, b.name] as SelectOption),
+  ];
+  return (
+    <>
+      <SettingGroup>
+        <ChoiceRow
+          label="界面语言"
+          prefKey="language"
+          options={[
+            ["zh", "简体中文"],
+            ["system", "跟随系统"],
+          ]}
+        />
+        <ChoiceRow
+          label="启动时打开"
+          prefKey="startup"
+          options={startupOptions}
+        />
+      </SettingGroup>
+      <h4>窗口与启动</h4>
+      <SettingGroup>
+        <SwitchRow label="开机时启动 Sbot" prefKey="launch" checked={prefs.launch} />
+        <SwitchRow
+          label="关闭窗口时最小化到托盘"
+          prefKey="minimize"
+          checked={prefs.minimize}
+        />
+        <SwitchRow label="窗口置顶" prefKey="top" checked={!!prefs.top} />
+      </SettingGroup>
+    </>
+  );
+}
+
+function AccentSwatches() {
+  const store = useAppStore();
+  const prefs = store.settings;
+  return (
+    <div className="swatchRow">
+      {ACCENTS.map((c) => (
+        <button
+          key={c}
+          type="button"
+          className={`swatch${prefs.accent === c ? " selected" : ""}`}
+          aria-label={c}
+          style={{ "--color": c } as React.CSSProperties}
+          data-accent={c}
+          onClick={() => store.updatePrefs({ accent: c })}
+        >
+          {prefs.accent === c && <Icon name="check" />}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function AppearancePage() {
+  const store = useAppStore();
+  const prefs = store.settings;
+  const theme = store.theme;
+  const previewBot = store.servers[0]?.bots[0];
+  return (
+    <>
+      <h4>主题</h4>
+      <div className="themes">
+        {THEMES.map(([v, label]) => (
+          <button
+            key={v}
+            type="button"
+            data-theme={v}
+            aria-pressed={theme === v}
+            onClick={() => store.setTheme(v)}
+          >
+            <div className="mini">
+              {v === "auto" ? (
+                <>
+                  <MiniScene kind="light" />
+                  <MiniScene kind="dark" />
+                </>
+              ) : (
+                <MiniScene kind={v} />
+              )}
+            </div>
+            <span>
+              {label}
+              {theme === v && <Icon name="circle-check" />}
+            </span>
+          </button>
+        ))}
+      </div>
+      <SettingGroup>
+        <SettingRow label="强调色">
+          <AccentSwatches />
+        </SettingRow>
+        <ChoiceRow
+          label="界面缩放"
+          prefKey="zoom"
+          options={["90", "100", "110", "125"].map(
+            (v): SelectOption => [v, v + "%"],
+          )}
+        />
+        <ChoiceRow
+          label="聊天字号"
+          prefKey="size"
+          options={toOptions(["14px", "15px", "16px", "18px"])}
+        />
+      </SettingGroup>
+      <div className="preview">
+        {previewBot && <Avatar bot={previewBot} />}
+        <div className="bubble">周末想怎么安排？</div>
+      </div>
+    </>
+  );
+}
+
+export function ChatPage() {
+  const prefs = useAppStore((s) => s.settings);
+  return (
+    <SettingGroup>
+      <ChoiceRow
+        label="发送快捷键"
+        prefKey="send"
+        options={[
+          ["enter", "Enter"],
+          ["ctrl", "Ctrl / ⌘ + Enter"],
+        ]}
+      />
+      <ChoiceRow
+        label="图片尺寸"
+        prefKey="images"
+        options={toOptions(["紧凑", "标准", "大图"])}
+      />
+      <SwitchRow
+        label="显示消息时间"
+        prefKey="timestamps"
+        checked={prefs.timestamps}
+      />
+      <SwitchRow
+        label="紧凑消息间距"
+        prefKey="compact"
+        checked={!!prefs.compact}
+      />
+      <SwitchRow label="代码自动换行" prefKey="wrap" checked={prefs.wrap} />
+    </SettingGroup>
+  );
+}
+
+export function NoticePage() {
+  const prefs = useAppStore((s) => s.settings);
+  return (
+    <SettingGroup>
+      <SwitchRow label="桌面通知" prefKey="desktop" checked={prefs.desktop} />
+      <SwitchRow label="消息提示音" prefKey="sound" checked={!!prefs.sound} />
+      <SwitchRow
+        label="显示消息预览"
+        prefKey="preview"
+        checked={!!prefs.preview}
+      />
+      <SwitchRow label="免打扰" prefKey="quiet" checked={!!prefs.quiet} />
+    </SettingGroup>
+  );
+}
+
+type ServerAction = [string, IconName, string, boolean, () => void];
+
+function ServerRow({
+  server,
+  index,
+  total,
+}: {
+  server: {
+    id: string;
+    name: string;
+    url: string;
+    local: boolean;
+    online?: boolean;
+  };
+  index: number;
+  total: number;
+}) {
+  const store = useAppStore();
+  const editAction: ServerAction = [
+    "edit-server",
+    "pencil",
+    "编辑",
+    false,
+    () => store.openModal({ kind: "edit-server", serverId: server.id }),
+  ];
+  const actions: ServerAction[] = server.local
+    ? [editAction]
+    : [
+        [
+          "up",
+          "arrow-up",
+          "上移",
+          index <= 1,
+          () => store.moveServer(server.id, -1),
+        ],
+        [
+          "down",
+          "arrow-down",
+          "下移",
+          index === total - 1,
+          () => store.moveServer(server.id, 1),
+        ],
+        [
+          "connect",
+          "refresh-cw",
+          "重新连接",
+          false,
+          () => {
+            void store.connectServer(server.id);
+          },
+        ],
+        editAction,
+      ];
+  return (
+    <div className="settingRow serverRow">
+      <Icon name={server.local ? "monitor" : "server"} />
+      <span className="grow">
+        {server.name}
+        <small>{server.local ? window.location.origin : server.url}</small>
+      </span>
+      <small>{server.online === false ? "离线" : "已连接"}</small>
+      {actions.map(([act, symbol, title, disabled, action]) => (
+        <button
+          key={act}
+          className="ib"
+          type="button"
+          data-act={act}
+          title={title}
+          disabled={disabled}
+          onClick={action}
+        >
+          <Icon name={symbol} />
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function ServersPage() {
+  const store = useAppStore();
+  return (
+    <>
+      <SettingGroup>
+        {store.servers.map((s, i) => (
+          <ServerRow
+            key={s.id}
+            server={s}
+            index={i}
+            total={store.servers.length}
+          />
+        ))}
+      </SettingGroup>
+      <button
+        className="secondary"
+        type="button"
+        onClick={() => store.openModal({ kind: "edit-server" })}
+      >
+        <Icon name="plus" />
+        添加服务器
+      </button>
+    </>
+  );
+}
+
+export function StoragePage() {
+  const store = useAppStore();
+  const prefs = store.settings;
+  return (
+    <>
+      <SettingGroup>
+        <SettingRow label="Bot 附件目录">
+          <span className="muted">Bot 目录 / files</span>
+        </SettingRow>
+        <SwitchRow
+          label="复制本机文件到 Bot 附件目录"
+          prefKey="copyFiles"
+          checked={prefs.copyFiles}
+        />
+      </SettingGroup>
+      <SettingGroup>
+        <SettingRow label="下载位置">
+          <button
+            className="secondary cut"
+            type="button"
+            onClick={() => store.openModal({ kind: "download-path" })}
+          >
+            {prefs.path}
+          </button>
+        </SettingRow>
+        <SwitchRow label="下载前询问保存位置" prefKey="ask" checked={prefs.ask} />
+      </SettingGroup>
+    </>
+  );
+}
+
+const shortcutRows = (sendMode: string): [string, string][] => [
+  ["搜索对话", "Ctrl K"],
+  ["新建 Bot", "Ctrl N"],
+  ["折叠侧栏", "Ctrl B"],
+  ["打开设置", "Ctrl ,"],
+  ["聚焦输入框", "Ctrl I"],
+  ["发送消息", sendMode === "ctrl" ? "Ctrl Enter" : "Enter"],
+  ["换行", "Shift Enter"],
+  ["切换 Bot", "Alt ↑ / ↓"],
+];
+
+export function KeysPage() {
+  const sendMode = useAppStore((s) => s.settings.send);
+  return (
+    <SettingGroup>
+      {shortcutRows(sendMode).map(([label, key]) => (
+        <SettingRow label={label} key={label}>
+          <kbd>{key}</kbd>
+        </SettingRow>
+      ))}
+    </SettingGroup>
+  );
+}
+
+export function AboutPage() {
+  return (
+    <>
+      <div className="aboutBrand">
+        <img className="brandIcon" src="/icon.webp" alt="" />
+        <strong>Sbot</strong>
+      </div>
+      <SettingGroup>
+        <SettingRow label="版本">0.1.0</SettingRow>
+        <SettingRow label="运行环境">{navigator.platform}</SettingRow>
+      </SettingGroup>
+    </>
+  );
+}

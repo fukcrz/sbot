@@ -15,6 +15,7 @@ import type {
 import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
 import { obj, str } from "@earendil-works/pi-schema";
 import { InternalInputEntry, extractText, firstModelMessage } from "./entries.ts";
+import { ENTRY_KIND } from "./kinds.ts";
 
 export const WORKER_ANCHOR_NAME = "sbot.worker.anchor";
 
@@ -37,6 +38,38 @@ export interface WorkerMeta {
 }
 
 export type WorkerIndexState = { workers: { [key: string]: JsonValue } };
+
+/**
+ * 从 WorkerIndexDoc 的持久化 JsonValue 解析 WorkerMeta（边界只校验这一次）。
+ * 形状不符返回 null，调用方跳过坏数据，不抛错。
+ */
+export function parseWorkerMeta(value: JsonValue | undefined): WorkerMeta | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const raw = value as Record<string, JsonValue>;
+  const conversationId = typeof raw.conversationId === "string" && raw.conversationId !== "" ? raw.conversationId : null;
+  if (!conversationId) return null;
+  const createdAt = typeof raw.createdAt === "string" ? raw.createdAt : "";
+  const updatedAt = typeof raw.updatedAt === "string" ? raw.updatedAt : createdAt;
+  return {
+    conversationId,
+    title: typeof raw.title === "string" && raw.title !== "" ? raw.title : "Worker",
+    createdAt,
+    updatedAt,
+    ...(typeof raw.anchorTaskId === "string" ? { anchorTaskId: raw.anchorTaskId } : {}),
+    ...(typeof raw.cwd === "string" ? { cwd: raw.cwd } : {}),
+    ...(typeof raw.lastStatus === "string" ? { lastStatus: raw.lastStatus } : {}),
+  };
+}
+
+/** 解析 WorkerIndexDoc 的 workers 映射：逐条校验，坏条目跳过。 */
+export function workerMetaMap(doc: WorkerIndexState | undefined): Map<string, WorkerMeta> {
+  const out = new Map<string, WorkerMeta>();
+  for (const [key, value] of Object.entries(doc?.workers ?? {})) {
+    const meta = parseWorkerMeta(value);
+    if (meta) out.set(key, meta);
+  }
+  return out;
+}
 
 /** Bot 级 Worker 索引（Durable session 文档，随 Bot SQLite 一起删除）。 */
 export const WorkerIndexDoc = defineDoc<WorkerIndexState>({
@@ -94,7 +127,7 @@ export async function registerWorkerMeta(
 ): Promise<void> {
   const draft = await tx.doc(WorkerIndexDoc);
   const workers = (draft.workers ?? {}) as Record<string, JsonValue>;
-  const existing = workers[meta.conversationId] as unknown as WorkerMeta | undefined;
+  const existing = parseWorkerMeta(workers[meta.conversationId]) ?? undefined;
   const now = new Date().toISOString();
   workers[meta.conversationId] = {
     ...(existing ?? {}),
@@ -111,7 +144,7 @@ export async function registerWorkerMeta(
 export async function updateWorkerMetaStatus(tx: Tx, conversationId: string, status: string): Promise<void> {
   const draft = await tx.doc(WorkerIndexDoc);
   const workers = (draft.workers ?? {}) as Record<string, JsonValue>;
-  const existing = workers[conversationId] as unknown as WorkerMeta | undefined;
+  const existing = parseWorkerMeta(workers[conversationId]);
   if (!existing) return;
   workers[conversationId] = { ...existing, lastStatus: status, updatedAt: new Date().toISOString() };
   draft.workers = workers;
@@ -285,7 +318,7 @@ export async function readLastAssistantText(conv: Conversation | undefined, ctx:
   try {
     const page = await conv.entries({ order: "descending" }, 60, undefined, ctx);
     for (const entry of page.items) {
-      if (entry.kind !== "pi.assistant") continue;
+      if (entry.kind !== ENTRY_KIND.assistant) continue;
       const msg = firstModelMessage(entry);
       if (!msg) continue;
       const stopReason = msg.stopReason ?? "stop";

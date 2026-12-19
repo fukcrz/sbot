@@ -8,13 +8,16 @@ import type { CoreHost } from "./host.ts";
 import { knowledgeText } from "./knowledge.ts";
 import { sharedBotPromptSections } from "./sharedPrompts.ts";
 import { fail, ok } from "./toolResult.ts";
+import { TOOL_NAME_PROBE, extensionToolNames } from "./toolNames.ts";
 import { badRequest, isDirectory } from "./util.ts";
 
 function readIfPresent(file: string): string | undefined {
   try {
     const text = fs.readFileSync(file, "utf8").trim();
     return text.length > 0 ? text : undefined;
+
   } catch {
+    // 文件不存在或不可读：视为没有该内容
     return undefined;
   }
 }
@@ -232,5 +235,5 @@ export function createBotExtension(host: CoreHost, botId: string): Extension {
 }
 
 export function botToolNames(): string[] {
-  return ["ask_user", "send_files", "worker_create", "worker_list", "worker_status", "worker_send", "worker_stop", "worker_delete"];
+  return extensionToolNames(createBotExtension(TOOL_NAME_PROBE, ""));
 }

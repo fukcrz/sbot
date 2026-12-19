@@ -3,6 +3,7 @@ import type { JsonValue } from "@earendil-works/chord/json";
 import { defineEntry } from "@earendil-works/pi-durable";
 import type { EntryRecord } from "@earendil-works/pi-durable";
 import type { Attachment, MessageQuote, MessageView } from "@sbot/protocol";
+import { ENTRY_KIND } from "./kinds.ts";
 
 /** 用户可见输入（真实用户消息、唤醒标记消息、其他 Bot 消息） */
 export type UserMessageData = {
@@ -70,6 +71,12 @@ export function extractText(content: unknown): string {
   return parts.join("");
 }
 
+/** 从一条 assistant 消息（模型输出）中取文本内容 */
+export function extractAssistantText(message: unknown): string {
+  if (!message || typeof message !== "object") return "";
+  return extractText((message as { content?: unknown }).content);
+}
+
 export function entryData<T>(entry: EntryRecord): T | undefined {
   const data = entry.data;
   if (data && typeof data === "object" && !Array.isArray(data)) return data as unknown as T;
@@ -109,7 +116,7 @@ export function projectEntry(entry: EntryRecord, answers: Map<string, string>): 
         ...(data?.quote && !Array.isArray(data.quote) ? { quote: data.quote as unknown as MessageQuote } : {}),
       };
     }
-    case "pi.user": {
+    case ENTRY_KIND.user: {
       const msg = firstModelMessage(entry);
       const text = extractText(msg?.content);
       return { id, time: isoFrom(msg?.timestamp), role: "user", kind: "message", text };
@@ -145,7 +152,7 @@ export function projectEntry(entry: EntryRecord, answers: Map<string, string>): 
       const data = entryData<SystemStatusData>(entry);
       return { id, time: isoFrom(data?.time), role: "system", kind: "message", text: data?.text ?? "" };
     }
-    case "pi.assistant": {
+    case ENTRY_KIND.assistant: {
       const msg = firstModelMessage(entry);
       if (!msg) return null;
       const stopReason = msg.stopReason ?? "stop";

@@ -106,6 +106,8 @@ export async function createApp(service: SbotService, options: BackendOptions = 
       : false,
     bodyLimit: 10 * 1024 * 1024,
     trustProxy: false,
+    // 请求体校验只检查类型，不做隐式转换，也不删除未声明字段
+    ajv: { customOptions: { coerceTypes: false, removeAdditional: false } },
   });
 
   installErrorHandler(app);
@@ -131,7 +133,7 @@ export async function createApp(service: SbotService, options: BackendOptions = 
     },
   });
 
-  const selfId = service.getServerId?.() ?? serverId(opts.dataDir, opts.host, opts.port);
+  const selfId = service.getServerId?.() || serverId(opts.dataDir, opts.host, opts.port);
   const selfHostname = hostname();
 
   // 鉴权：配置 secret 后，除 /api/health 外都要 Bearer 或 ?secret=。

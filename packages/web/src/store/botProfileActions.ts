@@ -1,0 +1,196 @@
+import type { BotSummary, ThinkingLevel } from "../types";
+import type { ProfileFields } from "./types";
+import type { BotEnv } from "./botContext";
+import { findBot, findServer, locateBot, mergeSummary, newBot, serverRef } from "./helpers";
+import * as api from "../api/client";
+
+/** Bot 的创建、资料、删除、定义文件、心跳与记忆文件 */
+export function createBotProfileActions(env: BotEnv) {
+  const { set, get, fail, ctx } = env;
+
+  return {
+    createBotOnServer: async (
+      serverId: string,
+      request: Parameters<typeof api.createBot>[1],
+    ): Promise<BotSummary | undefined> => {
+      const server = findServer(get(), serverId);
+      if (!server) {
+        get().showToast("请选择服务器");
+        return undefined;
+      }
+      try {
+        const summary = await api.createBot(serverRef(server), request);
+        set((s) => {
+          const srv = findServer(s, serverId);
+          if (!srv) return;
+          const existing = srv.bots.find((b) => b.id === summary.id);
+          if (existing) mergeSummary(existing, summary);
+          else srv.bots.push(newBot(summary));
+          srv.active = summary.id;
+          s.currentServerId = serverId;
+        });
+        get().closeModal();
+        get().selectBot(summary.id);
+        return summary;
+      } catch (error) {
+        fail(error);
+        return undefined;
+      }
+    },
+
+    updateProfile: async (botId: string, fields: ProfileFields) => {
+      const located = locateBot(get(), botId);
+      if (!located) return;
+      try {
+        const summary = await api.updateBotProfile(
+          serverRef(located.server),
+          botId,
+          fields,
+        );
+        set((s) => {
+          const bot = findBot(s, located.serverId, botId);
+          if (bot) mergeSummary(bot, summary);
+        });
+      } catch (error) {
+        fail(error);
+      }
+    },
+
+    deleteBot: async (botId: string) => {
+      const located = locateBot(get(), botId);
+      if (!located) return;
+      try {
+        await api.deleteBot(serverRef(located.server), botId);
+      } catch (error) {
+        fail(error);
+        return;
+      }
+      let nextId = "";
+      set((s) => {
+        const srv = findServer(s, located.serverId);
+        if (srv) {
+          const index = srv.bots.findIndex((b) => b.id === botId);
+          if (index >= 0) srv.bots.splice(index, 1);
+          if (srv.active === botId)
+            srv.active = srv.bots[Math.min(index, srv.bots.length - 1)]?.id || "";
+          nextId = srv.active;
+        }
+        delete s.inheritDrafts[botId];
+        delete s.exportDrafts[botId];
+        for (const key of Object.keys(s.definitionItems)) {
+          if (key.endsWith(`:${botId}`)) delete s.definitionItems[key];
+        }
+        s.modal = null;
+        s.panelPath = [];
+      });
+      if (nextId) get().selectBot(nextId);
+    },
+
+    saveDefinition: async (key: "soul" | "rules", value: string) => {
+      const c = ctx();
+      if (!c) return;
+      try {
+        await api.saveDefinition(serverRef(c.server), c.bot.id, key, value);
+        set((s) => {
+          const bot = findBot(s, c.serverId, c.bot.id);
+          if (bot) {
+            bot.defs[key] = value;
+            s.panelPath.pop();
+          }
+        });
+      } catch (error) {
+        fail(error);
+      }
+    },
+
+    saveHeartbeat: async (enabled: boolean, minutes: number) => {
+      const c = ctx();
+      if (!c) return;
+      try {
+        const heartbeat = await api.saveHeartbeat(
+          serverRef(c.server),
+          c.bot.id,
+          { enabled, minutes },
+        );
+        set((s) => {
+          const bot = findBot(s, c.serverId, c.bot.id);
+          if (bot) bot.heartbeat = heartbeat;
+        });
+        get().showToast("已保存");
+      } catch (error) {
+        fail(error);
+      }
+    },
+
+    saveMemoryFile: async (
+      originalPath: string,
+      nextPath: string,
+      content: string,
+    ): Promise<boolean> => {
+      const c = ctx();
+      if (!c) return false;
+      try {
+        const memory = await api.saveMemory(serverRef(c.server), c.bot.id, {
+          name: nextPath,
+          content,
+          ...(originalPath && originalPath !== nextPath ? { oldName: originalPath } : {}),
+        });
+        set((s) => {
+          const bot = findBot(s, c.serverId, c.bot.id);
+          if (bot) {
+            bot.memory = memory;
+            bot.memoryLoaded = true;
+            bot.counts = { ...bot.counts, memory: memory.length };
+          }
+          s.modal = null;
+        });
+        return true;
+      } catch (error) {
+        fail(error);
+        return false;
+      }
+    },
+
+    deleteMemoryFile: async (path: string) => {
+      const c = ctx();
+      if (!c) return;
+      try {
+        const memory = await api.deleteMemory(serverRef(c.server), c.bot.id, path);
+        set((s) => {
+          const bot = findBot(s, c.serverId, c.bot.id);
+          if (bot) {
+            bot.memory = memory;
+            bot.memoryLoaded = true;
+            bot.counts = { ...bot.counts, memory: memory.length };
+          }
+          s.modal = null;
+        });
+      } catch (error) {
+        fail(error);
+      }
+    },
+
+    setSkillId: (id: string | null) => {
+      set((s) => {
+        s.skillId = id;
+      });
+    },
+
+    setBotThinking: async (level: string) => {
+      const c = ctx();
+      if (!c) return;
+      try {
+        const summary = await api.setBotModel(serverRef(c.server), c.bot.id, {
+          thinking: level as ThinkingLevel,
+        });
+        set((s) => {
+          const bot = findBot(s, c.serverId, c.bot.id);
+          if (bot) mergeSummary(bot, summary);
+          s.modal = null;
+        });
+      } catch (error) {
+        fail(error);
+      }
+    },
+  };
+}

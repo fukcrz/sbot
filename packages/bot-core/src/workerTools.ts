@@ -5,11 +5,13 @@
 import fs from "node:fs";
 import path from "node:path";
 import { defineExtension, defineTool, section, type Extension, type ToolRegistration } from "@earendil-works/pi-durable";
+import { CodingTools } from "@earendil-works/pi-durable/tools";
 import { arr, bool, num, obj, opt, oneOf, str } from "@earendil-works/pi-schema";
 import { WorkerBotReplySignal } from "@sbot/runtime";
 import type { CoreHost } from "./host.ts";
 import { sharedBotPromptSections } from "./sharedPrompts.ts";
 import { fail, ok } from "./toolResult.ts";
+import { TOOL_NAME_PROBE, extensionToolNames } from "./toolNames.ts";
 import { badRequest, isDirectory } from "./util.ts";
 
 export const WORKER_EXTENSION_NAME = "sbot-worker";
@@ -150,7 +152,7 @@ function askBot(host: CoreHost, botId: string): ToolRegistration {
 }
 
 export function workerToolNames(): string[] {
-  return ["read", "write", "edit", "bash", "list", "session_list", "session_read", "routine_list", "routine_manage", "bot_config_read", "bot_config_update", "bot_reload", "send_to_bot", "ask_bot"];
+  return [...extensionToolNames(CodingTools), ...extensionToolNames(createWorkerExtension(TOOL_NAME_PROBE, ""))];
 }
 
 function listTool(host: CoreHost, botId: string): ToolRegistration {

@@ -10,32 +10,45 @@ import type { SettingsPrefs, ThemeMode } from "../types";
 
 const UI_KEY = "sbot.ui.v1";
 
+export const DEFAULT_THEME: ThemeMode = "dark";
+
 export interface UiState {
   currentServerId: string;
   active: Record<string, string>;
   collapsed: string[];
 }
 
+function emptyUi(): UiState {
+  return { currentServerId: "", active: {}, collapsed: [] };
+}
+
 export function loadUi(): UiState {
   try {
     const raw = localStorage.getItem(UI_KEY);
-    if (!raw) return { currentServerId: "", active: {}, collapsed: [] };
+    if (!raw) return emptyUi();
     const parsed = JSON.parse(raw) as Partial<UiState>;
     return {
       currentServerId: typeof parsed.currentServerId === "string" ? parsed.currentServerId : "",
-      active: parsed.active && typeof parsed.active === "object" ? (parsed.active as Record<string, string>) : {},
-      collapsed: Array.isArray(parsed.collapsed) ? parsed.collapsed.filter((x): x is string => typeof x === "string") : [],
+      active:
+        parsed.active && typeof parsed.active === "object"
+          ? (parsed.active as Record<string, string>)
+          : {},
+      collapsed: Array.isArray(parsed.collapsed)
+        ? parsed.collapsed.filter((x): x is string => typeof x === "string")
+        : [],
     };
-  } catch {
-    return { currentServerId: "", active: {}, collapsed: [] };
+  } catch (error) {
+    console.warn("读取界面状态失败，使用默认值", error);
+    return emptyUi();
   }
 }
 
 export function saveUi(state: UiState): void {
   try {
     localStorage.setItem(UI_KEY, JSON.stringify(state));
-  } catch {
-    // 存储不可用时忽略：UI 状态丢失不影响会话
+  } catch (error) {
+    // 存储不可用时只提示：UI 状态丢失不影响会话
+    console.warn("保存界面状态失败", error);
   }
 }
 

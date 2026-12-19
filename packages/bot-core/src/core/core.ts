@@ -1,0 +1,75 @@
+/** core 装配：共享状态 + 各域方法（域内跨模块调用统一经由 core） */
+import path from "node:path";
+import type { BotSummary } from "@sbot/protocol";
+import { EventBus } from "../eventBus.ts";
+import type { DataDirLock } from "../lock.ts";
+import type { SbotServiceOptions } from "../service.ts";
+import { newId } from "../util.ts";
+import { createBots } from "./bots.ts";
+import { createConfig } from "./config.ts";
+import { createDefinitions } from "./definitions.ts";
+import { createInheritance } from "./inheritance.ts";
+import { createLifecycle } from "./lifecycle.ts";
+import { createMessages } from "./messages.ts";
+import { createModels } from "./models.ts";
+import { createProviders } from "./providers.ts";
+import { createRoutines } from "./routines.ts";
+import { createStore } from "./store.ts";
+import { createViews } from "./views.ts";
+import { createWatch } from "./watch.ts";
+import type { BotHandle, Core } from "./types.ts";
+
+interface CoreState {
+  dataDir: string;
+  version: string;
+  bus: EventBus;
+  handles: Map<string, BotHandle>;
+  lastMessages: Map<string, BotSummary["lastMessage"]>;
+  bootId: string;
+  lock: Promise<void>;
+  serverId: string;
+  started: boolean;
+  dataDirLock: DataDirLock | null;
+}
+
+export function createCore(options: SbotServiceOptions): Core {
+  const state: CoreState = {
+    dataDir: path.resolve(options.dataDir),
+    version: options.version ?? "0.1.0",
+    bus: new EventBus(),
+    handles: new Map(),
+    lastMessages: new Map(),
+    bootId: newId("boot_"),
+    lock: Promise.resolve(),
+    serverId: "",
+    started: false,
+    dataDirLock: null,
+  };
+  // 各域方法只持有 core 引用、在调用时才访问属性；装配完成前不会调用任何方法
+  const core = state as unknown as Core;
+  // 定义/配置写入串行化；函数结束后必须推进队列（成功或失败），保证下一个持锁者继续执行
+  core.withDefsLock = <T>(fn: () => Promise<T>): Promise<T> => {
+    const run = core.lock.then(fn, fn);
+    core.lock = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
+  };
+  Object.assign(
+    core,
+    createLifecycle(core),
+    createStore(core),
+    createViews(core),
+    createModels(core),
+    createInheritance(core),
+    createDefinitions(core),
+    createProviders(core),
+    createRoutines(core),
+    createConfig(core),
+    createBots(core),
+    createMessages(core),
+    createWatch(core),
+  );
+  return core;
+}

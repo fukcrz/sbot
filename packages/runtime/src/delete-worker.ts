@@ -28,57 +28,92 @@ function placeholders(n: number): string {
   return Array.from({ length: n }, () => "?").join(",");
 }
 
+function groupIds<T>(rows: T[], keyOf: (row: T) => number | null): Map<number, T[]> {
+  const map = new Map<number, T[]>();
+  for (const row of rows) {
+    const key = keyOf(row);
+    if (key === null) continue;
+    const list = map.get(key);
+    if (list) list.push(row);
+    else map.set(key, [row]);
+  }
+  return map;
+}
+
+/** tasks.record 是 JSON，owner 字段指向拥有该任务的父任务 */
+function taskOwnerOf(record: string): number | null {
+  try {
+    const parsed = JSON.parse(record) as { owner?: unknown };
+    return typeof parsed.owner === "number" ? parsed.owner : null;
+  } catch {
+    return null;
+  }
+}
+
+interface ClosureIndex {
+  /** 拥有该会话的会话（owner_conversation_id） */
+  convsByOwnerConv: Map<number, ConversationRow[]>;
+  /** 拥有该会话的任务（owner_task_id） */
+  convsByOwnerTask: Map<number, ConversationRow[]>;
+  /** 该会话下的任务（conversation_id） */
+  tasksByConv: Map<number, TaskRow[]>;
+  /** 该任务拥有的子任务（record.owner） */
+  tasksByOwner: Map<number, TaskRow[]>;
+  /** 会话 → 拥有它的任务 */
+  ownerTaskOfConv: Map<number, number>;
+}
+
+function buildClosureIndex(conversations: ConversationRow[], tasks: TaskRow[]): ClosureIndex {
+  const ownerTaskOfConv = new Map<number, number>();
+  for (const c of conversations) {
+    if (c.owner_task_id != null) ownerTaskOfConv.set(c.id, c.owner_task_id);
+  }
+  return {
+    convsByOwnerConv: groupIds(conversations, (c) => c.owner_conversation_id),
+    convsByOwnerTask: groupIds(conversations, (c) => c.owner_task_id),
+    tasksByConv: groupIds(tasks, (t) => t.conversation_id),
+    tasksByOwner: groupIds(tasks, (t) => taskOwnerOf(t.record)),
+    ownerTaskOfConv,
+  };
+}
+
+/** 从 Worker 会话出发，按会话/任务所有权关系求要删除的闭包（BFS，每行只解析一次） */
 function computeClosure(db: DatabaseSync, workerConversationId: number): { convIds: number[]; taskIds: number[] } {
   const conversations = db
     .prepare("SELECT id, owner_conversation_id, owner_task_id FROM conversations")
     .all() as unknown as ConversationRow[];
   const tasks = db.prepare("SELECT id, conversation_id, record FROM tasks").all() as unknown as TaskRow[];
+  const index = buildClosureIndex(conversations, tasks);
+
   const convSet = new Set<number>([workerConversationId]);
   const taskSet = new Set<number>();
+  const convQueue: number[] = [workerConversationId];
+  const taskQueue: number[] = [];
+  const addConv = (id: number) => {
+    if (convSet.has(id)) return;
+    convSet.add(id);
+    convQueue.push(id);
+  };
+  const addTask = (id: number) => {
+    if (taskSet.has(id)) return;
+    taskSet.add(id);
+    taskQueue.push(id);
+  };
 
-  // 反向映射：task → 它拥有的会话（用于找 anchor 任务的子会话）
-  let changed = true;
-  while (changed) {
-    changed = false;
-    for (const c of conversations) {
-      if (c.owner_conversation_id != null && convSet.has(c.owner_conversation_id) && !convSet.has(c.id)) {
-        convSet.add(c.id);
-        changed = true;
-      }
-      if (c.owner_task_id != null && taskSet.has(c.owner_task_id) && !convSet.has(c.id)) {
-        convSet.add(c.id);
-        changed = true;
-      }
-      if (convSet.has(c.id) && c.owner_task_id != null && !taskSet.has(c.owner_task_id)) {
-        taskSet.add(c.owner_task_id);
-        changed = true;
-      }
+  let convCursor = 0;
+  let taskCursor = 0;
+  while (convCursor < convQueue.length || taskCursor < taskQueue.length) {
+    while (convCursor < convQueue.length) {
+      const convId = convQueue[convCursor++];
+      const owningTask = index.ownerTaskOfConv.get(convId);
+      if (owningTask != null) addTask(owningTask);
+      for (const child of index.convsByOwnerConv.get(convId) ?? []) addConv(child.id);
+      for (const task of index.tasksByConv.get(convId) ?? []) addTask(task.id);
     }
-    for (const t of tasks) {
-      let owner: number | null = null;
-      try {
-        const parsed = JSON.parse(t.record) as { owner?: number | null };
-        owner = typeof parsed.owner === "number" ? parsed.owner : null;
-      } catch {
-        owner = null;
-      }
-      if (convSet.has(t.conversation_id) && !taskSet.has(t.id)) {
-        taskSet.add(t.id);
-        changed = true;
-      }
-      if (owner != null && taskSet.has(owner) && !taskSet.has(t.id)) {
-        taskSet.add(t.id);
-        changed = true;
-      }
-    }
-    for (const t of tasks) {
-      if (!taskSet.has(t.id)) continue;
-      for (const c of conversations) {
-        if (c.owner_task_id === t.id && !convSet.has(c.id)) {
-          convSet.add(c.id);
-          changed = true;
-        }
-      }
+    while (taskCursor < taskQueue.length) {
+      const taskId = taskQueue[taskCursor++];
+      for (const child of index.convsByOwnerTask.get(taskId) ?? []) addConv(child.id);
+      for (const owned of index.tasksByOwner.get(taskId) ?? []) addTask(owned.id);
     }
   }
   return { convIds: [...convSet], taskIds: [...taskSet] };

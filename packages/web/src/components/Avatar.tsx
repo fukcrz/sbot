@@ -1,4 +1,4 @@
-import type { Bot, TaskKind } from "../types";
+import type { Bot } from "../types";
 import { BOT_STATUS_LABEL } from "../lib/utils";
 import { AvatarFigure, AVATAR_SHAPES } from "./avatarShapes";
 
@@ -12,20 +12,17 @@ export function avatarState(
   status: Bot["status"],
 ): {
   state: AvatarState;
-  task: TaskKind;
   workers: number;
   label: string;
 } {
   const pending = !!bot.messages?.some(
     (m) => m.question && !m.question.answered,
   );
-  const task: TaskKind = "chat";
   const workers = Math.max(1, bot.workers ?? 1);
-  if (pending) return { state: "pending", task, workers: 1, label: "待你回答" };
+  if (pending) return { state: "pending", workers: 1, label: "待你回答" };
   if (status === "running")
     return {
       state: "running",
-      task,
       workers,
       label: `${BOT_STATUS_LABEL.running}${
         workers > 1 ? ` · ${workers} 个 Worker` : ""
@@ -33,7 +30,6 @@ export function avatarState(
     };
   return {
     state: "idle",
-    task,
     workers: 1,
     label: bot.unread
       ? `${BOT_STATUS_LABEL.idle} · 有新消息`
@@ -56,13 +52,12 @@ export function Avatar({
       </span>
     );
 
-  const { state, task, workers, label } = avatarState(bot, status);
+  const { state, workers, label } = avatarState(bot, status);
   const copies =
     state === "running" ? Math.min(Math.max(workers - 1, 0), 3) : 0;
   return (
     <span
       className={`avatarWrap ${state}${bot.unread ? " hasUnread" : ""} ${bot.shape}`}
-      data-task={state === "running" ? task : undefined}
       data-workers={state === "running" ? Math.min(workers, 4) : undefined}
       style={style}
       title={label}

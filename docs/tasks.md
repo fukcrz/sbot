@@ -24,3 +24,18 @@
 - [x] 视觉验收：桌面 1440×900 与移动 390×844 截图（结论见 `docs/验收记录.md`）
 - [x] `packages/desktop`：Electron 客户端壳（启动/复用本地后端、预加载文件路径桥、自检截图）
 - [x] 文档同步（README、技术方案、接口契约、运行验证记录、验收记录、未确认业务规则）
+
+## 代码整洁整改（第二轮）
+
+- [x] 移除自动化测试代码与 test 脚本，项目规则改为实际运行验证（`AGENTS.md`）
+- [x] 第一轮：后果性缺陷修复与重复实现合并（提交 `5bfacb0`）
+- [x] 本机 `serverId` 修复：`initIdentity()` 在 `createApp` 之前确定身份
+- [x] UI 讲解文案清理（`TransferPanels.tsx` 4 条）
+- [x] 头像任务动效死代码清理（`Avatar.tsx`、`avatar.css`、`docs/UI设计.md`）
+- [x] backend：路由按域拆分、请求体边界校验、watch 聚合拆分、desktop 自检模式分离
+- [x] runtime：`runtime.ts` 拆分、Worker meta 边界解析、SDK kind 常量、路径越界统一、`computeClosure` 重写
+- [x] web store：`botActions`/`serverActions`/`handleWatchEvent` 拆分、`active` 不变量统一、watch 帧边界校验
+- [x] web UI：`ChatView`/`ProviderPanel`/`SettingsModal`/`Viewer` 拆分、面板 key/标题清单统一
+- [x] bot-core：`BotCoreService` 按域拆分、工具名与路径校验派生、预览与日志统一
+- [x] 整合验证：`npm run typecheck`、`npm run build`、实跑后端接口与页面
+- [x] 提交

@@ -1,4 +1,4 @@
-/* Bot 头像：SVG 形象 + 状态驱动动效（待交互 / 运行中×任务×Worker 数 / 空闲 / 未读） */
+/* Bot 头像：SVG 形象 + 状态驱动动效（待交互 / 运行中 / Worker 数 / 空闲 / 未读） */
 
 .face {
   position: relative;
@@ -135,7 +135,7 @@
   animation: eyesPrompt 2.8s ease-in-out var(--blink-phase) infinite;
 }
 
-/* 运行中：同色光晕，节奏随任务与 Worker 数变化 */
+/* 运行中：同色光晕，节奏随 Worker 数变化 */
 .avatarWrap.running {
   --pace: 1;
   --base-tempo: 1.2s;
@@ -159,48 +159,6 @@
 }
 .avatarWrap.running .eyes {
   animation: eyesActive 2.6s ease-in-out var(--blink-phase) infinite;
-}
-
-/* 任务类型：研究＝左右扫视摇摆；编码＝快速敲击点头；写作＝柔和摆动带停顿；规划＝慢摇上瞟 */
-.avatarWrap.running[data-task="research"] {
-  --base-tempo: 2.2s;
-}
-.avatarWrap.running[data-task="research"] .face {
-  animation-name: avatarSway;
-}
-.avatarWrap.running[data-task="research"] .eyes {
-  animation-name: eyesScan;
-  animation-duration: 2.2s;
-}
-.avatarWrap.running[data-task="code"] {
-  --base-tempo: 0.52s;
-}
-.avatarWrap.running[data-task="code"] .face {
-  animation-name: avatarType;
-}
-.avatarWrap.running[data-task="code"] .eyes {
-  animation-name: eyesFocus;
-  animation-duration: 1.6s;
-}
-.avatarWrap.running[data-task="write"] {
-  --base-tempo: 3.4s;
-}
-.avatarWrap.running[data-task="write"] .face {
-  animation-name: avatarWrite;
-}
-.avatarWrap.running[data-task="write"] .eyes {
-  animation-name: eyesThink;
-  animation-duration: 3.4s;
-}
-.avatarWrap.running[data-task="plan"] {
-  --base-tempo: 3s;
-}
-.avatarWrap.running[data-task="plan"] .face {
-  animation-name: avatarPlan;
-}
-.avatarWrap.running[data-task="plan"] .eyes {
-  animation-name: eyesPlan;
-  animation-duration: 3s;
 }
 
 /* 空闲：慢呼吸 + 半睁眼打盹；有新消息时偶尔抬头张望 */
@@ -330,75 +288,6 @@
   }
   85% {
     transform: translateY(0) rotate(var(--tilt)) scale(1.02, 0.96);
-  }
-}
-@keyframes avatarSway {
-  0%,
-  100% {
-    transform: translateX(0) rotate(var(--tilt)) scale(1);
-  }
-  12% {
-    transform: translateX(-5%) rotate(calc(var(--tilt) - 6deg))
-      scale(1.01, 0.99);
-  }
-  34% {
-    transform: translateX(-5%) rotate(calc(var(--tilt) - 5deg)) scale(1);
-  }
-  50% {
-    transform: translateX(0) rotate(var(--tilt)) scale(0.98, 1.02);
-  }
-  66% {
-    transform: translateX(5%) rotate(calc(var(--tilt) + 6deg)) scale(1.01, 0.99);
-  }
-  82% {
-    transform: translateX(5%) rotate(calc(var(--tilt) + 5deg)) scale(1);
-  }
-}
-@keyframes avatarType {
-  0%,
-  100% {
-    transform: translateY(0) rotate(var(--tilt)) scale(1.02, 0.97);
-  }
-  35% {
-    transform: translateY(-5%) rotate(calc(var(--tilt) - 2.5deg))
-      scale(0.98, 1.03);
-  }
-  65% {
-    transform: translateY(0) rotate(calc(var(--tilt) + 1.5deg))
-      scale(1.03, 0.96);
-  }
-}
-@keyframes avatarWrite {
-  0%,
-  100% {
-    transform: translateY(0) rotate(var(--tilt)) scale(1);
-  }
-  22% {
-    transform: translateY(-3%) rotate(calc(var(--tilt) - 4deg)) scale(1.01);
-  }
-  45% {
-    transform: translateY(-1%) rotate(calc(var(--tilt) - 2deg)) scale(1);
-  }
-  70% {
-    transform: translateY(-3%) rotate(calc(var(--tilt) + 4deg)) scale(1.01);
-  }
-  88% {
-    transform: translateY(0) rotate(calc(var(--tilt) + 1.5deg)) scale(1);
-  }
-}
-@keyframes avatarPlan {
-  0%,
-  100% {
-    transform: translateY(0) rotate(var(--tilt)) scale(1);
-  }
-  25% {
-    transform: translateY(-4%) rotate(calc(var(--tilt) - 7deg)) scale(1.015);
-  }
-  50% {
-    transform: translateY(-1%) rotate(var(--tilt)) scale(1);
-  }
-  75% {
-    transform: translateY(-4%) rotate(calc(var(--tilt) + 7deg)) scale(1.015);
   }
 }
 @keyframes avatarPrompt {
@@ -595,111 +484,6 @@
   90%,
   100% {
     transform: translate(0, -2px) scaleY(1.06);
-  }
-}
-@keyframes eyesScan {
-  0%,
-  6% {
-    transform: translate(0, 0) scaleY(1.02);
-  }
-  10%,
-  20% {
-    transform: translate(-6px, 0) scaleY(1.02);
-  }
-  26%,
-  44% {
-    transform: translate(6px, 0) scaleY(1.02);
-  }
-  50%,
-  58% {
-    transform: translate(-5px, 0) scaleY(1.02);
-  }
-  64%,
-  78% {
-    transform: translate(5px, 0) scaleY(1.02);
-  }
-  84% {
-    transform: translate(0, 0) scaleY(1.02);
-  }
-  88% {
-    transform: translate(0, 0) scaleY(0.08);
-  }
-  91%,
-  100% {
-    transform: translate(0, 0) scaleY(1.02);
-  }
-}
-@keyframes eyesFocus {
-  0%,
-  12% {
-    transform: translate(-3px, 1.5px) scaleY(0.84);
-  }
-  20%,
-  36% {
-    transform: translate(3px, 1.5px) scaleY(0.84);
-  }
-  44%,
-  60% {
-    transform: translate(-3px, 1.5px) scaleY(0.84);
-  }
-  68%,
-  82% {
-    transform: translate(2px, 1.5px) scaleY(0.84);
-  }
-  88% {
-    transform: translate(0, 1.5px) scaleY(0.1);
-  }
-  92%,
-  100% {
-    transform: translate(0, 1.5px) scaleY(0.84);
-  }
-}
-@keyframes eyesThink {
-  0%,
-  10% {
-    transform: translate(0, 0) scaleY(1);
-  }
-  16%,
-  38% {
-    transform: translate(-4px, -3px) scaleY(1);
-  }
-  46%,
-  70% {
-    transform: translate(4px, -2px) scaleY(1);
-  }
-  78% {
-    transform: translate(0, 0) scaleY(1);
-  }
-  82% {
-    transform: translate(0, 0) scaleY(0.08);
-  }
-  86%,
-  100% {
-    transform: translate(0, 0) scaleY(1);
-  }
-}
-@keyframes eyesPlan {
-  0%,
-  8% {
-    transform: translate(0, -3px) scaleY(1.04);
-  }
-  18%,
-  38% {
-    transform: translate(-4px, -4px) scaleY(1.04);
-  }
-  48%,
-  66% {
-    transform: translate(4px, -4px) scaleY(1.04);
-  }
-  74% {
-    transform: translate(0, -3px) scaleY(1.04);
-  }
-  80% {
-    transform: translate(0, -3px) scaleY(0.08);
-  }
-  86%,
-  100% {
-    transform: translate(0, -3px) scaleY(1.04);
   }
 }
 @keyframes eyesPrompt {

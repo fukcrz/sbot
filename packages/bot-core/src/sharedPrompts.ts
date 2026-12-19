@@ -7,7 +7,9 @@ function readRules(host: CoreHost, botId: string): string | undefined {
   try {
     const text = fs.readFileSync(path.join(host.botDirOf(botId), "AGENTS.md"), "utf8").trim();
     return text || undefined;
+
   } catch {
+    // AGENTS.md 不存在或不可读：视为无规则
     return undefined;
   }
 }

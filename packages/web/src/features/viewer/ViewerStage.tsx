@@ -1,0 +1,71 @@
+import type { RefObject } from "react";
+import type { PreviewItem } from "../../types";
+import type { ViewState } from "./useViewTransform";
+
+export function ViewerStage({
+  item,
+  kind,
+  view,
+  dragging,
+  stageRef,
+  videoRef,
+  audioRef,
+  handlers,
+}: {
+  item: PreviewItem;
+  kind: PreviewItem["kind"] | "image";
+  view: ViewState;
+  dragging: boolean;
+  stageRef: RefObject<HTMLDivElement | null>;
+  videoRef: RefObject<HTMLVideoElement | null>;
+  audioRef: RefObject<HTMLAudioElement | null>;
+  handlers: {
+    onPointerDown: (e: React.PointerEvent<HTMLDivElement>) => void;
+    onPointerMove: (e: React.PointerEvent<HTMLDivElement>) => void;
+    onPointerUp: (e: React.PointerEvent<HTMLDivElement>) => void;
+    onPointerCancel: (e: React.PointerEvent<HTMLDivElement>) => void;
+    onDoubleClick: () => void;
+  };
+}) {
+  return (
+    <div
+      className={`viewerStage${kind !== "image" ? " media" : ""}${
+        dragging ? " dragging" : ""
+      }`}
+      ref={stageRef}
+      {...handlers}
+    >
+      <img
+        alt="大图预览"
+        hidden={kind !== "image"}
+        src={kind === "image" ? item.url : undefined}
+        draggable={false}
+        style={
+          kind === "image"
+            ? {
+                transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale}) rotate(${view.rotate}deg)`,
+              }
+            : undefined
+        }
+      />
+      <video
+        ref={videoRef}
+        controls
+        playsInline
+        hidden={kind !== "video"}
+        src={kind === "video" ? item.url : undefined}
+      />
+      <audio
+        ref={audioRef}
+        controls
+        hidden={kind !== "audio"}
+        src={kind === "audio" ? item.url : undefined}
+      />
+      <iframe
+        title="文件预览"
+        hidden={kind !== "pdf"}
+        src={kind === "pdf" ? item.url : undefined}
+      />
+    </div>
+  );
+}

@@ -23,6 +23,7 @@ export interface StartBackendOptions extends BackendOptions {
 export async function startBackend(options: StartBackendOptions = {}): Promise<RunningBackend> {
   const resolved = resolveOptions(options);
   const service = options.service ?? createSbotService({ dataDir: resolved.dataDir, version: VERSION });
+  service.initIdentity?.();
   let app: FastifyInstance | null = null;
   let closed = false;
 

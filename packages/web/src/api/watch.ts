@@ -1,4 +1,5 @@
 import { Routes, MultiServerRoutes } from "@sbot/protocol";
+import { parseWatchFrame } from "./watchFrame";
 import type { ServerView, WatchEvent } from "@sbot/protocol";
 
 /**
@@ -71,28 +72,31 @@ export function openWatch(initialSince: number, initialHandlers: WatchHandlers):
       try {
         data = JSON.parse(String(event.data));
       } catch {
+        console.warn("忽略无法解析的 watch 消息");
         return;
       }
-      if (!data || typeof data !== "object") return;
-      const frame = data as Record<string, unknown>;
-      if (frame.type === "ping") return;
-      if (frame.type === "servers") {
-        if (Array.isArray(frame.servers)) handlers.onServers(frame.servers as ServerView[]);
+      const frame = parseWatchFrame(data);
+      if (!frame) {
+        console.warn("忽略格式不符的 watch 帧");
         return;
       }
-      if (frame.type === "server.status") {
-        if (typeof frame.serverId === "string")
-          handlers.onServerStatus(frame.serverId, !!frame.online);
-        return;
+      switch (frame.kind) {
+        case "ping":
+          return;
+        case "servers":
+          handlers.onServers(frame.servers);
+          return;
+        case "server-status":
+          handlers.onServerStatus(frame.serverId, frame.online);
+          return;
+        case "resync":
+          handlers.onResync(frame.serverId);
+          return;
+        case "event":
+          since = frame.seq;
+          handlers.onEvent(frame.serverId, frame.event);
+          return;
       }
-      if (frame.type === "resync") {
-        handlers.onResync(typeof frame.serverId === "string" ? frame.serverId : undefined);
-        return;
-      }
-      if (typeof frame.seq !== "number" || typeof frame.serverId !== "string") return;
-      since = frame.seq;
-      if (frame.event && typeof frame.event === "object")
-        handlers.onEvent(frame.serverId, frame.event as WatchEvent);
     };
 
     ws.onclose = () => {

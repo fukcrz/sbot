@@ -12,16 +12,15 @@ import { createServerActions } from "./serverActions";
 import { createBotActions } from "./botActions";
 import { createChatActions } from "./chatActions";
 import * as api from "../api/client";
-import { prefsPayload, saveUi, uiStateOf } from "../lib/persist";
-import type { ThemeMode } from "../types";
+import { DEFAULT_THEME, prefsPayload, saveUi, uiStateOf } from "../lib/persist";
 
 export type { AppState, ModalState, PanelKey, NewBotMode, ProfileFields } from "./types";
-export { defaultPrefs, panelTitles } from "./types";
+export { defaultPrefs } from "./types";
 export { currentBot, currentServer } from "./helpers";
 
 const initialState = {
   servers: [],
-  theme: "dark" as ThemeMode,
+  theme: DEFAULT_THEME,
   collapsed: [] as string[],
   currentServerId: "",
   filter: "",
@@ -84,7 +83,9 @@ export const useAppStore = create<AppState>()(
         set((s) => {
           s.theme = theme;
         });
-        void api.savePrefs(prefsPayload(get().theme, get().settings)).catch(() => undefined);
+        void api
+          .savePrefs(prefsPayload(get().theme, get().settings))
+          .catch((error: unknown) => console.warn("保存偏好失败", error));
       },
       openSettings: () =>
         set((s) => {

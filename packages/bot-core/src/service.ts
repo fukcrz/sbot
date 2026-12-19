@@ -18,14 +18,12 @@ import type {
   MemoryFileView,
   MessagesPage,
   ProviderAuthMethod,
-  ProviderDefinition,
   ProviderModelInput,
   ProviderView,
   RoutineView,
   SaveInheritanceRequest,
   SendMessageRequest,
   SendMessageResponse,
-  SkillDefinition,
   SkillView,
   ThinkingLevel,
   UpdateBotProfileRequest,
@@ -59,6 +57,8 @@ export interface RegisterFileRequest {
 export interface SbotService {
   start(): Promise<void>;
   stop(): Promise<void>;
+  /** 在 createApp 前确定本机身份（server.json 的 serverId）；不占目录锁，可重复调用 */
+  initIdentity?(): void;
   /** 持久化在 dataDir/server.json 的后端标识 */
   getServerId?(): string;
 

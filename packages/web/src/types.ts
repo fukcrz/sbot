@@ -59,7 +59,6 @@ export type {
 
 export type { MessageView as Message };
 
-export type TaskKind = "chat" | "research" | "code" | "write" | "plan";
 export interface ProviderPreset {
   id: string;
   name: string;
@@ -80,10 +79,11 @@ export interface Bot extends Omit<BotSummary, "status" | "thinking"> {
   thinking: ThinkingLevel;
   unread?: boolean;
   draft?: string;
-  draftFiles?: File[];
+  draftFiles?: DraftFile[];
   draftQuote?: MessageQuote;
   usageRange?: UsageRange;
   sending?: boolean;
+  uploading?: boolean;
 
   messages: MessageView[];
   messagesLoaded?: boolean;
@@ -104,6 +104,12 @@ export interface Bot extends Omit<BotSummary, "status" | "thinking"> {
   usage?: { range: UsageRange; data: UsageSummary } | null;
   usageLoading?: boolean;
   loginHints?: Record<string, LoginHint>;
+}
+
+/** 草稿附件：带稳定 id 便于列表渲染与移除 */
+export interface DraftFile {
+  id: string;
+  file: File;
 }
 
 export interface LoginHint {

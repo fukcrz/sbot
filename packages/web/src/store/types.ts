@@ -14,6 +14,7 @@ import type {
   Server,
   SettingsPrefs,
   ThemeMode,
+  ThinkingLevel,
   UsageRange,
 } from "../types";
 import type { TransferItem } from "../lib/inherit";
@@ -32,22 +33,6 @@ export type PanelKey =
   | "inherit"
   | "transfer"
   | "usage";
-
-export const panelTitles: Record<PanelKey, string> = {
-  home: "Bot 资料",
-  soul: "身份",
-  rules: "工作规则",
-  models: "模型列表",
-  provider: "供应商",
-  memory: "记忆",
-  skills: "Skill",
-  skillFiles: "Skill 详情",
-  routines: "Routine",
-  heartbeat: "心跳",
-  inherit: "继承关系",
-  transfer: "导入与导出",
-  usage: "用量统计",
-};
 
 export type NewBotMode = "blank" | "copy" | "inherit" | "import";
 

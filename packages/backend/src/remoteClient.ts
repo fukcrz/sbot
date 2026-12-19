@@ -14,7 +14,34 @@ export interface RemoteTarget {
   secret?: string;
 }
 
-const HOP_BY_HOP = new Set(["connection", "keep-alive", "transfer-encoding", "content-encoding"]);
+/** 逐跳头 + 由 fetch 重算的请求/响应头（content-length/host）不跟着透传 */
+const HOP_BY_HOP = new Set([
+  "connection",
+  "keep-alive",
+  "proxy-authenticate",
+  "proxy-authorization",
+  "te",
+  "trailer",
+  "transfer-encoding",
+  "upgrade",
+  "content-length",
+  "host",
+]);
+
+/** Connection 头里逗号分隔列出的头也是逐跳头 */
+function connectionTokens(value: string | null): Set<string> {
+  const tokens = new Set<string>();
+  if (!value) return tokens;
+  for (const token of value.split(",")) {
+    const name = token.trim().toLowerCase();
+    if (name) tokens.add(name);
+  }
+  return tokens;
+}
+
+function isHopByHop(name: string, extra: Set<string>): boolean {
+  return HOP_BY_HOP.has(name) || extra.has(name);
+}
 
 export function normalizeServerUrl(input: string): string {
   const value = input.trim();
@@ -25,6 +52,9 @@ export function normalizeServerUrl(input: string): string {
 
 export function remoteHeaders(secret?: string, extra?: RequestInit["headers"]): Headers {
   const headers = new Headers(extra);
+  for (const name of [...headers.keys()]) {
+    if (isHopByHop(name.toLowerCase(), connectionTokens(headers.get("connection")))) headers.delete(name);
+  }
   if (secret) headers.set("Authorization", `Bearer ${secret}`);
   return headers;
 }
@@ -34,8 +64,9 @@ export function remoteHeaders(secret?: string, extra?: RequestInit["headers"]): 
  */
 export function pipeRemoteResponse(reply: FastifyReply, upstream: Response): FastifyReply {
   reply.code(upstream.status);
+  const extraHop = connectionTokens(upstream.headers.get("connection"));
   for (const [key, value] of upstream.headers) {
-    if (HOP_BY_HOP.has(key.toLowerCase())) continue;
+    if (isHopByHop(key.toLowerCase(), extraHop)) continue;
     reply.header(key, value);
   }
   if (!upstream.body) return reply.send();

@@ -1,0 +1,196 @@
+import type { AppState, StoreGet, StoreSet } from "./types";
+import type { BotSummary, Server, WatchEvent } from "../types";
+import {
+  findBot,
+  locateBot,
+  mergeSummary,
+  newBot,
+  normalizeMessage,
+  serverRef,
+  updateLastMessage,
+  upsertMessage,
+} from "./helpers";
+import { validActiveBot } from "./serverState";
+import * as api from "../api/client";
+
+interface EventCtx {
+  s: AppState;
+  srv: Server;
+  serverId: string;
+}
+
+type WatchEventOf<T extends WatchEvent["type"]> = Extract<WatchEvent, { type: T }>;
+
+function upsertBotSummary(srv: Server, summary: BotSummary): void {
+  const existing = srv.bots.find((b) => b.id === summary.id);
+  if (existing) mergeSummary(existing, summary);
+  else srv.bots.push(newBot(summary));
+}
+
+function findInServer(srv: Server, botId: string) {
+  return srv.bots.find((b) => b.id === botId);
+}
+
+/** 每个 watch 事件对 store 的就地修改（immer draft 上执行） */
+const EVENT_APPLIERS: {
+  [K in WatchEvent["type"]]: (ctx: EventCtx, event: WatchEventOf<K>) => void;
+} = {
+  "bot.created": ({ srv }, event) => upsertBotSummary(srv, event.bot),
+  "bot.updated": ({ srv }, event) => upsertBotSummary(srv, event.bot),
+  "bot.deleted": ({ srv }, event) => {
+    srv.bots = srv.bots.filter((b) => b.id !== event.botId);
+    srv.active = validActiveBot(srv.bots, srv.active === event.botId ? "" : srv.active);
+  },
+  "bot.status": ({ srv }, event) => {
+    const bot = findInServer(srv, event.botId);
+    if (!bot) return;
+    bot.status = event.status;
+    bot.workers = event.workers;
+  },
+  "message.append": ({ s, srv, serverId }, event) => {
+    const bot = findInServer(srv, event.botId);
+    if (!bot) return;
+    const message = normalizeMessage(srv, event.message);
+    if (bot.messagesLoaded) upsertMessage(bot, message);
+    updateLastMessage(bot, message);
+    const isCurrent = s.currentServerId === serverId && srv.active === event.botId;
+    if (!isCurrent && message.role === "bot") bot.unread = true;
+  },
+  "message.delta": ({ srv }, event) => {
+    const bot = findInServer(srv, event.botId);
+    const message = bot?.messages.find((m) => m.id === event.messageId);
+    if (!message) return;
+    message.text = `${message.text}${event.delta}`;
+    message.streaming = true;
+  },
+  "message.done": ({ srv }, event) => {
+    const bot = findInServer(srv, event.botId);
+    if (!bot) return;
+    const message = normalizeMessage(srv, event.message);
+    // 流式占位换成真实 entry id 后，旧占位不再有人更新，留着会出现两条同文本消息
+    if (event.messageId !== message.id) {
+      bot.messages = bot.messages.filter((m) => m.id !== event.messageId);
+    }
+    if (bot.messagesLoaded) upsertMessage(bot, message);
+    updateLastMessage(bot, message);
+  },
+  "message.answered": ({ srv }, event) => {
+    const bot = findInServer(srv, event.botId);
+    const message = bot?.messages.find((m) => m.id === event.messageId);
+    if (message?.question) message.question.answered = true;
+  },
+  "definition.changed": () => {
+    // 需要重新拉取面板数据，由调用方在 set 之后按 scope 刷新
+  },
+  "provider.login": ({ srv }, event) => {
+    const bot = findInServer(srv, event.botId);
+    if (!bot) return;
+    const provider = bot.providers.find((p) => p.id === event.providerId);
+    if (provider) provider.loginState = event.loginState;
+    if (event.authUrl || event.instructions) {
+      bot.loginHints ||= {};
+      bot.loginHints[event.providerId] = {
+        authUrl: event.authUrl || bot.loginHints[event.providerId]?.authUrl,
+        instructions: event.instructions || bot.loginHints[event.providerId]?.instructions,
+        providerId: event.providerId,
+        botId: event.botId,
+      };
+    }
+    if (event.loginState !== "waiting" && bot.loginHints?.[event.providerId]) {
+      delete bot.loginHints[event.providerId];
+    }
+  },
+  "provider.updated": ({ srv }, event) => {
+    const bot = findInServer(srv, event.botId);
+    if (!bot) return;
+    const index = bot.providers.findIndex((p) => p.id === event.provider.id);
+    if (index >= 0) bot.providers[index] = event.provider;
+    else if (bot.providersLoaded) bot.providers.push(event.provider);
+  },
+  "provider.deleted": ({ s, srv }, event) => {
+    const bot = findInServer(srv, event.botId);
+    if (!bot) return;
+    bot.providers = bot.providers.filter((p) => p.id !== event.providerId);
+    if (s.providerId === event.providerId) s.providerId = null;
+  },
+  "routine.updated": ({ srv }, event) => {
+    const bot = findInServer(srv, event.botId);
+    if (!bot) return;
+    if (bot.routinesLoaded) bot.routines = event.routines;
+    bot.counts = { ...bot.counts, routines: event.routines.length };
+  },
+};
+
+/** 单条 watch 事件到达后的处理：先改 store，再按需后台刷新对应面板数据 */
+export function createWatchEventHandler(set: StoreSet, get: StoreGet) {
+  const refreshBotSummary = async (serverId: string, botId: string) => {
+    const located = locateBot(get(), botId);
+    if (!located) return;
+    try {
+      const summary = await api.getBot(serverRef(located.server), botId);
+      set((s) => {
+        const bot = findBot(s, serverId, botId);
+        if (bot) mergeSummary(bot, summary);
+      });
+    } catch {
+      // 摘要刷新失败时保留现有数据，下次 watch 事件或重连会纠正
+    }
+  };
+
+  const reloadScope = async (serverId: string, botId: string, scope: string) => {
+    const located = locateBot(get(), botId);
+    if (!located) return;
+    const { bot } = located;
+    try {
+      switch (scope) {
+        case "soul":
+          await get().loadDefinition(botId, "soul");
+          break;
+        case "rules":
+          await get().loadDefinition(botId, "rules");
+          break;
+        case "memory":
+          if (bot.memoryLoaded) await get().loadMemory(botId);
+          else await refreshBotSummary(serverId, botId);
+          break;
+        case "skills":
+          if (bot.skillsLoaded) await get().loadSkills(botId);
+          break;
+        case "providers":
+        case "models":
+          if (bot.providersLoaded) await get().loadProviders(botId);
+          break;
+        case "routines":
+          if (bot.routinesLoaded) await get().loadRoutines(botId);
+          break;
+        case "heartbeat":
+          await refreshBotSummary(serverId, botId);
+          break;
+        case "inheritance":
+          if (bot.inheritanceLoaded) await get().loadInheritance(botId);
+          if (bot.providersLoaded) await get().loadProviders(botId);
+          if (bot.skillsLoaded) await get().loadSkills(botId);
+          break;
+      }
+    } catch {
+      // 后台刷新失败不打断界面
+    }
+  };
+
+  return (serverId: string, event: WatchEvent) => {
+    if (!get().servers.some((server) => server.id === serverId)) return;
+    set((s) => {
+      const srv = s.servers.find((server) => server.id === serverId);
+      if (!srv) return;
+      applyWatchEvent({ s, srv, serverId }, event);
+    });
+    if (event.type === "definition.changed") {
+      void reloadScope(serverId, event.botId, event.scope);
+    }
+  };
+}
+
+/** 用事件类型取对应处理函数；表按事件类型穷尽定义，类型参数由此处收窄 */
+function applyWatchEvent(ctx: EventCtx, event: WatchEvent): void {
+  (EVENT_APPLIERS[event.type] as (ctx: EventCtx, event: WatchEvent) => void)(ctx, event);
+}

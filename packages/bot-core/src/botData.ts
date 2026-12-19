@@ -85,6 +85,9 @@ export const SHAPES: readonly Shape[] = [
 
 export const THINKING_LEVELS: readonly ThinkingLevel[] = ["off", "low", "medium", "high", "xhigh", "max"];
 
+/** 心跳间隔默认值（分钟）：新建 Bot 与未设置心跳间隔时的回退值 */
+export const DEFAULT_HEARTBEAT_MINUTES = 30;
+
 export const MEMORY_CORE = ["USER.md", "MEMORY.md"] as const;
 
 export const DEFAULT_SOUL = `# 身份
@@ -129,7 +132,7 @@ export function defaultBot(id: string, input: { name: string; role?: string; col
     updatedAt: now,
     modelRef: "",
     thinking: "low",
-    heartbeat: { enabled: false, minutes: 30 },
+    heartbeat: { enabled: false, minutes: DEFAULT_HEARTBEAT_MINUTES },
     providers: [],
     parentId: "",
     links: [],

@@ -64,22 +64,29 @@ export function newBot(summary: BotSummary): Bot {
   };
 }
 
+/** BotSummary → Bot 的字段搬运器；`Record<keyof BotSummary, …>` 保证上游新增字段时编译报错，不会静默漏拷 */
+const SUMMARY_SETTERS: Record<keyof BotSummary, (bot: Bot, summary: BotSummary) => void> = {
+  id: (bot, s) => { bot.id = s.id; },
+  name: (bot, s) => { bot.name = s.name; },
+  role: (bot, s) => { bot.role = s.role; },
+  color: (bot, s) => { bot.color = s.color; },
+  shape: (bot, s) => { bot.shape = s.shape; },
+  status: (bot, s) => { bot.status = s.status; },
+  workers: (bot, s) => { bot.workers = s.workers; },
+  modelRef: (bot, s) => { bot.modelRef = s.modelRef; },
+  thinking: (bot, s) => { bot.thinking = s.thinking; },
+  parentId: (bot, s) => { bot.parentId = s.parentId; },
+  links: (bot, s) => { bot.links = s.links; },
+  overrides: (bot, s) => { bot.overrides = s.overrides; },
+  heartbeat: (bot, s) => { bot.heartbeat = s.heartbeat; },
+  counts: (bot, s) => { bot.counts = s.counts; },
+  lastMessage: (bot, s) => { bot.lastMessage = s.lastMessage; },
+};
+
 export function mergeSummary(bot: Bot, summary: BotSummary): void {
-  bot.id = summary.id;
-  bot.name = summary.name;
-  bot.role = summary.role;
-  bot.color = summary.color;
-  bot.shape = summary.shape;
-  bot.status = summary.status;
-  bot.workers = summary.workers;
-  bot.modelRef = summary.modelRef;
-  bot.thinking = summary.thinking;
-  bot.parentId = summary.parentId;
-  bot.links = summary.links;
-  bot.overrides = summary.overrides;
-  bot.heartbeat = summary.heartbeat;
-  bot.counts = summary.counts;
-  bot.lastMessage = summary.lastMessage;
+  for (const key of Object.keys(SUMMARY_SETTERS) as (keyof BotSummary)[]) {
+    SUMMARY_SETTERS[key](bot, summary);
+  }
 }
 
 export function normalizeAttachment(

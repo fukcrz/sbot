@@ -1,0 +1,141 @@
+import { Icon } from "../../components/Icon";
+import { Avatar } from "../../components/Avatar";
+import { currentBot, useAppStore } from "../../store/appStore";
+import { allBots, ownerOf } from "../../lib/inherit";
+import { allModels, modelLabelForRef } from "../../lib/utils";
+import { levelLabel, Row } from "./shared";
+
+export function HomePanel() {
+  const state = useAppStore();
+  const bot = currentBot(state);
+  if (!bot) return null;
+  const server = ownerOf(state, bot.id) || state.servers[0];
+  const selectedLabel = bot.modelRef.startsWith("model:")
+    ? modelLabelForRef(bot) || "未设置"
+    : "未设置";
+  const modelCount = bot.providersLoaded
+    ? allModels(bot.providers).length
+    : bot.counts.models;
+
+  const removeBot = () => {
+    const children = allBots(state).filter((item) => item.parentId === bot.id);
+    state.confirmDelete(
+      "删除 Bot？",
+      `将删除「${bot.name}」${
+        children.length
+          ? `；其直接继承者「${children.map((item) => item.name).join("、")}」保留当前定义并解除继承`
+          : ""
+      }。`,
+      () => state.deleteBot(bot.id),
+    );
+  };
+
+  return (
+    <>
+      <div className="profile">
+        <Avatar bot={bot} status={bot.status} />
+        <strong>{bot.name}</strong>
+        <small>{bot.role || server?.name}</small>
+        <button
+          type="button"
+          className="secondary"
+          onClick={() => state.openModal({ kind: "edit-profile" })}
+        >
+          编辑资料
+        </button>
+      </div>
+      <div className="group">
+        <button
+          type="button"
+          className="row"
+          onClick={() => state.openModal({ kind: "choose-model" })}
+        >
+          <Icon name="cpu" />
+          <span className="grow">使用模型</span>
+          <span className="muted">{selectedLabel}</span>
+          <Icon name="chevron-right" />
+        </button>
+        <button
+          type="button"
+          className="row"
+          onClick={() => state.openModal({ kind: "choose-thinking" })}
+        >
+          <Icon name="brain" />
+          <span className="grow">思考等级</span>
+          <span className="muted">{levelLabel(bot.thinking || "low")}</span>
+          <Icon name="chevron-right" />
+        </button>
+        <Row
+          symbol="contact"
+          title="身份"
+          value="SOUL.md"
+          onClick={() => state.goPanel("soul")}
+        />
+        <Row
+          symbol="scroll-text"
+          title="工作规则"
+          value="AGENTS.md"
+          onClick={() => state.goPanel("rules")}
+        />
+        <Row
+          symbol="brain"
+          title="记忆"
+          value={bot.counts.memory}
+          onClick={() => state.goPanel("memory")}
+        />
+        <Row
+          symbol="puzzle"
+          title="Skill"
+          value={bot.counts.skills}
+          onClick={() => state.goPanel("skills")}
+        />
+      </div>
+      <div className="group">
+        <Row
+          symbol="cpu"
+          title="模型列表"
+          value={modelCount}
+          onClick={() => state.goPanel("models")}
+        />
+        <Row
+          symbol="chart-no-axes-combined"
+          title="用量统计"
+          value="Token"
+          onClick={() => state.goPanel("usage")}
+        />
+      </div>
+      <div className="group">
+        <Row
+          symbol="calendar-clock"
+          title="Routine"
+          value={bot.counts.routines}
+          onClick={() => state.goPanel("routines")}
+        />
+        <Row
+          symbol="activity"
+          title="心跳"
+          value={bot.heartbeat.enabled ? "已开启" : "已关闭"}
+          onClick={() => state.goPanel("heartbeat")}
+        />
+      </div>
+      <div className="group">
+        <Row
+          symbol="git-branch"
+          title="继承关系"
+          value={
+            allBots(state).find((x) => x.id === bot.parentId)?.name || "独立"
+          }
+          onClick={() => state.goPanel("inherit")}
+        />
+        <Row
+          symbol="arrow-left-right"
+          title="导入与导出"
+          onClick={() => state.goPanel("transfer")}
+        />
+      </div>
+      <button type="button" className="quiet danger" onClick={removeBot}>
+        删除 Bot
+      </button>
+    </>
+  );
+}

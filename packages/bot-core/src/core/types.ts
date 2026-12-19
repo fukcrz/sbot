@@ -1,0 +1,198 @@
+/** BotCoreService 内部共享对象：状态 + 各域方法（由 core.ts 装配） */
+import type { BotRuntime, ResumeResult, RuntimeEvent, RuntimeProviderInput } from "@sbot/runtime";
+import type {
+  AnswerQuestionRequest,
+  Attachment,
+  BotDefinitionExport,
+  BotSummary,
+  CreateBotRequest,
+  CreateProviderRequest,
+  Heartbeat,
+  ImportDefinitionRequest,
+  ImportDefinitionResult,
+  InheritanceView,
+  LoginAction,
+  LoginStartResponse,
+  MemoryFileView,
+  MessageQuote,
+  MessagesPage,
+  ProviderAuthMethod,
+  ProviderDefinition,
+  ProviderModelInput,
+  ProviderView,
+  RoutineView,
+  SaveInheritanceRequest,
+  SendMessageRequest,
+  SendMessageResponse,
+  SkillView,
+  ThinkingLevel,
+  UpdateBotProfileRequest,
+  UpdateProviderRequest,
+  UsageRange,
+  UsageSummary,
+  WatchEvent,
+} from "@sbot/protocol";
+import type { StoredBot, StoredProvider, StoredRoutine } from "../botData.ts";
+import type { EventBus } from "../eventBus.ts";
+import type { ConfigUpdatePatch, DefinitionScope } from "../host.ts";
+import type { DataDirLock } from "../lock.ts";
+import type { RegisterFileRequest, UploadFileInput } from "../service.ts";
+
+export interface BotHandle {
+  id: string;
+  dir: string;
+  runtime: BotRuntime;
+  resumeResult?: ResumeResult;
+}
+
+export interface Core {
+  dataDir: string;
+  version: string;
+  bus: EventBus;
+  handles: Map<string, BotHandle>;
+  lastMessages: Map<string, BotSummary["lastMessage"]>;
+  bootId: string;
+  lock: Promise<void>;
+  serverId: string;
+  started: boolean;
+  dataDirLock: DataDirLock | null;
+  withDefsLock<T>(fn: () => Promise<T>): Promise<T>;
+
+  start(): Promise<void>;
+  initIdentity(): void;
+  startUnlocked(botsRoot: string): Promise<void>;
+  stop(): Promise<void>;
+  openBot(botId: string): Promise<BotHandle>;
+  handleRuntimeEvent(botId: string, event: RuntimeEvent): void;
+  setLastMessage(botId: string, value: { text: string; time: string; out: boolean }): void;
+  botDirOf(botId: string): string;
+  readBot(botId: string): StoredBot;
+  readBotOrNull(botId: string): StoredBot | null;
+  saveBot(botId: string, bot: StoredBot): void;
+  runtimeOf(botId: string): BotRuntime;
+  emitBotUpdated(botId: string): void;
+  emitDefinition(botId: string, scope: DefinitionScope): void;
+  emitRoutines(botId: string): void;
+  allBotIds(): string[];
+  skillDirsOf(botId: string): Array<{ id: string; dir: string }>;
+  findSkillDirs(root: string): Array<{ id: string; dir: string }>;
+  skillMeta(dir: string, id: string): { id: string; name: string; description: string };
+  memoryNames(botId: string): string[];
+  memoryViews(botId: string): MemoryFileView[];
+  routineViews(bot: StoredBot): RoutineView[];
+  listRoutineViews(botId: string): RoutineView[];
+  loginStateOf(botId: string, providerId: string): ProviderView["loginState"];
+  providerView(bot: StoredBot, provider: StoredProvider): ProviderView;
+  providerViews(botId: string): Promise<ProviderView[]>;
+  skillViews(botId: string): Promise<SkillView[]>;
+  toRuntimeProviders(bot: StoredBot): RuntimeProviderInput[];
+  summaryOf(bot: StoredBot): BotSummary;
+  findModel(bot: StoredBot, modelRef: string): { provider: StoredProvider; model: StoredProvider["models"][number] } | null;
+  credentialUsable(bot: StoredBot, provider: StoredProvider): boolean;
+  hasUsableModel(bot: StoredBot): boolean;
+  resolveModelSpecInBot(bot: StoredBot, spec: string): string;
+  resolveWorkerModel(botId: string, spec?: string): string;
+  applyRootConfig(botId: string): Promise<void>;
+  inheritKeysOf(bot: StoredBot): string[];
+  canBeParent(botId: string, candidateId: string): boolean;
+  applyRuntimeAfterDefinitionChange(botId: string, changed: ReadonlySet<string>): Promise<void>;
+  reconcileChildUnlocked(childId: string): Promise<Set<DefinitionScope>>;
+  syncDescendantsUnlocked(botId: string): Promise<void>;
+  inheritanceViewOf(bot: StoredBot): InheritanceView;
+  getInheritance(botId: string): Promise<InheritanceView>;
+  saveInheritance(botId: string, req: SaveInheritanceRequest): Promise<InheritanceView>;
+  resetInheritanceItem(botId: string, key: string): Promise<InheritanceView>;
+  markOverride(bot: StoredBot, key: string): boolean;
+  skillIdForPath(botId: string, relPath: string): string | undefined;
+  afterDefinitionFileChange(botId: string, relPath: string): Promise<void>;
+  getDefinition(botId: string, key: "soul" | "rules"): Promise<{ key: "soul" | "rules"; content: string }>;
+  saveDefinition(botId: string, key: "soul" | "rules", content: string): Promise<void>;
+  listMemory(botId: string): Promise<MemoryFileView[]>;
+  validateMemoryName(input: string): string;
+  memoryAbs(botId: string, name: string): string;
+  saveMemory(botId: string, input: { name: string; content: string; oldName?: string }): Promise<MemoryFileView[]>;
+  deleteMemory(botId: string, name: string): Promise<MemoryFileView[]>;
+  listSkills(botId: string): Promise<SkillView[]>;
+  listRoutines(botId: string): Promise<RoutineView[]>;
+  getHeartbeat(botId: string): Promise<Heartbeat>;
+  findProvider(bot: StoredBot, providerId: string): StoredProvider;
+  removeProvider(bot: StoredBot, providerId: string): StoredProvider;
+  removeModel(bot: StoredBot, providerId: string, modelId: string): StoredProvider["models"][number];
+  validateProviderFields(input: {
+    name?: string;
+    api?: string;
+    baseUrl?: string;
+    headers?: Array<{ name: string; value: string }>;
+    authMethod?: ProviderAuthMethod;
+    preset?: string;
+  }): void;
+  validateModelInput(input: ProviderModelInput): void;
+  afterProvidersChangedUnlocked(botId: string): Promise<void>;
+  afterProvidersChanged(botId: string): Promise<void>;
+  listProviders(botId: string): Promise<ProviderView[]>;
+  fetchProviderModels(botId: string, providerId: string): Promise<Array<{ id: string; name?: string }>>;
+  createProvider(botId: string, req: CreateProviderRequest): Promise<ProviderView>;
+  updateProvider(botId: string, providerId: string, req: UpdateProviderRequest): Promise<ProviderView>;
+  deleteProvider(botId: string, providerId: string): Promise<void>;
+  setProviderAuth(botId: string, providerId: string, authMethod: ProviderAuthMethod): Promise<ProviderView>;
+  setProviderApiKey(botId: string, providerId: string, apiKey: string): Promise<ProviderView>;
+  providerLogin(botId: string, providerId: string, action: LoginAction, body?: { code?: string }): Promise<LoginStartResponse>;
+  addProviderModel(botId: string, providerId: string, input: ProviderModelInput): Promise<ProviderView>;
+  updateProviderModel(botId: string, providerId: string, modelId: string, input: ProviderModelInput): Promise<ProviderView>;
+  deleteProviderModel(botId: string, providerId: string, modelId: string): Promise<ProviderView>;
+  setBotModel(botId: string, input: { modelRef?: string; thinking?: ThinkingLevel }): Promise<BotSummary>;
+  requireRoutine(bot: StoredBot, routineId: string): StoredRoutine;
+  scheduleRoutineTaskUnlocked(botId: string, routineId: string, bot: StoredBot, abortExisting: boolean): Promise<void>;
+  scheduleHeartbeatTaskUnlocked(botId: string, bot: StoredBot, abortExisting: boolean): Promise<void>;
+  ensureSchedules(botId: string): Promise<void>;
+  submitStartupCheck(botId: string): Promise<void>;
+  createRoutine(botId: string, input: { name: string; schedule: string; prompt: string; enabled?: boolean }): Promise<RoutineView>;
+  updateRoutine(botId: string, id: string, patch: { name?: string; schedule?: string; prompt?: string; enabled?: boolean }): Promise<RoutineView>;
+  deleteRoutine(botId: string, id: string): Promise<void>;
+  runRoutineNow(botId: string, id: string): Promise<void>;
+  saveHeartbeat(botId: string, heartbeat: Heartbeat): Promise<Heartbeat>;
+  describeConfig(botId: string): Promise<string>;
+  reloadBot(botId: string, scopes?: string[]): Promise<string>;
+  applyConfigUpdate(botId: string, patch: ConfigUpdatePatch): Promise<string>;
+  listOtherBots(botId: string): Array<{ id: string; name: string; role: string }>;
+  sendBotMessage(fromBotId: string, toBotId: string, message: string): Promise<void>;
+  sendFilesToUser(botId: string, input: { paths: string[]; text?: string }): Promise<Attachment[]>;
+  listBots(): BotSummary[];
+  getBot(botId: string): BotSummary;
+  validateBotBase(input: { name?: string; color?: string; shape?: string }): void;
+  copySelectedDefinition(
+    sourceId: string,
+    source: StoredBot,
+    destId: string,
+    dest: StoredBot,
+    keys: string[],
+    keepApiKey: boolean,
+  ): void;
+  applyImportDefinition(destId: string, dest: StoredBot, definition: BotDefinitionExport): void;
+  createBot(req: CreateBotRequest): Promise<BotSummary>;
+  updateBotProfile(botId: string, req: UpdateBotProfileRequest): Promise<BotSummary>;
+  deleteBot(botId: string): Promise<void>;
+  exportBot(botId: string, options: { includeKey?: boolean; keys?: string[] }): Promise<BotDefinitionExport>;
+  importDefinition(botId: string, req: ImportDefinitionRequest): Promise<ImportDefinitionResult>;
+  definitionItemsOf(
+    botId: string,
+    keys: string[],
+    includeKey: boolean,
+  ): Promise<Pick<BotDefinitionExport, "soul" | "rules" | "providers" | "skills">>;
+  storedProviderOf(raw: ProviderDefinition): StoredProvider;
+  listMessages(botId: string, options: { before?: string; limit?: number }): Promise<MessagesPage>;
+  sendMessage(botId: string, req: SendMessageRequest): Promise<SendMessageResponse>;
+  resolveQuote(botId: string, messageId: string | undefined): Promise<MessageQuote | undefined>;
+  attachmentFromRecord(botId: string, record: StoredBot["attachments"][string]): Attachment;
+  resolveAttachmentInput(bot: StoredBot, input: NonNullable<SendMessageRequest["attachments"]>[number]): Promise<Attachment>;
+  uploadFiles(botId: string, files: UploadFileInput[]): Promise<Attachment[]>;
+  registerFile(botId: string, req: RegisterFileRequest): Promise<Attachment>;
+  resolveFile(botId: string, fileId: string): Promise<{ path: string; name: string; kind: string } | null>;
+  answerQuestion(botId: string, messageId: string, req: AnswerQuestionRequest): Promise<{ ok: true }>;
+  abortBot(botId: string): Promise<{ ok: true }>;
+  queryUsage(botId: string, range: UsageRange): Promise<UsageSummary>;
+  subscribe(listener: (event: WatchEvent) => void): () => void;
+  currentSeq(): number;
+  eventsSince(since: number): WatchEvent[] | null;
+  getServerId(): string;
+}

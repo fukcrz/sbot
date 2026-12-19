@@ -203,6 +203,7 @@ function allZero(usage: UsageNumbers): boolean {
 
 const pad2 = (n: number) => String(n).padStart(2, "0");
 const dayKey = (d: Date) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+const dayLabel = (d: Date) => `${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
 const monthKey = (d: Date) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}`;
 const hourKey = (d: Date) => `${dayKey(d)}T${pad2(d.getHours())}`;
 
@@ -221,44 +222,58 @@ function startOfWeek(d: Date): Date {
   return addDays(startOfDay(d), -day);
 }
 
+type UsageBucketKey = { key: string; label: string };
+
+function hourBuckets(start: Date): UsageBucketKey[] {
+  const buckets: UsageBucketKey[] = [];
+  for (let h = 0; h < 24; h++) {
+    const d = new Date(start.getFullYear(), start.getMonth(), start.getDate(), h);
+    buckets.push({ key: hourKey(d), label: `${pad2(h)}:00` });
+  }
+  return buckets;
+}
+
+function dayBuckets(start: Date, end: Date): UsageBucketKey[] {
+  const buckets: UsageBucketKey[] = [];
+  for (let d = new Date(start); d < end; d = addDays(d, 1)) {
+    buckets.push({ key: dayKey(d), label: dayLabel(d) });
+  }
+  return buckets;
+}
+
+function monthBuckets(start: Date, end: Date): UsageBucketKey[] {
+  const buckets: UsageBucketKey[] = [];
+  for (let d = new Date(start); d < end; d = new Date(d.getFullYear(), d.getMonth() + 1, 1)) {
+    buckets.push({ key: monthKey(d), label: monthKey(d) });
+  }
+  return buckets;
+}
+
+/** 每个区间的统计窗口 [start, end) 与分桶；all 的起点取最早一条记录所在月份 */
 function rangeWindow(
   range: UsageRange,
   now: Date,
   records: Iterable<UsageRecord>,
-): { start: Date; end: Date; buckets: Array<{ key: string; label: string }> } {
+): { start: Date; end: Date; buckets: UsageBucketKey[] } {
   const today = startOfDay(now);
   const tomorrow = addDays(today, 1);
   if (range === "today" || range === "yesterday") {
     const start = range === "today" ? today : addDays(today, -1);
     const end = range === "today" ? tomorrow : today;
-    const buckets: Array<{ key: string; label: string }> = [];
-    for (let h = 0; h < 24; h++) {
-      const d = new Date(start.getFullYear(), start.getMonth(), start.getDate(), h);
-      buckets.push({ key: hourKey(d), label: `${pad2(h)}:00` });
-    }
-    return { start, end, buckets };
+    return { start, end, buckets: hourBuckets(start) };
   }
   if (range === "week" || range === "lastWeek") {
     const monday = startOfWeek(now);
     const start = range === "week" ? monday : addDays(monday, -7);
     const end = addDays(start, 7);
-    const buckets: Array<{ key: string; label: string }> = [];
-    for (let i = 0; i < 7; i++) {
-      const d = addDays(start, i);
-      buckets.push({ key: dayKey(d), label: `${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}` });
-    }
-    return { start, end, buckets };
+    return { start, end, buckets: dayBuckets(start, end) };
   }
   if (range === "month" || range === "lastMonth") {
     const firstThis = new Date(now.getFullYear(), now.getMonth(), 1);
     const firstNext = new Date(now.getFullYear(), now.getMonth() + 1, 1);
     const start = range === "month" ? firstThis : new Date(now.getFullYear(), now.getMonth() - 1, 1);
     const end = range === "month" ? firstNext : firstThis;
-    const buckets: Array<{ key: string; label: string }> = [];
-    for (let d = new Date(start); d < end; d = addDays(d, 1)) {
-      buckets.push({ key: dayKey(d), label: `${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}` });
-    }
-    return { start, end, buckets };
+    return { start, end, buckets: dayBuckets(start, end) };
   }
   // all：从最早记录月份到当前月份
   let earliest: Date | null = null;
@@ -271,18 +286,22 @@ function rangeWindow(
     ? new Date(earliest.getFullYear(), earliest.getMonth(), 1)
     : new Date(now.getFullYear(), now.getMonth(), 1);
   const end = new Date(now.getFullYear(), now.getMonth() + 1, 1);
-  const buckets: Array<{ key: string; label: string }> = [];
-  for (let d = new Date(start); d < end; d = new Date(d.getFullYear(), d.getMonth() + 1, 1)) {
-    buckets.push({ key: monthKey(d), label: monthKey(d) });
-  }
-  return { start, end, buckets };
+  return { start, end, buckets: monthBuckets(start, end) };
 }
 
+/** 记录时间戳 → 该区间内的分桶 key */
+const BUCKET_KEY_OF: Record<UsageRange, (d: Date) => string> = {
+  today: hourKey,
+  yesterday: hourKey,
+  week: dayKey,
+  lastWeek: dayKey,
+  month: dayKey,
+  lastMonth: dayKey,
+  all: monthKey,
+};
+
 function bucketKeyFor(iso: string, range: UsageRange): string {
-  const d = new Date(iso);
-  if (range === "today" || range === "yesterday") return hourKey(d);
-  if (range === "all") return monthKey(d);
-  return dayKey(d);
+  return BUCKET_KEY_OF[range](new Date(iso));
 }
 
 function stripBotPrefix(provider: string, botId: string): string {

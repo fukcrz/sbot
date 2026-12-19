@@ -112,13 +112,14 @@ export function createChatActions(set: StoreSet, get: StoreGet) {
         b.draftFiles = [];
         b.draftQuote = undefined;
         b.sending = true;
+        b.uploading = files.length > 0;
       }
     });
     try {
       const { inputs, optimistic } = await buildAttachments(
         server,
         botId,
-        files,
+        files.map((item) => item.file),
         get().settings.copyFiles,
       );
       const response = await api.sendMessage(serverRef(server), botId, {
@@ -157,7 +158,10 @@ export function createChatActions(set: StoreSet, get: StoreGet) {
     } finally {
       set((s) => {
         const b = findBot(s, serverId, botId);
-        if (b) b.sending = false;
+        if (b) {
+          b.sending = false;
+          b.uploading = false;
+        }
       });
     }
   };
@@ -180,7 +184,9 @@ export function createChatActions(set: StoreSet, get: StoreGet) {
         const located = locateBot(s, botId);
         if (!located) return;
         located.bot.draftFiles ||= [];
-        located.bot.draftFiles.push(...files);
+        located.bot.draftFiles.push(
+          ...files.map((file) => ({ id: uid(), file })),
+        );
       }),
 
     removeBotFile: (botId: string, index: number) =>

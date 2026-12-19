@@ -57,6 +57,26 @@ export function hasUsableModelNotice(bot: Pick<Bot, "providers" | "providersLoad
   return !!bot.providersLoaded && usableModels(bot.providers).length === 0;
 }
 
+/** 从拖拽或剪贴板数据中取出文件，跳过文件夹 */
+export function filesFromTransfer(dt: DataTransfer): File[] {
+  const items = [...dt.items].filter((i) => i.kind === "file");
+  if (!items.length) return [...dt.files];
+  const files: File[] = [];
+  for (const item of items) {
+    if (item.webkitGetAsEntry?.()?.isDirectory) continue;
+    const file = item.getAsFile();
+    if (file) files.push(file);
+  }
+  return files;
+}
+
+export function formatFileSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  const kb = bytes / 1024;
+  if (kb < 1024) return `${kb < 10 ? kb.toFixed(1) : Math.round(kb)} KB`;
+  return `${(kb / 1024).toFixed(1)} MB`;
+}
+
 export function fileKind(f: File): string | null {
   if (f.type.startsWith("image/")) return "image";
   if (f.type.startsWith("video/")) return "video";

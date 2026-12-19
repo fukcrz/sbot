@@ -1,0 +1,236 @@
+/** Bot 配置文本、重载与 bot_config_update 补丁 */
+import type { Attachment } from "@sbot/protocol";
+import { THINKING_LEVELS, writeBotJson, type StoredBot, type StoredProvider } from "../botData.ts";
+import type { Heartbeat } from "@sbot/protocol";
+import type { ConfigUpdatePatch } from "../host.ts";
+import { providerKey, RULES_KEY, SOUL_KEY } from "../inherit.ts";
+import { badRequest, logJson, newId, notFound } from "../util.ts";
+import type { Core } from "./types.ts";
+import { PROTOCOLS, AUTH_METHODS, personHeartbeat, validateHeartbeat } from "./shared.ts";
+
+export function createConfig(core: Core) {
+/**
+ * 新增或更新供应商（bot_config_update.provider）
+ * @returns 给用户看的说明
+ */
+function upsertProvider(bot: StoredBot, input: NonNullable<ConfigUpdatePatch["provider"]>): string {
+  const preset = input.preset ?? "custom";
+  core.validateProviderFields({ ...input, preset });
+  if (!PROTOCOLS.includes(input.api)) throw badRequest(`不支持的协议：${input.api}`);
+  const authMethod = input.authMethod ?? "api_key";
+  if (!AUTH_METHODS.includes(authMethod)) throw badRequest(`不支持的认证方式：${authMethod}`);
+  if ((preset === "custom" || preset === "") && authMethod === "oauth") throw badRequest("自定义供应商不支持账号登录");
+  if (input.id) {
+    const provider = core.findProvider(bot, input.id);
+    provider.name = input.name.trim();
+    provider.api = input.api;
+    provider.baseUrl = input.baseUrl.trim();
+    if (input.headers) provider.headers = input.headers;
+    if (input.authMethod) provider.authMethod = authMethod;
+    if (input.apiKey !== undefined) provider.apiKey = input.apiKey.trim();
+    core.markOverride(bot, providerKey(provider.id));
+    return `已更新供应商 ${provider.name}（${provider.id}）`;
+  }
+  const provider: StoredProvider = {
+    id: newId("prov_"),
+    name: input.name.trim(),
+    preset,
+    api: input.api,
+    baseUrl: input.baseUrl.trim(),
+    headers: input.headers ?? [],
+    authMethod,
+    apiKey: (input.apiKey ?? "").trim(),
+    models: [],
+  };
+  bot.providers.push(provider);
+  return `已新增供应商 ${provider.name}（${provider.id}）`;
+}
+
+/** 新增或更新供应商下的模型（bot_config_update.providerModel） */
+function upsertModel(bot: StoredBot, input: NonNullable<ConfigUpdatePatch["providerModel"]>): string {
+  const provider = core.findProvider(bot, input.providerId);
+  const modalities = input.image ? (["text", "image"] as const) : (["text"] as const);
+  if (input.id) {
+    const model = provider.models.find((item) => item.id === input.id);
+    if (!model) throw notFound(`模型不存在：${input.id}`, "model_not_found");
+    model.name = input.name.trim();
+    model.model = input.model.trim();
+    model.contextWindow = input.contextWindow;
+    model.inputModalities = [...modalities];
+    core.markOverride(bot, providerKey(provider.id));
+    return `已更新模型 ${model.name}（model:${model.id}）`;
+  }
+  if (input.name.trim() === "" || input.model.trim() === "") throw badRequest("模型名称与 ID 不能为空");
+  if (!Number.isInteger(input.contextWindow) || input.contextWindow <= 0) throw badRequest("上下文窗口必须是正整数");
+  const model = {
+    id: newId("m_"),
+    name: input.name.trim(),
+    model: input.model.trim(),
+    contextWindow: input.contextWindow,
+    inputModalities: [...modalities],
+  };
+  provider.models.push(model);
+  core.markOverride(bot, providerKey(provider.id));
+  return `已新增模型 ${model.name}（model:${model.id}）`;
+}
+
+/** 删除供应商（与 deleteProvider 共用 core.removeProvider） */
+function deleteProviderNote(bot: StoredBot, providerId: string): string {
+  const provider = core.removeProvider(bot, providerId);
+  return `已删除供应商 ${provider.name}`;
+}
+
+/** 删除供应商下的模型（与 deleteProviderModel 共用 core.removeModel） */
+function deleteModelNote(bot: StoredBot, providerId: string, modelId: string): string {
+  const removed = core.removeModel(bot, providerId, modelId);
+  core.markOverride(bot, providerKey(providerId));
+  return `已删除模型 ${removed.name}`;
+}
+
+/** 设置心跳（与 saveHeartbeat 共用 validateHeartbeat） */
+function setHeartbeatNote(bot: StoredBot, heartbeat: Heartbeat): string {
+  validateHeartbeat(heartbeat);
+  bot.heartbeat = { enabled: heartbeat.enabled, minutes: heartbeat.minutes };
+  return `心跳：${personHeartbeat(bot.heartbeat)}`;
+}
+
+/** 设置主模型（解析「供应商/模型」并校验凭据） */
+function setModelNote(bot: StoredBot, spec: string): string {
+  bot.modelRef = core.resolveModelSpecInBot(bot, spec);
+  return `主模型已设为 ${spec}`;
+}
+
+  return {
+    async describeConfig(botId: string): Promise<string> {
+      const bot = core.readBot(botId);
+      const lines: string[] = [];
+      const found = core.findModel(bot, bot.modelRef);
+      lines.push(`主模型：${found ? `${found.provider.name}/${found.model.name}（${found.model.model}）` : "未设置"}`);
+      lines.push(`思考等级：${bot.thinking}`);
+      lines.push(`心跳：${personHeartbeat(bot.heartbeat)}`);
+      lines.push("供应商：");
+      if (bot.providers.length === 0) lines.push("- （无）");
+      for (const provider of bot.providers) {
+        const key = provider.apiKey ? "已配置" : "未配置";
+        const login = core.loginStateOf(botId, provider.id);
+        lines.push(
+          `- ${provider.name}（${provider.id}）协议 ${provider.api}，地址 ${provider.baseUrl}，认证 ${provider.authMethod}，API Key ${key}，登录态 ${login}`,
+        );
+        for (const model of provider.models) {
+          lines.push(`  - ${model.name}（${model.model}，modelRef=model:${model.id}，上下文 ${model.contextWindow}，输入 ${model.inputModalities.join("/")}）`);
+        }
+        if (provider.models.length === 0) lines.push("  - （无模型）");
+      }
+      return lines.join("\n");
+    },
+
+    async reloadBot(botId: string, scopes: string[] = ["all"]): Promise<string> {
+      return core.withDefsLock(async () => {
+        const bot = core.readBot(botId);
+        const handle = core.handles.get(botId);
+        if (!handle) throw notFound(`Bot 未运行：${botId}`, "bot_not_open");
+        const selected = new Set(scopes.includes("all") || scopes.length === 0 ? ["all"] : scopes);
+        const includes = (...names: string[]) => selected.has("all") || names.some((name) => selected.has(name));
+        const refreshed: string[] = [];
+        if (includes("identity", "memory", "skills")) {
+          if (includes("identity")) {
+            core.markOverride(bot, SOUL_KEY);
+            core.markOverride(bot, RULES_KEY);
+            core.emitDefinition(botId, "soul");
+            core.emitDefinition(botId, "rules");
+          }
+          if (includes("memory")) core.emitDefinition(botId, "memory");
+          if (includes("skills")) {
+            for (const key of bot.links.filter((item) => item.startsWith("skills:"))) core.markOverride(bot, key);
+            core.emitDefinition(botId, "skills");
+          }
+          writeBotJson(core.botDirOf(botId), bot);
+          await core.syncDescendantsUnlocked(botId);
+          refreshed.push("definitions");
+        }
+        if (includes("providers", "models", "config")) {
+          await core.afterProvidersChangedUnlocked(botId);
+          refreshed.push("providers/models");
+        }
+        if (includes("routines", "all")) {
+          const routineIds = new Set([...Object.keys(bot.routineTasks), ...bot.routines.map((routine) => routine.id)]);
+          for (const routineId of routineIds) await core.scheduleRoutineTaskUnlocked(botId, routineId, bot, true);
+          core.emitDefinition(botId, "routines");
+          refreshed.push("routines");
+        }
+        if (includes("heartbeat", "config")) {
+          await core.scheduleHeartbeatTaskUnlocked(botId, bot, true);
+          core.emitDefinition(botId, "heartbeat");
+          refreshed.push("heartbeat");
+        }
+        core.emitBotUpdated(botId);
+        logJson("info", "core.bot_reloaded", { botId, scopes: [...selected], refreshed });
+        return `已重载 Bot ${bot.name}：${refreshed.join("、") || "无变更范围"}`;
+      });
+    },
+
+    async applyConfigUpdate(botId: string, patch: ConfigUpdatePatch): Promise<string> {
+      return core.withDefsLock(async () => {
+        const bot = core.readBot(botId);
+        const notes: string[] = [];
+        const note = (text: string) => notes.push(text);
+        if (patch.provider) note(upsertProvider(bot, patch.provider));
+        if (patch.providerModel) note(upsertModel(bot, patch.providerModel));
+        if (patch.deleteProviderModel) note(deleteModelNote(bot, patch.deleteProviderModel.providerId, patch.deleteProviderModel.modelId));
+        if (patch.deleteProvider) note(deleteProviderNote(bot, patch.deleteProvider));
+        if (patch.thinking !== undefined) {
+          if (!THINKING_LEVELS.includes(patch.thinking)) throw badRequest(`不支持的思考等级：${String(patch.thinking)}`);
+          bot.thinking = patch.thinking;
+          note(`思考等级已设为 ${patch.thinking}`);
+        }
+        if (patch.model !== undefined) note(setModelNote(bot, patch.model));
+        if (patch.providerId && patch.modelId) note(setModelNote(bot, `${patch.providerId}/${patch.modelId}`));
+        const heartbeatBefore = `${bot.heartbeat.enabled}:${bot.heartbeat.minutes}`;
+        if (patch.heartbeat) note(setHeartbeatNote(bot, patch.heartbeat));
+        writeBotJson(core.botDirOf(botId), bot);
+        await core.afterProvidersChangedUnlocked(botId);
+        if (`${bot.heartbeat.enabled}:${bot.heartbeat.minutes}` !== heartbeatBefore) {
+          await core.scheduleHeartbeatTaskUnlocked(botId, bot, true);
+          core.emitDefinition(botId, "heartbeat");
+        }
+        core.emitBotUpdated(botId);
+        return notes.length > 0 ? notes.join("；") : "未做任何修改";
+      });
+    },
+
+    listOtherBots(botId: string): Array<{ id: string; name: string; role: string }> {
+      return core.allBotIds()
+        .filter((id) => id !== botId)
+        .map((id) => core.readBotOrNull(id))
+        .filter((bot): bot is StoredBot => !!bot)
+        .map((bot) => ({ id: bot.id, name: bot.name, role: bot.role ?? "" }))
+        .sort((a, b) => a.name.localeCompare(b.name));
+    },
+
+    async sendBotMessage(fromBotId: string, toBotId: string, message: string): Promise<void> {
+      if (fromBotId === toBotId) throw badRequest("不能给自己发消息");
+      core.readBot(toBotId);
+      const sender = core.readBot(fromBotId);
+      await core.runtimeOf(toBotId).submitInput({
+        text: message,
+        visible: true,
+        from: "bot",
+        wake: `来自 ${sender.name} 的消息`,
+        requestId: `bot-msg:${fromBotId}:${toBotId}:${Date.now()}`,
+      });
+    },
+
+    async sendFilesToUser(botId: string, input: { paths: string[]; text?: string }): Promise<Attachment[]> {
+      const bot = core.readBot(botId);
+      const attachments: Attachment[] = [];
+      for (const rel of input.paths) {
+        attachments.push(await core.resolveAttachmentInput(bot, { type: "path", path: rel }));
+      }
+      if (attachments.length === 0) throw badRequest("没有要发送的文件", "empty_attachments");
+      const text = input.text?.trim() ?? "";
+      await core.runtimeOf(botId).appendBotMessage({ text, attachments });
+      logJson("info", "bot.files_sent", { botId, files: attachments.map((item) => item.id) });
+      return attachments;
+    },
+  };
+}

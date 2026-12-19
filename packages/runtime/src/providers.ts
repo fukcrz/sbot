@@ -34,6 +34,68 @@ const API_FACTORIES: Record<string, () => ProviderStreams> = {
   "google-generative-ai": googleGenerativeAIApi,
 };
 
+const MODEL_LIST_TIMEOUT_MS = 10_000;
+const VERSIONED_PATH = /\/v\d+(?:beta\d*)?$/u;
+const rowName = (value: unknown, id: string): string | undefined =>
+  typeof value === "string" && value !== id ? value : undefined;
+
+/** 供应商协议在“获取模型列表”上的差异（版本后缀、列表路径、认证头与响应形状）。 */
+interface ModelListSpec {
+  /** 基础地址未带版本号时补上的路径后缀 */
+  versionSuffix?: string;
+  /** 列表请求路径（追加在 base 之后） */
+  listPath: string;
+  /** 用 apiKey 写认证头 */
+  setAuthHeaders(headers: Headers, apiKey: string): void;
+  /** 从响应体取模型行 */
+  rowsOf(body: unknown): unknown[];
+  /** 解析一行：id 与显示名（id 为空串表示无效行） */
+  parseRow(row: Record<string, unknown>): { id: string; name?: string };
+}
+
+const OPENAI_MODEL_LIST: ModelListSpec = {
+  listPath: "/models",
+  setAuthHeaders: (headers, apiKey) => headers.set("authorization", `Bearer ${apiKey}`),
+  rowsOf: (body) =>
+    body && typeof body === "object" && Array.isArray((body as { data?: unknown }).data)
+      ? (body as { data: unknown[] }).data
+      : [],
+  parseRow: (row) => {
+    const id = typeof row.id === "string" ? row.id : "";
+    return { id };
+  },
+};
+
+const MODEL_LIST_SPECS: Record<string, ModelListSpec> = {
+  "anthropic-messages": {
+    versionSuffix: "/v1",
+    listPath: "/models",
+    setAuthHeaders: (headers, apiKey) => {
+      headers.set("x-api-key", apiKey);
+      if (!headers.has("anthropic-version")) headers.set("anthropic-version", "2023-06-01");
+    },
+    rowsOf: OPENAI_MODEL_LIST.rowsOf,
+    parseRow: (row) => {
+      const id = typeof row.id === "string" ? row.id : "";
+      return { id, ...(rowName(row.display_name, id) ? { name: rowName(row.display_name, id) } : {}) };
+    },
+  },
+  "google-generative-ai": {
+    versionSuffix: "/v1beta",
+    listPath: "/models?pageSize=1000",
+    setAuthHeaders: (headers, apiKey) => headers.set("x-goog-api-key", apiKey),
+    rowsOf: (body) =>
+      body && typeof body === "object" && Array.isArray((body as { models?: unknown }).models)
+        ? (body as { models: unknown[] }).models
+        : [],
+    parseRow: (row) => {
+      const rawId = typeof row.name === "string" ? row.name : "";
+      const id = rawId.replace(/^models\//u, "");
+      return { id, ...(rowName(row.displayName, id) ? { name: rowName(row.displayName, id) } : {}) };
+    },
+  },
+};
+
 /** 基于文件的 CredentialStore（botDir/credentials.json），只存 OAuth 凭据。 */
 export class FileCredentialStore implements CredentialStore {
   private chain: Promise<unknown> = Promise.resolve();
@@ -198,12 +260,9 @@ export class ProviderManager {
     }
     const baseUrl = input.baseUrl || this.builtinMap().get(input.preset)?.baseUrl || "";
     if (!baseUrl) throw new Error("请先配置 API 地址");
+    const spec = MODEL_LIST_SPECS[input.api] ?? OPENAI_MODEL_LIST;
     let base = baseUrl.replace(/\/+$/u, "");
-    if (input.api === "anthropic-messages" && !/\/v\d+(?:beta\d*)?$/u.test(base)) base += "/v1";
-    if (input.api === "google-generative-ai" && !/\/v\d+(?:beta\d*)?$/u.test(base)) base += "/v1beta";
-    const url = input.api === "google-generative-ai"
-      ? `${base}/models?pageSize=1000`
-      : `${base}/models`;
+    if (spec.versionSuffix && !VERSIONED_PATH.test(base)) base += spec.versionSuffix;
     const provider = this.models.getProvider(this.prefixedId(providerId));
     if (!provider) throw new Error("供应商协议不受支持");
     const auth = await this.models.getAuth(this.prefixedId(providerId));
@@ -214,35 +273,18 @@ export class ProviderManager {
     for (const [name, value] of Object.entries(auth?.auth.headers ?? {})) {
       if (value !== null) headers.set(name, value);
     }
-    if (auth?.auth.apiKey) {
-      if (input.api === "anthropic-messages") {
-        headers.set("x-api-key", auth.auth.apiKey);
-        if (!headers.has("anthropic-version")) headers.set("anthropic-version", "2023-06-01");
-      } else if (input.api === "google-generative-ai") {
-        headers.set("x-goog-api-key", auth.auth.apiKey);
-      } else {
-        headers.set("authorization", `Bearer ${auth.auth.apiKey}`);
-      }
-    }
+    if (auth?.auth.apiKey) spec.setAuthHeaders(headers, auth.auth.apiKey);
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 10_000);
+    const timer = setTimeout(() => controller.abort(), MODEL_LIST_TIMEOUT_MS);
     try {
-      const response = await fetch(url, { headers, signal: controller.signal });
+      const response = await fetch(`${base}${spec.listPath}`, { headers, signal: controller.signal });
       if (!response.ok) throw new Error(`模型列表接口返回 ${response.status}`);
       const body: unknown = await response.json();
-      const rows = input.api === "google-generative-ai"
-        ? (body && typeof body === "object" && Array.isArray((body as { models?: unknown }).models) ? (body as { models: unknown[] }).models : [])
-        : (body && typeof body === "object" && Array.isArray((body as { data?: unknown }).data) ? (body as { data: unknown[] }).data : []);
       const models = new Map<string, string | undefined>();
-      for (const row of rows) {
+      for (const row of spec.rowsOf(body)) {
         if (!row || typeof row !== "object") continue;
-        const value = row as Record<string, unknown>;
-        const rawId = input.api === "google-generative-ai" ? value.name : value.id;
-        if (typeof rawId !== "string" || !rawId) continue;
-        const id = input.api === "google-generative-ai" ? rawId.replace(/^models\//u, "") : rawId;
-        if (!id) continue;
-        const rawName = input.api === "anthropic-messages" ? value.display_name : input.api === "google-generative-ai" ? value.displayName : undefined;
-        models.set(id, typeof rawName === "string" && rawName !== id ? rawName : undefined);
+        const parsed = spec.parseRow(row as Record<string, unknown>);
+        if (parsed.id) models.set(parsed.id, parsed.name);
       }
       return [...models].map(([id, name]) => ({ id, ...(name ? { name } : {}) })).sort((a, b) => a.id.localeCompare(b.id));
     } catch (error) {

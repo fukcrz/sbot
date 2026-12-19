@@ -172,7 +172,6 @@ export function TransferPanel() {
       <Icon name="download" />
       <span className="grow">
         从其他 Bot 导入
-        <small>选择供应商、Skill 与身份规则</small>
       </span>
       <Icon name="chevron-right" />
     </button>
@@ -198,7 +197,6 @@ export function TransferPanel() {
           <Icon name="upload" />
           <span className="grow">
             导入 Bot
-            <small>选择 JSON 文件并按类别导入</small>
           </span>
           <Icon name="chevron-right" />
         </button>
@@ -213,7 +211,6 @@ export function TransferPanel() {
         </span>
         <span>
           <strong>Bot 定义与能力</strong>
-          <small>导出为可复用的 Sbot JSON 文件</small>
         </span>
       </div>
       <div className="transferExportNote">
@@ -267,7 +264,6 @@ export function TransferPanel() {
         <Icon name="upload" />
         <span className="grow">
           新建并导入 Bot
-          <small>选择 JSON 文件创建新 Bot</small>
         </span>
         <Icon name="chevron-right" />
       </button>

@@ -1,0 +1,162 @@
+import type { RefObject, UIEvent } from "react";
+import { useAppStore } from "../../store/appStore";
+import { dayStamp } from "../../lib/utils";
+import { Avatar } from "../../components/Avatar";
+import { Icon } from "../../components/Icon";
+import { MessageItem } from "./MessageItem";
+import { useMessageInteractions } from "./useMessageInteractions";
+import type { Bot, MessageView, PreviewItem, Server } from "../../types";
+
+export function MessageLog({
+  bot,
+  servers,
+  messages,
+  waiting,
+  logRef,
+  onScroll,
+}: {
+  bot: Bot | null;
+  servers: Server[];
+  messages: MessageView[];
+  waiting: boolean;
+  logRef: RefObject<HTMLDivElement | null>;
+  onScroll: (e: UIEvent<HTMLDivElement>) => void;
+}) {
+  const openModal = useAppStore((s) => s.openModal);
+  const openViewer = useAppStore((s) => s.openViewer);
+  const chooseAnswer = useAppStore((s) => s.chooseAnswer);
+  const loadMoreMessages = useAppStore((s) => s.loadMoreMessages);
+  const {
+    openToolsId,
+    copyMessage,
+    quoteMessage,
+    startLongPress,
+    cancelLongPress,
+    onLogClick,
+  } = useMessageInteractions(bot);
+
+  return (
+    <div id="log" ref={logRef} onScroll={onScroll} onClick={onLogClick}>
+      <div id="messages">
+        {bot?.hasMore && (
+          <button
+            type="button"
+            className="secondary full loadMoreRow"
+            disabled={bot.loadingMore}
+            onClick={() => void loadMoreMessages(bot.id)}
+          >
+            {bot.loadingMore ? "加载中" : "加载更早消息"}
+          </button>
+        )}
+        {!bot ? (
+          <div className="empty stack">
+            <span>
+              {servers.some((s) => s.online === false)
+                ? "未连接到服务器"
+                : "还没有 Bot"}
+            </span>
+            <div>
+              <button
+                className="primary"
+                onClick={() =>
+                  openModal({
+                    kind: "new-bot",
+                    targetId: servers[0]?.id || "",
+                    mode: "blank",
+                    sourceId: "",
+                  })
+                }
+              >
+                <Icon name="plus" />
+                新建 Bot
+              </button>
+            </div>
+          </div>
+        ) : messages.length ? (
+          <MessageList
+            bot={bot}
+            messages={messages}
+            waiting={waiting}
+            openToolsId={openToolsId}
+            startLongPress={startLongPress}
+            cancelLongPress={cancelLongPress}
+            copyMessage={copyMessage}
+            quoteMessage={quoteMessage}
+            openViewerItems={openViewer}
+            onChooseAnswer={(messageId, choice) =>
+              void chooseAnswer(bot.id, messageId, choice)
+            }
+          />
+        ) : !bot.messagesLoaded ? (
+          <div className="empty">加载中</div>
+        ) : (
+          <div className="empty">还没有消息，发条消息吧</div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function MessageList({
+  bot,
+  messages,
+  waiting,
+  openToolsId,
+  startLongPress,
+  cancelLongPress,
+  copyMessage,
+  quoteMessage,
+  openViewerItems,
+  onChooseAnswer,
+}: {
+  bot: Bot;
+  messages: MessageView[];
+  waiting: boolean;
+  openToolsId: string | null;
+  startLongPress: (message: MessageView) => void;
+  cancelLongPress: () => void;
+  copyMessage: (message: MessageView) => void;
+  quoteMessage: (message: MessageView) => void;
+  openViewerItems: (items: PreviewItem[], index: number) => void;
+  onChooseAnswer: (messageId: string, choice: string) => void;
+}) {
+  return (
+    <>
+      <div className="stamp">{dayStamp(messages[0].time)}</div>
+      {messages.map((m, i) => {
+        // 头像只在 Bot 需要露面时出现在末尾那一条：正在干活，或刚提问在等你回答
+        const live =
+          m.role === "bot" &&
+          i === messages.length - 1 &&
+          (bot.status === "running" || !!(m.question && !m.question.answered));
+        const replyable =
+          !m.streaming && !m.id.startsWith("stream:") && !!m.text.trim();
+        return (
+          <MessageItem
+            key={m.id || i}
+            message={m}
+            index={i}
+            bot={bot}
+            live={live}
+            toolsOpen={openToolsId === m.id}
+            onPointerDown={() => startLongPress(m)}
+            onPointerUp={cancelLongPress}
+            onPointerCancel={cancelLongPress}
+            onPointerMove={cancelLongPress}
+            onCopy={() => copyMessage(m)}
+            onReply={replyable ? () => quoteMessage(m) : null}
+            onOpenViewer={openViewerItems}
+            onChooseAnswer={onChooseAnswer}
+          />
+        );
+      })}
+      {waiting && (
+        <div className="msgPending" aria-live="polite">
+          <span className="msgAvatar">
+            <Avatar bot={bot} status={bot.status} />
+          </span>
+        </div>
+      )}
+    </>
+  );
+}

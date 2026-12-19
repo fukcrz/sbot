@@ -1,0 +1,192 @@
+/** 生命周期：启动/停止、打开 Bot、runtime 事件转发 */
+import fs from "node:fs";
+import path from "node:path";
+import { createRegistry, defineExtension, type AnyTask } from "@earendil-works/pi-durable";
+import { CodingTools } from "@earendil-works/pi-durable/tools";
+import { openBotRuntime, type RuntimeEvent } from "@sbot/runtime";
+import type { WatchEventPayload } from "@sbot/protocol";
+import { botJsonPath, initBotFiles, readBotJson } from "../botData.ts";
+import { createBotExtension, BOT_EXTENSION_NAME, botToolNames } from "../botTools.ts";
+import { createWorkerExtension, WORKER_EXTENSION_NAME, workerToolNames } from "../workerTools.ts";
+import { createHeartbeatTask, createRoutineTask, HEARTBEAT_TASK_NAME, ROUTINE_TASK_NAME } from "../tasks.ts";
+import { ensureDir, errMessage, logJson, newId, notFound, nowIso, readJsonFile, writeJsonFile } from "../util.ts";
+import { acquireDataDirLock } from "../lock.ts";
+import type { BotHandle, Core } from "./types.ts";
+import { PREVIEW_MAX_CHARS, messagePreview } from "./shared.ts";
+
+export function createLifecycle(core: Core) {
+  return {
+    async start(): Promise<void> {
+      if (core.started) return;
+      const botsRoot = path.join(core.dataDir, "bots");
+      ensureDir(botsRoot);
+      core.initIdentity();
+      // 进入任何 Bot 目录、铸造任何 record id 之前先占用数据目录，避免第二个进程同时写入。
+      const lock = acquireDataDirLock(core.dataDir);
+      core.dataDirLock = lock;
+      try {
+        await core.startUnlocked(botsRoot);
+      } catch (error) {
+        lock.release();
+        core.dataDirLock = null;
+        throw error;
+      }
+      core.started = true;
+    },
+
+    /** 确定本机身份（dataDir/server.json 的 serverId）；可重复调用，不占用目录锁 */
+    initIdentity(): void {
+      if (core.serverId) return;
+      const serverFile = path.join(core.dataDir, "server.json");
+      const meta = readJsonFile<{ serverId?: string; createdAt?: string }>(serverFile, {});
+      if (!meta.serverId) {
+        meta.serverId = newId("srv_");
+        meta.createdAt = nowIso();
+        writeJsonFile(serverFile, meta);
+      }
+      core.serverId = meta.serverId;
+    },
+
+    async startUnlocked(botsRoot: string): Promise<void> {
+      const ids = fs
+        .readdirSync(botsRoot, { withFileTypes: true })
+        .filter((entry) => entry.isDirectory() && fs.existsSync(botJsonPath(path.join(botsRoot, entry.name))))
+        .map((entry) => entry.name);
+      for (const id of ids) {
+        try {
+          await core.openBot(id);
+        } catch (error) {
+          logJson("error", "core.open_bot_failed", { botId: id, error: errMessage(error) });
+        }
+      }
+      for (const botId of [...core.handles.keys()]) {
+        try {
+          await core.ensureSchedules(botId);
+        } catch (error) {
+          logJson("error", "core.ensure_schedules_failed", { botId, error: errMessage(error) });
+        }
+        try {
+          await core.submitStartupCheck(botId);
+        } catch (error) {
+          logJson("error", "core.startup_check_failed", { botId, error: errMessage(error) });
+        }
+      }
+      logJson("info", "core.started", { serverId: core.serverId, bots: core.handles.size, dataDir: core.dataDir });
+    },
+
+    async stop(): Promise<void> {
+      const handles = [...core.handles.values()];
+      for (const handle of handles) {
+        try {
+          await handle.runtime.close();
+        } catch (error) {
+          logJson("error", "core.close_bot_failed", { botId: handle.id, error: errMessage(error) });
+        }
+      }
+      core.handles.clear();
+      core.started = false;
+      core.dataDirLock?.release();
+      core.dataDirLock = null;
+      logJson("info", "core.stopped", {});
+    },
+
+    async openBot(botId: string): Promise<BotHandle> {
+      const dir = core.botDirOf(botId);
+      const bot = readBotJson(dir);
+      if (!bot || !bot.id) throw notFound(`Bot 数据缺失：${botId}`);
+      initBotFiles(dir);
+      const registry = createRegistry();
+      registry.install(createBotExtension(core, botId));
+      registry.install(createWorkerExtension(core, botId));
+      registry.install(CodingTools);
+      const taskDefs: Record<string, AnyTask> = {
+        [ROUTINE_TASK_NAME]: createRoutineTask(core, botId),
+        [HEARTBEAT_TASK_NAME]: createHeartbeatTask(core, botId),
+      };
+      registry.install(
+        defineExtension({
+          name: "sbot-tasks",
+          tasks: Object.values(taskDefs),
+        }),
+      );
+      const runtime = await openBotRuntime({
+        botId,
+        botDir: dir,
+        providers: core.toRuntimeProviders(bot),
+        registry,
+        botExtensions: [BOT_EXTENSION_NAME],
+        botTools: botToolNames(),
+        workerExtensions: [CodingTools.name, WORKER_EXTENSION_NAME],
+        workerTools: workerToolNames(),
+        onEvent: (event) => core.handleRuntimeEvent(botId, event),
+        onProviderLogin: (providerId, loginState, extra) => {
+          core.bus.emit({
+            type: "provider.login",
+            botId,
+            providerId,
+            loginState,
+            ...(extra?.authUrl ? { authUrl: extra.authUrl } : {}),
+            ...(extra?.instructions ? { instructions: extra.instructions } : {}),
+          });
+        },
+        taskDefs,
+      });
+      const handle: BotHandle = { id: botId, dir, runtime };
+      core.handles.set(botId, handle);
+      try {
+        handle.resumeResult = await runtime.resume();
+        await runtime.configureRoot({ modelRef: bot.modelRef, thinking: bot.thinking });
+        try {
+          const page = await runtime.listMessages({ limit: 30 });
+          const last = [...page.items]
+            .reverse()
+            .find((item) => (item.role === "user" || item.role === "bot") && (item.text.trim() !== "" || (item.attachments ?? []).length > 0));
+          if (last) {
+            const preview = messagePreview(last.text, last.attachments);
+            core.setLastMessage(botId, { text: preview, time: last.time, out: last.role === "user" });
+          }
+        } catch (error) {
+          logJson("warn", "core.initial_messages_failed", { botId, error: errMessage(error) });
+        }
+        return handle;
+      } catch (error) {
+        core.handles.delete(botId);
+        try {
+          await runtime.close();
+        } catch (closeError) {
+          logJson("warn", "core.close_failed_after_open_error", { botId, error: errMessage(closeError) });
+        }
+        throw error;
+      }
+    },
+
+    handleRuntimeEvent(botId: string, event: RuntimeEvent): void {
+      if (!core.handles.has(botId)) return;
+      if (event.type === "provider.login") return; // 由 onProviderLogin 统一发出
+      if (event.type === "message.append" || event.type === "message.done") {
+        const message = event.message;
+        // 只带附件的消息也更新侧栏预览，用文件名代替正文
+        const preview = messagePreview(message.text, message.attachments);
+        if (message.role !== "system" && preview !== "") {
+          core.setLastMessage(botId, {
+            text: preview,
+            time: message.time,
+            out: message.role === "user",
+          });
+        }
+      }
+      core.bus.emit(event as WatchEventPayload);
+    },
+
+    setLastMessage(botId: string, value: { text: string; time: string; out: boolean }): void {
+      const text =
+        value.text.length > PREVIEW_MAX_CHARS ? `${value.text.slice(0, PREVIEW_MAX_CHARS)}…` : value.text;
+      core.lastMessages.set(botId, { text, time: value.time, out: value.out });
+    },
+
+    /** 在占用数据目录之前确定本机身份（server.json 的 serverId），供 createApp 装配路由与 watch 使用 */
+    getServerId(): string {
+      return core.serverId;
+    },
+  };
+}

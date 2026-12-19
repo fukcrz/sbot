@@ -1,0 +1,212 @@
+/** Worker 目录：WorkerIndexDoc 的读取、状态推导、进度摘要与 Worker 元数据清理。 */
+import type { JsonValue } from "@earendil-works/chord/json";
+import type {
+  Conversation,
+  ConversationId,
+  Harness,
+  TaskGraph,
+  TaskId,
+  TaskRecord,
+} from "@earendil-works/pi-durable";
+import { LiveDoc } from "@earendil-works/pi-durable";
+import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import type { WorkerInfo } from "./types.ts";
+import { LIVE_DOC_KEY, ENTRY_KIND } from "./kinds.ts";
+import { extractAssistantText, firstModelMessage } from "./entries.ts";
+import { redact, type Logger } from "./log.ts";
+import {
+  WORKER_ANCHOR_NAME,
+  WorkerIndexDoc,
+  readLastAssistantText,
+  workerMetaMap,
+  type WorkerMeta,
+} from "./worker-task.ts";
+
+const ROOT = BACKGROUND_CONTEXT;
+
+const iso = (ms?: number) => new Date(ms ?? Date.now()).toISOString();
+
+function clip(text: string, max: number): string {
+  const trimmed = text.trim();
+  return trimmed.length > max ? `${trimmed.slice(0, max)}…` : trimmed;
+}
+
+export interface WorkerDirectoryHost {
+  /** Harness 未打开或已关闭时抛错 */
+  requireHarness(): Harness;
+  /** Bot 主会话（写入 Worker 元数据文档用）；未打开或已关闭时抛错 */
+  requireRoot(): Conversation;
+  /** 当前任务图快照（countActive 与 Worker 状态推导用） */
+  graph(): TaskGraph;
+  rootConversationId(): string;
+  isPendingDelete(conversationId: string): boolean;
+  logger: Logger;
+}
+
+export class WorkerDirectory {
+  constructor(private readonly host: WorkerDirectoryHost) {}
+
+  /** 属于 Bot 主会话、尚未结束的 Worker anchor 任务数 */
+  countActive(): number {
+    const rootId = this.host.rootConversationId();
+    let count = 0;
+    for (const node of Object.values(this.host.graph().tasks)) {
+      if (node.kind === WORKER_ANCHOR_NAME && String(node.conversationId) === rootId) count += 1;
+    }
+    return count;
+  }
+
+  async list(): Promise<WorkerInfo[]> {
+    const harness = this.host.requireHarness();
+    const workers = await this.workers(harness);
+    const infos: WorkerInfo[] = [];
+    for (const [conversationId, meta] of workers) {
+      if (this.host.isPendingDelete(conversationId)) continue;
+      infos.push(await this.infoOf(harness, meta));
+    }
+    infos.sort((a, b) => (b.lastActiveAt ?? "").localeCompare(a.lastActiveAt ?? ""));
+    return infos;
+  }
+
+  async get(conversationId: string): Promise<WorkerInfo | null> {
+    if (this.host.isPendingDelete(conversationId)) return null;
+    const harness = this.host.requireHarness();
+    const meta = await this.metaOf(conversationId);
+    if (!meta) return null;
+    return this.infoOf(harness, meta);
+  }
+
+  async metaOf(conversationId: string): Promise<WorkerMeta | null> {
+    const workers = await this.workers(this.host.requireHarness());
+    return workers.get(conversationId) ?? null;
+  }
+
+  async metaByTask(taskId: string): Promise<WorkerMeta | null> {
+    const workers = await this.workers(this.host.requireHarness());
+    for (const meta of workers.values()) {
+      if (meta.anchorTaskId === taskId) return meta;
+    }
+    return null;
+  }
+
+  /** 读取 Worker 会话最后一条 assistant 文本（供 Worker anchor 任务汇总结果） */
+  async lastAnswer(workerId: string): Promise<string | undefined> {
+    const harness = this.host.requireHarness();
+    const conv = await harness.conversation(Number(workerId) as unknown as ConversationId, ROOT);
+    return readLastAssistantText(conv, ROOT);
+  }
+
+  /** 删除 Worker 成功后，从 WorkerIndexDoc 移除其元数据（失败只记日志） */
+  async dropMeta(conversationId: string): Promise<void> {
+    await this.host
+      .requireRoot()
+      .commit(async (tx) => {
+        const draft = await tx.doc(WorkerIndexDoc);
+        const workers = { ...((draft.workers ?? {}) as Record<string, JsonValue>) };
+        delete workers[conversationId];
+        draft.workers = workers;
+      }, ROOT)
+      .catch((err) => this.host.logger.warn("failed to drop worker meta", { conversationId, error: err }));
+  }
+
+  private async workers(harness: Harness): Promise<Map<string, WorkerMeta>> {
+    const doc = await harness.snapshot(WorkerIndexDoc, ROOT);
+    return workerMetaMap(doc);
+  }
+
+  private async infoOf(harness: Harness, meta: WorkerMeta): Promise<WorkerInfo> {
+    let status: WorkerInfo["status"] = "idle";
+    let lastActiveAt: string | undefined = meta.updatedAt;
+    let taskId: string | undefined;
+    if (meta.anchorTaskId) {
+      taskId = meta.anchorTaskId;
+      const rec = await harness
+        .getTask(Number(meta.anchorTaskId) as unknown as TaskId, ROOT)
+        .catch(() => undefined as TaskRecord<JsonValue, JsonValue, unknown> | undefined);
+      if (rec) {
+        lastActiveAt = iso(rec.endedAt ?? rec.startedAt);
+        if (rec.state.status === "terminal") {
+          const outcome = rec.state.outcome?.status;
+          if (outcome === "completed") status = meta.lastStatus === "failed" ? "failed" : "completed";
+          else if (outcome === "aborted") status = "aborted";
+          else status = "failed";
+        } else {
+          const node = this.host.graph().tasks[meta.anchorTaskId];
+          const nodeStatus = node?.state.status;
+          // anchor 任务在 Worker 提交消息后即 park，不能反映 Worker 是否在跑：以 Worker 会话自身的 run/generation 为准。
+          const workerLive = await harness
+            .snapshot(LiveDoc, Number(meta.conversationId) as unknown as ConversationId, ROOT)
+            .catch(() => undefined);
+          const workerBusy = !!workerLive?.run || !!workerLive?.generation;
+          if (workerBusy) status = "running";
+          else if (nodeStatus === "sleeping" || nodeStatus === "waiting") status = "sleeping";
+          else status = "running";
+        }
+      } else if (meta.lastStatus === "failed") status = "failed";
+      else if (meta.lastStatus === "completed") status = "completed";
+    } else if (meta.lastStatus === "failed") status = "failed";
+    else if (meta.lastStatus === "completed") status = "completed";
+    const progress =
+      status === "running" || status === "sleeping" ? await this.progressOf(meta.conversationId) : undefined;
+    return {
+      conversationId: meta.conversationId,
+      ...(taskId ? { taskId } : {}),
+      title: meta.title,
+      status,
+      ...(lastActiveAt ? { lastActiveAt } : {}),
+      ...(meta.cwd ? { cwd: meta.cwd } : {}),
+      ...(progress ? { progress } : {}),
+    };
+  }
+
+  /**
+   * 一句话进度：当前轮次、正在执行的工具、最近一段输出。全部来自 `pi.live` 与近期 entry，只读。
+   * 内容硬截断，供 Bot 直接读，不需要再做加工。
+   */
+  private async progressOf(conversationId: string): Promise<string | undefined> {
+    const harness = this.host.requireHarness();
+    const parts: string[] = [];
+    try {
+      const live = await harness.snapshot(LiveDoc, Number(conversationId) as unknown as ConversationId, ROOT);
+      if (live?.run) parts.push(`轮次 ${live.run.turns}`);
+      const slots = live?.tools ?? [];
+      const active = slots.filter(
+        (slot) =>
+          slot.status === "pending" || slot.status === "running" || slot.status === "sleeping" || slot.status === "waiting",
+      );
+      if (active.length > 0) {
+        const labels = active.map((slot) => {
+          const state =
+            slot.status === "sleeping" || slot.status === "waiting"
+              ? "等待中"
+              : slot.status === "pending"
+                ? "未开始"
+                : "执行中";
+          return `${slot.name}（${state}）`;
+        });
+        parts.push(`正在执行 ${labels.join("、")}`);
+        const output = active.map((slot) => slot.output ?? "").find((text) => text.trim() !== "");
+        if (output) parts.push(`输出：${clip(output, 200)}`);
+      }
+      if (slots.length > 0 && active.length === 0) parts.push(`本轮 ${slots.length} 个工具调用已完成`);
+      if (live?.runFailure) parts.push(`上次运行失败：${redact(live.runFailure.reason)}`);
+    } catch {
+      /* 快照不可用时只报状态 */
+    }
+    try {
+      const conv = await harness.conversation(Number(conversationId) as unknown as ConversationId, ROOT);
+      if (conv) {
+        const page = await conv.entries({ order: "descending" }, 12, undefined, ROOT);
+        const said = page.items
+          .filter((entry) => entry.kind === ENTRY_KIND.assistant)
+          .map((entry) => extractAssistantText(firstModelMessage(entry)))
+          .find((text) => text.trim() !== "");
+        if (said) parts.push(`最近一句：${clip(said, 160)}`);
+      }
+    } catch {
+      /* ignore */
+    }
+    if (parts.length === 0) return undefined;
+    return clip(parts.join(" · "), 400);
+  }
+}

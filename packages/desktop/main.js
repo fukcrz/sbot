@@ -1,6 +1,5 @@
 import { app, BrowserWindow, Menu, shell } from "electron";
 import { spawn } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -112,26 +111,6 @@ function createWindow() {
   return mainWindow;
 }
 
-async function runTestCapture(win) {
-  await new Promise((resolve) => {
-    if (!win.webContents.isLoading()) return resolve();
-    win.webContents.once("did-finish-load", resolve);
-  });
-  await new Promise((r) => setTimeout(r, 2500));
-  const dir = path.join(repoRoot, ".tmp", "desktop");
-  mkdirSync(dir, { recursive: true });
-  const image = await win.webContents.capturePage();
-  const shot = path.join(dir, "shot.png");
-  writeFileSync(shot, image.toPNG());
-  logDesktop("test.capture", { shot });
-  const title = await win.webContents.executeJavaScript("document.title");
-  const bots = await win.webContents.executeJavaScript(
-    "fetch('/api/bots').then(r => r.json()).then(x => Array.isArray(x) ? x.length : -1).catch(() => -2)",
-  );
-  logDesktop("test.summary", { title, bots });
-  logDesktop("DESKTOP_OK", { shot, title, bots });
-}
-
 const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) {
   app.quit();
@@ -148,7 +127,9 @@ if (!gotLock) {
       await startBackend();
       const win = createWindow();
       if (testMode) {
-        await runTestCapture(win);
+        // 自检截图模式：按需加载，正常启动不加载这段代码
+        const { runTestCapture } = await import("./capture.js");
+        await runTestCapture(win, { repoRoot, logDesktop });
         app.exit(0);
       }
     } catch (error) {

@@ -1,54 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { useAppStore, currentBot, panelTitles } from "../../store/appStore";
-import {
-  HomePanel,
-  DefinitionPanel,
-  ModelsPanel,
-  ProviderPanel,
-} from "./BotPanels";
-import {
-  MemoryPanel,
-  SkillsPanel,
-  SkillFilesPanel,
-  RoutinesPanel,
-  HeartbeatPanel,
-} from "./KnowledgePanels";
-import { InheritPanel, TransferPanel } from "./TransferPanels";
-import { UsagePanel } from "./UsagePanel";
+import { useAppStore, currentBot } from "../../store/appStore";
+import { PANEL_DEFS } from "./registry";
 import { Icon } from "../../components/Icon";
-
-function PanelContent({ panelKey }: { panelKey: string }) {
-  switch (panelKey) {
-    case "home":
-      return <HomePanel />;
-    case "soul":
-      return <DefinitionPanel field="soul" />;
-    case "rules":
-      return <DefinitionPanel field="rules" />;
-    case "models":
-      return <ModelsPanel />;
-    case "provider":
-      return <ProviderPanel />;
-    case "memory":
-      return <MemoryPanel />;
-    case "skills":
-      return <SkillsPanel />;
-    case "skillFiles":
-      return <SkillFilesPanel />;
-    case "routines":
-      return <RoutinesPanel />;
-    case "heartbeat":
-      return <HeartbeatPanel />;
-    case "inherit":
-      return <InheritPanel />;
-    case "transfer":
-      return <TransferPanel />;
-    case "usage":
-      return <UsagePanel />;
-    default:
-      return null;
-  }
-}
 
 export function Panel() {
   const path = useAppStore((s) => s.panelPath);
@@ -102,6 +55,7 @@ export function Panel() {
   }, [key, bot?.id]);
 
   if (!key) return <aside id="panel" hidden />;
+  const def = PANEL_DEFS[key];
   return (
     <aside
       id="panel"
@@ -118,14 +72,14 @@ export function Panel() {
           <Icon name="chevron-left" />
         </button>
         <strong className="grow" id="panelTitle">
-          {panelTitles[key]}
+          {def.title}
         </strong>
         <button className="ib" title="关闭详情" onClick={closePanel}>
           <Icon name="x" />
         </button>
       </header>
       <div id="panelBody" ref={bodyRef}>
-        <PanelContent panelKey={key} />
+        {def.render()}
       </div>
     </aside>
   );
