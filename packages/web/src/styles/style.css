@@ -1804,9 +1804,10 @@ footer {
   z-index: 2;
   height: 60px;
   padding: 0 18px;
-  border-bottom: 0;
+  border-bottom: 1px solid #ffffff14;
   gap: 12px;
-  background: linear-gradient(to bottom, #0000008c, transparent);
+  background: color-mix(in srgb, #0b0b0d 88%, transparent);
+  backdrop-filter: blur(14px) saturate(120%);
 }
 #viewer .viewerName {
   overflow: hidden;
@@ -1870,15 +1871,20 @@ footer {
 }
 #viewer .viewerStage.text {
   align-items: flex-start;
-  padding: 78px 32px 30px;
-}
-#viewer .viewerText {
-  width: min(920px, 100%);
-  max-height: 100%;
-  margin: 0 auto;
+  outline: none;
+  padding: 0;
+  overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 44px 56px 80px;
+  scroll-padding-top: 76px;
+  scrollbar-width: thin;
+  scrollbar-color: #ffffff26 transparent;
+}
+#viewer .viewerText {
+  flex: none;
+  width: min(920px, calc(100% - 64px));
+  margin: 88px auto 48px;
+  padding: 48px 56px 72px;
   border: 1px solid var(--line);
   border-radius: 18px;
   background: var(--card);
@@ -1891,15 +1897,15 @@ footer {
   line-height: 1.8;
   text-align: left;
   overflow-wrap: anywhere;
-  scrollbar-width: thin;
-  scrollbar-color: color-mix(in srgb, var(--ink) 22%, transparent) transparent;
   user-select: text;
 }
 #viewer .viewerText.status {
   display: flex;
   align-items: center;
   gap: 8px;
+  margin: 22vh auto 0;
   padding: 14px 24px;
+  border-radius: 999px;
   color: var(--muted);
   font-size: 13px;
   text-align: center;
@@ -2091,15 +2097,19 @@ footer {
     height: 34px;
   }
   #viewer .viewerStage.text {
-    padding: 66px 10px 12px;
+    padding: 0;
   }
   #viewer .viewerText {
+    width: calc(100% - 20px);
+    margin: 72px auto 16px;
     padding: 24px 18px 44px;
     border-radius: 14px;
     font-size: 14.5px;
     line-height: 1.75;
   }
   #viewer .viewerText.status {
+    width: auto;
+    margin: 24vh auto 0;
     padding: 12px 20px;
     font-size: 13px;
   }

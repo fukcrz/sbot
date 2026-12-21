@@ -31,6 +31,7 @@ function ViewerDialog() {
   useEffect(() => {
     const dialog = dialogRef.current;
     if (dialog && !dialog.open) dialog.showModal();
+    if (kind === "text") stageRef.current?.focus({ preventScroll: true });
     return () => {
       videoRef.current?.pause();
       audioRef.current?.pause();
