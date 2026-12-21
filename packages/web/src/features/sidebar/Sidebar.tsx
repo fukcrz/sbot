@@ -3,6 +3,7 @@ import { useAppStore } from "../../store/appStore";
 import { formatTime, plainText } from "../../lib/utils";
 import { Avatar } from "../../components/Avatar";
 import { Icon } from "../../components/Icon";
+import { UpdateIndicator } from "../../components/UpdateIndicator";
 
 export function Sidebar() {
   const servers = useAppStore((s) => s.servers);
@@ -172,6 +173,7 @@ export function Sidebar() {
           ),
         ) && <div className="empty">没有匹配的 Bot</div>}
       </nav>
+      <UpdateIndicator />
       <button className="row account" title="设置" onClick={openSettings}>
         <span className="grow">设置</span>
         <Icon name="settings" />

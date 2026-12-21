@@ -1,6 +1,6 @@
 import { app, BrowserWindow, Menu, Notification, Tray, dialog, ipcMain, nativeImage, nativeTheme, session, shell } from "electron";
 import { spawn } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import electronUpdater from "electron-updater";
@@ -27,7 +27,7 @@ let updateWindow = null;
 let tray = null;
 let isQuitting = false;
 let trayHintShown = false;
-let updateState = { state: "idle", progress: 0, version: "" };
+let updateState = { state: "idle", progress: 0, version: "", notes: "" };
 let updateFlowStarted = false;
 let updaterConfigured = false;
 let downloadPrefs = { path: "下载", ask: true };
@@ -246,8 +246,64 @@ function createWindow() {
 }
 
 function pushUpdateState() {
-  if (updateWindow && !updateWindow.isDestroyed()) {
-    updateWindow.webContents.send("update:status", updateState);
+  for (const win of [updateWindow, mainWindow]) {
+    if (win && !win.isDestroyed()) win.webContents.send("update:status", updateState);
+  }
+}
+
+function normalizeReleaseNotes(notes) {
+  if (typeof notes === "string") return notes.trim();
+  if (Array.isArray(notes)) {
+    return notes
+      .map((item) => (typeof item?.note === "string" ? item.note.trim() : ""))
+      .filter(Boolean)
+      .join("\n\n");
+  }
+  return "";
+}
+
+function updaterCacheDir() {
+  try {
+    const yml = readFileSync(path.join(process.resourcesPath, "app-update.yml"), "utf8");
+    const name = /^updaterCacheDirName:\s*(.+)$/m.exec(yml)?.[1]?.trim().replace(/^["']|["']$/g, "");
+    if (name) return path.join(app.getPath("cache"), name);
+  } catch {
+    // 读不到 app-update.yml 时不做缓存校验
+  }
+  return "";
+}
+
+// 缓存里的 installer.exe 只有确实对应当前已安装版本时才能用于差分下载。
+// 手动安装或换过安装包时旧缓存与已安装版本不一致，差分拼装会在下载中途校验失败并整包重下，
+// 进度从 40%+ 掉回 1%；这里提前清掉对不上的缓存，让更新从一开始就走整包下载。
+function sanitizeUpdaterCache() {
+  const dir = updaterCacheDir();
+  if (!dir) return;
+  const markerFile = path.join(dir, "installed-version");
+  let marker = "";
+  try {
+    marker = readFileSync(markerFile, "utf8").trim();
+  } catch {
+    // 首次启动没有标记文件
+  }
+  const current = app.getVersion();
+  if (marker === current) return;
+  const cachedInstaller = path.join(dir, "installer.exe");
+  if (existsSync(cachedInstaller)) {
+    for (const target of [cachedInstaller, path.join(dir, "current.blockmap"), path.join(dir, "pending")]) {
+      try {
+        rmSync(target, { recursive: true, force: true });
+      } catch (error) {
+        logDesktop("update.cache_clear_failed", { target, error: String(error) });
+      }
+    }
+    logDesktop("update.cache_cleared", { marker, current, dir });
+  }
+  try {
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(markerFile, current);
+  } catch (error) {
+    logDesktop("update.marker_failed", { error: String(error) });
   }
 }
 
@@ -256,8 +312,8 @@ function ensureUpdateWindow() {
     return updateWindow;
   }
   updateWindow = new BrowserWindow({
-    width: 400,
-    height: 440,
+    width: 420,
+    height: 560,
     frame: false,
     resizable: false,
     maximizable: false,
@@ -308,6 +364,7 @@ function setupUpdater() {
   }
   if (updaterConfigured) return;
   updaterConfigured = true;
+  sanitizeUpdaterCache();
   autoUpdater.autoDownload = true;
   autoUpdater.autoInstallOnAppQuit = true;
   autoUpdater.logger = {
@@ -320,9 +377,14 @@ function setupUpdater() {
   autoUpdater.on("update-not-available", () => logDesktop("update.not_available", { current: app.getVersion() }));
   autoUpdater.on("update-available", (info) => {
     updateFlowStarted = true;
-    updateState = { state: "downloading", progress: 0, version: info.version };
-    logDesktop("update.available", { version: info.version });
-    showUpdateWindow();
+    updateState = {
+      state: "downloading",
+      progress: 0,
+      version: info.version,
+      notes: normalizeReleaseNotes(info.releaseNotes),
+    };
+    logDesktop("update.available", { version: info.version, notes: updateState.notes });
+    pushUpdateState();
   });
   autoUpdater.on("download-progress", (progress) => {
     if (updateState.state !== "downloading") return;
@@ -330,15 +392,28 @@ function setupUpdater() {
     pushUpdateState();
   });
   autoUpdater.on("update-downloaded", (info) => {
-    updateState = { state: "ready", progress: 100, version: info.version };
+    updateState = {
+      state: "ready",
+      progress: 100,
+      version: info.version,
+      notes: normalizeReleaseNotes(info.releaseNotes) || updateState.notes,
+    };
+    const dir = updaterCacheDir();
+    if (dir) {
+      try {
+        writeFileSync(path.join(dir, "installed-version"), info.version);
+      } catch (error) {
+        logDesktop("update.marker_failed", { error: String(error) });
+      }
+    }
     logDesktop("update.downloaded", { version: info.version });
-    showUpdateWindow();
+    pushUpdateState();
   });
   autoUpdater.on("error", (err) => {
     logDesktop("update.error", { error: String(err?.stack || err) });
     if (!updateFlowStarted) return;
-    updateState = { state: "error", progress: updateState.progress, version: updateState.version };
-    showUpdateWindow();
+    updateState = { state: "error", progress: updateState.progress, version: updateState.version, notes: updateState.notes };
+    pushUpdateState();
   });
   setTimeout(() => {
     logDesktop("update.check_start", { current: app.getVersion() });
@@ -437,6 +512,9 @@ ipcMain.handle("window:is-maximized", (event) => {
 });
 
 ipcMain.handle("update:get-state", () => updateState);
+ipcMain.handle("update:show-window", () => {
+  showUpdateWindow();
+});
 ipcMain.handle("update:action", async () => {
   if (updateState.state === "ready") {
     logDesktop("update.install", { version: updateState.version });

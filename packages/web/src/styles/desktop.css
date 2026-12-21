@@ -33,3 +33,26 @@ html.desktopTitlebar #windowControls svg {
   width: 16px;
   height: 16px;
 }
+.updateEntry .line {
+  justify-content: space-between;
+  gap: 8px;
+}
+.updateEntry small {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.updateEntry .progress {
+  display: block;
+  height: 3px;
+  margin-top: 6px;
+  border-radius: 2px;
+  background: var(--line);
+  overflow: hidden;
+}
+.updateEntry .progress i {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--accent);
+  transition: width 0.2s linear;
+}

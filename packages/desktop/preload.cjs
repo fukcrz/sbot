@@ -25,4 +25,9 @@ contextBridge.exposeInMainWorld("sbotDesktop", {
   onNotificationClick: (callback) => {
     ipcRenderer.on("notification:click", (_event, botId) => callback(botId));
   },
+  updateGetState: () => ipcRenderer.invoke("update:get-state"),
+  updateShow: () => ipcRenderer.invoke("update:show-window"),
+  onUpdateStatus: (callback) => {
+    ipcRenderer.on("update:status", (_event, state) => callback(state));
+  },
 });

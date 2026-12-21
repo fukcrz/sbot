@@ -10,20 +10,22 @@ const repoRoot = path.resolve(__dirname, "../..");
 const pageUrl = pathToFileURL(path.join(__dirname, "update.html")).href;
 const outDir = path.join(repoRoot, ".tmp", "desktop");
 
+const sampleNotes = "自绘标题栏、托盘常驻、下载位置设置与桌面通知\n修复文本预览滚动容器与固定顶栏";
+
 const variants = [
-  { state: "downloading", progress: 98, theme: "light" },
-  { state: "ready", version: "1.13.1", theme: "light" },
-  { state: "error", theme: "light" },
-  { state: "downloading", progress: 98, theme: "dark" },
-  { state: "ready", version: "1.13.1", theme: "dark" },
-  { state: "error", theme: "dark" },
+  { state: "downloading", progress: 98, theme: "light", notes: sampleNotes },
+  { state: "ready", version: "1.13.1", theme: "light", notes: sampleNotes },
+  { state: "error", theme: "light", notes: sampleNotes },
+  { state: "downloading", progress: 98, theme: "dark", notes: sampleNotes },
+  { state: "ready", version: "1.13.1", theme: "dark", notes: sampleNotes },
+  { state: "error", theme: "dark", notes: sampleNotes },
 ];
 
 app.whenReady().then(async () => {
   mkdirSync(outDir, { recursive: true });
   const win = new BrowserWindow({
-    width: 1024,
-    height: 768,
+    width: 420,
+    height: 560,
     frame: false,
     show: false,
     webPreferences: { contextIsolation: true, nodeIntegration: false },
@@ -32,6 +34,7 @@ app.whenReady().then(async () => {
     const q = new URLSearchParams({ state: v.state, theme: v.theme });
     if (v.progress != null) q.set("progress", String(v.progress));
     if (v.version) q.set("version", v.version);
+    if (v.notes) q.set("notes", v.notes);
     win.setBackgroundColor(v.theme === "light" ? "#ffffff" : "#222222");
     await win.loadURL(`${pageUrl}?${q}`);
     await new Promise((r) => setTimeout(r, 900));

@@ -191,6 +191,13 @@ export interface DesktopNotification {
   body: string;
 }
 
+export interface DesktopUpdateState {
+  state: "idle" | "downloading" | "ready" | "error";
+  progress: number;
+  version: string;
+  notes: string;
+}
+
 export interface DesktopBridge {
   customTitlebar?: boolean;
   minimize?: () => void;
@@ -203,6 +210,9 @@ export interface DesktopBridge {
   getPathForFile?: (file: File) => string | undefined;
   setDownloadPrefs?: (prefs: { path: string; ask: boolean }) => void;
   chooseDownloadDir?: () => Promise<string>;
+  updateGetState?: () => Promise<DesktopUpdateState>;
+  updateShow?: () => Promise<void>;
+  onUpdateStatus?: (callback: (state: DesktopUpdateState) => void) => void;
 }
 
 declare global {

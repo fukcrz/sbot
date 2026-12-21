@@ -1,12 +1,14 @@
-// 更新页状态由宿主通过 IPC 驱动；预览时用 URL 参数 ?state=&progress=&version=&theme=
+// 更新页状态由宿主通过 IPC 驱动；预览时用 URL 参数 ?state=&progress=&version=&notes=&theme=
 const root = document.querySelector(".update");
 const el = (selector) => root.querySelector(selector);
 let currentState = "downloading";
 
-window.updateView = ({ state = "downloading", progress = 0, version = "" } = {}) => {
+window.updateView = ({ state = "downloading", progress = 0, version = "", notes = "" } = {}) => {
   currentState = state;
   root.dataset.state = state;
   const fill = el(".fill");
+  el(".notes").textContent = typeof notes === "string" ? notes : "";
+  root.dataset.notes = el(".notes").textContent.trim() ? "true" : "false";
   if (state === "downloading") {
     el(".title").textContent = "正在更新 Sbot";
     fill.style.width = `${progress}%`;
@@ -31,6 +33,7 @@ window.updateView({
   state: params.get("state") || "downloading",
   progress: Number(params.get("progress") || 0),
   version: params.get("version") || "",
+  notes: params.get("notes") || "",
 });
 
 const desktopUpdate = window.sbotUpdate;
