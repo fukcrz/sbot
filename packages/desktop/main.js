@@ -263,7 +263,7 @@ ipcMain.handle("update:get-state", () => updateState);
 ipcMain.handle("update:action", async () => {
   if (updateState.state === "ready") {
     logDesktop("update.install", { version: updateState.version });
-    autoUpdater.quitAndInstall(false, true);
+    autoUpdater.quitAndInstall(true, true);
     return;
   }
   if (updateState.state === "error") {
