@@ -29,6 +29,7 @@ export function ViewerText({ item }: { item: PreviewItem }) {
   if (state.status !== "ready") {
     return (
       <div className="viewerText status">
+        {state.status === "loading" && <span className="viewerSpinner" />}
         {state.status === "loading" ? "加载中" : "加载失败"}
       </div>
     );
