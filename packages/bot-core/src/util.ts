@@ -146,6 +146,15 @@ export function isFile(p: string): boolean {
   }
 }
 
+const TEXT_EXT_RE = /\.(md|markdown|mdx|txt|log|json|jsonc|json5|csv|tsv|ya?ml|toml|xml|ini|conf|cfg|env|properties|html?|css|scss|less|m?js|cjs|jsx|tsx?|py|rb|go|rs|java|kt|c|cc|cpp|h|hpp|cs|php|sh|bash|zsh|bat|cmd|ps1|sql|graphql|gql|vue|svelte|diff|patch)$/i;
+const TEXT_NAME_RE = /^(dockerfile|makefile|license|authors|changelog)$/i;
+
+/** 文本类文件：Markdown、纯文本、配置与源码等，供前端直接预览内容 */
+export function isTextFileName(name: string): boolean {
+  const base = path.basename(name);
+  return TEXT_EXT_RE.test(base) || TEXT_NAME_RE.test(base) || /^\.(gitignore|gitattributes|editorconfig|env)$/i.test(base);
+}
+
 export function classifyKind(name: string, mime?: string): string {
   const ext = path.extname(name).toLowerCase();
   if (mime?.startsWith("image/")) return "image";
@@ -157,9 +166,7 @@ export function classifyKind(name: string, mime?: string): string {
   if (ext === ".mp4" || ext === ".webm" || ext === ".mov" || ext === ".mkv") return "video";
   if (ext === ".mp3" || ext === ".wav" || ext === ".ogg" || ext === ".m4a" || ext === ".flac") return "audio";
   if (ext === ".pdf") return "pdf";
-  if (ext === ".md" || ext === ".txt" || ext === ".json" || ext === ".ts" || ext === ".js" || ext === ".py" || ext === ".html" || ext === ".css") {
-    return "text";
-  }
+  if (isTextFileName(name) || mime?.startsWith("text/")) return "text";
   return "file";
 }
 

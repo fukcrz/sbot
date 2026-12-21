@@ -62,7 +62,7 @@ function ViewerDialog() {
         <a
           className="ib"
           download={item.name || ""}
-          title="保存图片"
+          title={kind === "image" ? "保存图片" : "保存文件"}
           href={item.url}
         >
           <Icon name="download" />

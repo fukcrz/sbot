@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Icon, type IconName } from "../../components/Icon";
 import { Avatar } from "../../components/Avatar";
 import { Markdown } from "./Markdown";
-import { formatDateTime } from "../../lib/utils";
+import { formatDateTime, isTextFileName } from "../../lib/utils";
 import type {
   Attachment,
   Bot,
@@ -95,6 +95,18 @@ function MessageAttachments({
             className="row file"
             onClick={() =>
               onOpen([{ url: att.url, kind: "pdf", name: att.name }], 0)
+            }
+          >
+            <Icon name="file-text" />
+            <span className="grow">{att.name}</span>
+            <Icon name="eye" />
+          </button>
+        ) : att.url && (att.kind === "text" || isTextFileName(att.name || "")) ? (
+          <button
+            key={att.id || index}
+            className="row file"
+            onClick={() =>
+              onOpen([{ url: att.url!, kind: "text", name: att.name }], 0)
             }
           >
             <Icon name="file-text" />

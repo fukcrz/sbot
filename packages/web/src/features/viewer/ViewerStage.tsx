@@ -1,6 +1,7 @@
 import type { RefObject } from "react";
 import type { PreviewItem } from "../../types";
 import type { ViewState } from "./useViewTransform";
+import { ViewerText } from "./ViewerText";
 
 export function ViewerStage({
   item,
@@ -66,6 +67,7 @@ export function ViewerStage({
         hidden={kind !== "pdf"}
         src={kind === "pdf" ? item.url : undefined}
       />
+      {kind === "text" && <ViewerText item={item} />}
     </div>
   );
 }

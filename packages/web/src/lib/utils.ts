@@ -77,11 +77,25 @@ export function formatFileSize(bytes: number): string {
   return `${(kb / 1024).toFixed(1)} MB`;
 }
 
+const TEXT_EXT_RE = /\.(md|markdown|mdx|txt|log|json|jsonc|json5|csv|tsv|ya?ml|toml|xml|ini|conf|cfg|env|properties|html?|css|scss|less|m?js|cjs|jsx|tsx?|py|rb|go|rs|java|kt|c|cc|cpp|h|hpp|cs|php|sh|bash|zsh|bat|cmd|ps1|sql|graphql|gql|vue|svelte|diff|patch)$/i;
+const TEXT_NAME_RE = /^(dockerfile|makefile|license|authors|changelog)$/i;
+
+/** 文本类文件：Markdown、纯文本、配置与源码等，发送前和消息里都可直接预览 */
+export function isTextFileName(name: string): boolean {
+  const base = name.split(/[\\/]/).pop() || name;
+  return (
+    TEXT_EXT_RE.test(base) ||
+    TEXT_NAME_RE.test(base) ||
+    /^\.(gitignore|gitattributes|editorconfig|env)$/i.test(base)
+  );
+}
+
 export function fileKind(f: File): string | null {
   if (f.type.startsWith("image/")) return "image";
   if (f.type.startsWith("video/")) return "video";
   if (f.type.startsWith("audio/")) return "audio";
   if (f.type === "application/pdf" || /\.pdf$/i.test(f.name)) return "pdf";
+  if (f.type.startsWith("text/") || isTextFileName(f.name)) return "text";
   return null;
 }
 
@@ -90,6 +104,7 @@ export function kindFromName(name: string): string {
   if (/\.(mp4|webm|mov|mkv|m4v)$/i.test(name)) return "video";
   if (/\.(mp3|wav|ogg|m4a|flac|aac)$/i.test(name)) return "audio";
   if (/\.pdf$/i.test(name)) return "pdf";
+  if (isTextFileName(name)) return "text";
   return "file";
 }
 
