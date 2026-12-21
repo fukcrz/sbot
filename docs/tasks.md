@@ -42,10 +42,10 @@
 
 ## 桌面打包与自动更新
 
-- [ ] esbuild 打包主进程与后端（含 knowledge 资源）
-- [ ] electron-builder Windows NSIS 安装包与 latest.yml
-- [ ] electron-updater 启动静默检查、下载进度、更新并重启
-- [ ] GitHub Actions v* tag 发布公开 Release
-- [ ] 发版脚本与版本号校验
-- [ ] 本地实际安装包验证与跨版本自动更新验证
-- [ ] 文档同步（README、desktop README、客户端自动更新方案、验证记录）
+- [x] esbuild 打包主进程与后端（含 knowledge 资源）
+- [x] electron-builder Windows NSIS 安装包与 latest.yml
+- [x] electron-updater 启动静默检查、下载进度、更新并重启
+- [x] GitHub Actions v* tag 发布公开 Release
+- [x] 发版脚本与版本号校验
+- [x] 本地实际安装包验证与跨版本自动更新验证
+- [x] 文档同步（README、desktop README、客户端自动更新方案、验证记录）
