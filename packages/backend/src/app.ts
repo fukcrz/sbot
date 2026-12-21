@@ -17,7 +17,7 @@ import { PrefsStore } from "./prefs.ts";
 import { ServerRegistry } from "./serverRegistry.ts";
 import { listServerViews, registerServerRoutes } from "./serverRoutes.ts";
 
-export const VERSION = process.env.SBOT_VERSION || "0.1.3";
+export const VERSION = process.env.SBOT_VERSION || "0.1.4";
 export const DEFAULT_PORT = 37459;
 export const DEFAULT_HOST = "127.0.0.1";
 // 以源码位置为准定位默认数据目录与 web dist，不依赖进程 cwd（npm workspace 脚本的 cwd 是包目录）
