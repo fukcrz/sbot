@@ -321,6 +321,8 @@ export interface UsageBucket {
   label: string;
   input: number;
   output: number;
+  cacheRead: number;
+  cacheWrite: number;
 }
 
 export interface UsageModelRow {
@@ -328,6 +330,8 @@ export interface UsageModelRow {
   model: string;
   input: number;
   output: number;
+  cacheRead: number;
+  cacheWrite: number;
   requests: number;
 }
 
@@ -335,6 +339,8 @@ export interface UsageSummary {
   range: UsageRange;
   input: number;
   output: number;
+  cacheRead: number;
+  cacheWrite: number;
   unknownRequests: number;
   requests: number;
   series: UsageBucket[];

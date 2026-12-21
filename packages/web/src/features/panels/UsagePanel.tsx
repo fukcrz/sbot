@@ -108,7 +108,10 @@ export function UsagePanel() {
   const bottom = 28;
   const plotWidth = width - left - right;
   const plotHeight = height - top - bottom;
-  const max = Math.max(...series.map((item) => item.input + item.output), 1);
+  const max = Math.max(
+    ...series.map((item) => item.input + item.output + item.cacheRead + item.cacheWrite),
+    1,
+  );
   const yMax = niceMax(max);
   const slot = plotWidth / Math.max(series.length, 1);
   const barWidth = Math.max(2.5, Math.min(18, slot * 0.56));
@@ -118,6 +121,15 @@ export function UsagePanel() {
       : series.length <= 12
         ? 2
         : Math.ceil(series.length / 7);
+  const promptTotal = summary.input + summary.cacheRead + summary.cacheWrite;
+  const hitRate =
+    promptTotal > 0 ? Math.round((summary.cacheRead / promptTotal) * 100) : null;
+  const segments = [
+    { key: "input", label: "输入", fill: "url(#usageInput)" },
+    { key: "cacheRead", label: "缓存读取", fill: "url(#usageCacheRead)" },
+    { key: "cacheWrite", label: "缓存写入", fill: "url(#usageCacheWrite)" },
+    { key: "output", label: "输出", fill: "url(#usageOutput)" },
+  ] as const;
 
   return (
     <>
@@ -132,6 +144,15 @@ export function UsagePanel() {
           <strong>{formatToken(summary.output)}</strong>
         </div>
         <div>
+          <small>缓存读取</small>
+          <strong>{formatToken(summary.cacheRead)}</strong>
+          <em className="usageRate">命中率 {hitRate === null ? "—" : `${hitRate}%`}</em>
+        </div>
+        <div>
+          <small>缓存写入</small>
+          <strong>{formatToken(summary.cacheWrite)}</strong>
+        </div>
+        <div>
           <small>用量未知</small>
           <strong>{summary.unknownRequests} 次</strong>
         </div>
@@ -140,14 +161,12 @@ export function UsagePanel() {
         <div className="usageSectionHead">
           <h3>{chartTitle}</h3>
           <div className="usageLegend">
-            <span>
-              <i />
-              输入
-            </span>
-            <span>
-              <i />
-              输出
-            </span>
+            {segments.map((segment) => (
+              <span key={segment.key}>
+                <i className={`usageDot usageDot-${segment.key}`} />
+                {segment.label}
+              </span>
+            ))}
           </div>
         </div>
         <svg
@@ -160,6 +179,14 @@ export function UsagePanel() {
             <linearGradient id="usageInput" x1="0" y1="0" x2="0" y2="1">
               <stop offset="0" stopColor="#58d1b5" />
               <stop offset="1" stopColor="#2b9d86" />
+            </linearGradient>
+            <linearGradient id="usageCacheRead" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stopColor="#7ab8ff" />
+              <stop offset="1" stopColor="#3c7fd9" />
+            </linearGradient>
+            <linearGradient id="usageCacheWrite" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stopColor="#bda4ff" />
+              <stop offset="1" stopColor="#7f5fd6" />
             </linearGradient>
             <linearGradient id="usageOutput" x1="0" y1="0" x2="0" y2="1">
               <stop offset="0" stopColor="#ffc86d" />
@@ -181,38 +208,36 @@ export function UsagePanel() {
           })}
           {series.map((item, index) => {
             const x = left + slot * index + (slot - barWidth) / 2;
-            const total = item.input + item.output;
+            const total =
+              item.input + item.output + item.cacheRead + item.cacheWrite;
             const totalHeight = (total / yMax) * plotHeight;
-            const inputHeight = total ? (item.input / total) * totalHeight : 0;
-            const outputHeight = totalHeight - inputHeight;
             const baseY = top + plotHeight;
-            const inputY = baseY - inputHeight;
-            const outputY = inputY - outputHeight;
             const showLabel =
               index % labelEvery === 0 || index === series.length - 1;
+            let cursorY = baseY;
             return (
               <g key={item.label + index}>
-                <title>{`${item.label} · 输入 ${formatToken(item.input)} · 输出 ${formatToken(item.output)}`}</title>
-                {total ? (
-                  <>
-                    <rect
-                      x={x}
-                      y={inputY}
-                      width={barWidth}
-                      height={Math.max(1, inputHeight)}
-                      rx={Math.min(3, barWidth / 2)}
-                      fill="url(#usageInput)"
-                    />
-                    <rect
-                      x={x}
-                      y={outputY}
-                      width={barWidth}
-                      height={Math.max(1, outputHeight)}
-                      rx={Math.min(2, barWidth / 2)}
-                      fill="url(#usageOutput)"
-                    />
-                  </>
-                ) : null}
+                <title>{`${item.label} · 输入 ${formatToken(item.input)} · 缓存读取 ${formatToken(item.cacheRead)} · 缓存写入 ${formatToken(item.cacheWrite)} · 输出 ${formatToken(item.output)}`}</title>
+                {total
+                  ? segments.map((segment) => {
+                      const value = item[segment.key];
+                      if (!value) return null;
+                      const segmentHeight = (value / total) * totalHeight;
+                      const y = cursorY - segmentHeight;
+                      cursorY = y;
+                      return (
+                        <rect
+                          key={segment.key}
+                          x={x}
+                          y={y}
+                          width={barWidth}
+                          height={Math.max(1, segmentHeight)}
+                          rx={Math.min(2.5, barWidth / 2)}
+                          fill={segment.fill}
+                        />
+                      );
+                    })
+                  : null}
                 {showLabel && (
                   <text
                     x={x + barWidth / 2}
@@ -250,10 +275,13 @@ export function UsagePanel() {
               <span className="grow">
                 {usageModelLabel(bot, m.provider, m.model)}
                 <small>
-                  输入 {formatToken(m.input)} · 输出 {formatToken(m.output)}
+                  输入 {formatToken(m.input)} · 缓存读 {formatToken(m.cacheRead)} ·
+                  缓存写 {formatToken(m.cacheWrite)} · 输出 {formatToken(m.output)}
                 </small>
               </span>
-              <strong>{formatToken(m.input + m.output)}</strong>
+              <strong>
+                {formatToken(m.input + m.output + m.cacheRead + m.cacheWrite)}
+              </strong>
             </div>
           ))
         ) : (

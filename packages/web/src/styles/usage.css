@@ -13,16 +13,24 @@
 }
 .usageTotals {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   border-block: 1px solid var(--line);
 }
 .usageTotals > div {
   min-width: 0;
-  padding: 14px 10px 14px 2px;
-}
-.usageTotals > div + div {
-  padding-left: 12px;
+  padding: 13px 10px 13px 12px;
   border-left: 1px solid var(--line);
+}
+.usageTotals > div:nth-child(-n + 3) {
+  grid-column: span 2;
+}
+.usageTotals > div:nth-child(n + 4) {
+  grid-column: span 3;
+  border-top: 1px solid var(--line);
+}
+.usageTotals > div:nth-child(3n + 1) {
+  padding-left: 2px;
+  border-left: 0;
 }
 .usageTotals small {
   margin: 0 0 5px;
@@ -32,6 +40,14 @@
   overflow-wrap: anywhere;
   font-size: 19px;
   font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.usageTotals .usageRate {
+  display: block;
+  margin-top: 3px;
+  color: var(--muted);
+  font-size: 11px;
+  font-style: normal;
   font-variant-numeric: tabular-nums;
 }
 .usageSection {
@@ -88,7 +104,16 @@
   border-radius: 50%;
   background: #45b59a;
 }
-.usageLegend span + span i {
+.usageLegend .usageDot-input {
+  background: #45b59a;
+}
+.usageLegend .usageDot-cacheRead {
+  background: #5b9bea;
+}
+.usageLegend .usageDot-cacheWrite {
+  background: #9a7de6;
+}
+.usageLegend .usageDot-output {
   background: #e5a142;
 }
 .usageRow {
@@ -117,9 +142,10 @@
   }
   .usageTotals > div {
     padding-right: 6px;
-  }
-  .usageTotals > div + div {
     padding-left: 8px;
+  }
+  .usageTotals > div:nth-child(3n + 1) {
+    padding-left: 2px;
   }
   .usageTotals strong {
     font-size: 16px;

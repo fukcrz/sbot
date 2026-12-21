@@ -150,9 +150,15 @@ export class UsageStore {
     const { start, end, buckets } = rangeWindow(range, now, this.records.values());
     const bucketIndex = new Map<string, number>();
     buckets.forEach((b, i) => bucketIndex.set(b.key, i));
-    const series: UsageBucket[] = buckets.map((b) => ({ label: b.label, input: 0, output: 0 }));
+    const series: UsageBucket[] = buckets.map((b) => ({
+      label: b.label,
+      input: 0,
+      output: 0,
+      cacheRead: 0,
+      cacheWrite: 0,
+    }));
     const models = new Map<string, UsageModelRow>();
-    const totals = { input: 0, output: 0, unknownRequests: 0, requests: 0 };
+    const totals = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, unknownRequests: 0, requests: 0 };
 
     for (const rec of this.records.values()) {
       const sent = Date.parse(rec.sentAt);
@@ -161,21 +167,37 @@ export class UsageStore {
       totals.requests += 1;
       const known = !!rec.usage && !allZero(rec.usage);
       if (!known || rec.unknown) totals.unknownRequests += 1;
-      const input = known ? rec.usage!.input : 0;
-      const output = known ? rec.usage!.output : 0;
+      const input = known ? rec.usage!.input ?? 0 : 0;
+      const output = known ? rec.usage!.output ?? 0 : 0;
+      const cacheRead = known ? rec.usage!.cacheRead ?? 0 : 0;
+      const cacheWrite = known ? rec.usage!.cacheWrite ?? 0 : 0;
       totals.input += input;
       totals.output += output;
+      totals.cacheRead += cacheRead;
+      totals.cacheWrite += cacheWrite;
 
       const idx = bucketIndex.get(bucketKeyFor(rec.sentAt, range));
       if (idx !== undefined) {
         series[idx].input += input;
         series[idx].output += output;
+        series[idx].cacheRead += cacheRead;
+        series[idx].cacheWrite += cacheWrite;
       }
 
       const modelKey = `${rec.provider}/${rec.model}`;
-      const row = models.get(modelKey) ?? { provider: rec.provider, model: rec.model, input: 0, output: 0, requests: 0 };
+      const row = models.get(modelKey) ?? {
+        provider: rec.provider,
+        model: rec.model,
+        input: 0,
+        output: 0,
+        cacheRead: 0,
+        cacheWrite: 0,
+        requests: 0,
+      };
       row.input += input;
       row.output += output;
+      row.cacheRead += cacheRead;
+      row.cacheWrite += cacheWrite;
       row.requests += 1;
       models.set(modelKey, row);
     }
@@ -184,12 +206,18 @@ export class UsageStore {
       range,
       input: totals.input,
       output: totals.output,
+      cacheRead: totals.cacheRead,
+      cacheWrite: totals.cacheWrite,
       unknownRequests: totals.unknownRequests,
       requests: totals.requests,
       series,
-      models: [...models.values()].sort((a, b) => b.input + b.output - (a.input + a.output)),
+      models: [...models.values()].sort((a, b) => modelTotal(b) - modelTotal(a)),
     };
   }
+}
+
+function modelTotal(row: { input: number; output: number; cacheRead: number; cacheWrite: number }): number {
+  return row.input + row.output + row.cacheRead + row.cacheWrite;
 }
 
 function allZero(usage: UsageNumbers): boolean {
