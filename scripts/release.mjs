@@ -54,6 +54,14 @@ for (const entry of readdirSync(packagesDir, { withFileTypes: true })) {
   writeJson(file, pkg);
 }
 
+const lockFile = path.join(root, "package-lock.json");
+const lock = JSON.parse(readFileSync(lockFile, "utf8"));
+lock.version = version;
+for (const key of Object.keys(lock.packages ?? {})) {
+  if (key === "" || /^packages\/[^/]+$/.test(key)) lock.packages[key].version = version;
+}
+writeJson(lockFile, lock);
+
 const appFile = path.join(root, "packages", "backend", "src", "app.ts");
 const appSource = readFileSync(appFile, "utf8");
 const updatedSource = appSource.replace(
@@ -63,7 +71,7 @@ const updatedSource = appSource.replace(
 if (updatedSource === appSource) fail("未能更新 packages/backend/src/app.ts 的默认版本号");
 writeFileSync(appFile, updatedSource);
 
-git(["add", "package.json", "packages"]);
+git(["add", "package.json", "package-lock.json", "packages"]);
 git(["commit", "-m", `chore(release): v${version}`]);
 git(["tag", tag]);
 console.log(JSON.stringify({ scope: "release", version, tag }));

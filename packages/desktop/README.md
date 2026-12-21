@@ -20,6 +20,7 @@ npm run desktop
 npm run desktop:build
 ```
 
+- 安装包为 NSIS 向导式安装，默认安装到 `%LOCALAPPDATA%\Programs\Sbot`（per-user，免管理员）；加 `/S` 可静默安装。
 - 产物在 `dist/desktop/`：`Sbot-Setup-<version>.exe`、`latest.yml`、`*.blockmap`。
 - 先由 `packages/desktop/scripts/prepare.mjs` 用 esbuild 把 `main.js` 打成 `dist/main.mjs`、把 `packages/backend` 打成单文件 ESM `dist/backend.mjs`，并复制 `packages/bot-core/knowledge`；`packages/web/dist` 一起作为 `extraResources` 随包分发。
 - 打包态以 Electron 自带 Node（`ELECTRON_RUN_AS_NODE=1`）启动 `resources/backend.mjs`，传入 `SBOT_STATIC_DIR=resources/web`、`SBOT_KNOWLEDGE_DIR=resources/knowledge`、`SBOT_VERSION=app.getVersion()` 和数据目录 `userData/sbot-data`。

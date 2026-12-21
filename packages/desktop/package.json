@@ -2,6 +2,7 @@
   "name": "@sbot/desktop",
   "private": true,
   "version": "0.1.0",
+  "productName": "Sbot",
   "description": "Sbot Windows 客户端（Electron 壳）",
   "author": "fukcrz",
   "type": "module",
@@ -51,9 +52,10 @@
       "icon": "build/icon.ico"
     },
     "nsis": {
-      "oneClick": true,
+      "oneClick": false,
       "perMachine": false,
       "allowElevation": false,
+      "allowToChangeInstallationDirectory": false,
       "artifactName": "Sbot-Setup-${version}.exe",
       "deleteAppDataOnUninstall": false
     },
