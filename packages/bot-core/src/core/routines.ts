@@ -1,4 +1,5 @@
 /** Routine 与心跳的后台任务调度 */
+import { createHash } from "node:crypto";
 import type { Heartbeat, RoutineView } from "@sbot/protocol";
 import { writeBotJson, type StoredBot, type StoredRoutine } from "../botData.ts";
 import { computeNextRun, parseSchedule } from "../schedule.ts";
@@ -97,7 +98,8 @@ export function createRoutines(core: Core) {
       let activeWorkers: Array<{ conversationId: string; title: string }> = [];
       try {
         const workers = await handle.runtime.listWorkers();
-        activeWorkers = workers.filter((worker) => worker.status === "running" || worker.status === "sleeping").map((worker) => ({ conversationId: worker.conversationId, title: worker.title }));
+        // 只有 Worker 会话自身有活跃 run/generation（或 anchor 正在执行）才算未结束；等待中的 anchor 不计入。
+        activeWorkers = workers.filter((worker) => worker.status === "running").map((worker) => ({ conversationId: worker.conversationId, title: worker.title }));
       } catch (error) {
         logJson("warn", "core.list_workers_failed", { botId, error: errMessage(error) });
       }
@@ -119,12 +121,19 @@ export function createRoutines(core: Core) {
         lines.push(`- 到期 Routine：${dueRoutines.length} 个（${names}）`);
       }
       lines.push("请检查未完成工作，决定继续、重试、重新安排或告知用户。");
+      // 请求 id 由待处理项指纹决定：同一批残留跨重启只提醒一次，残留变化才产生新的启动检查。
+      const pendingKey = JSON.stringify({
+        workers: activeWorkers.map((worker) => worker.conversationId).sort(),
+        failedTasks: resume?.failedTasks ?? 0,
+        routines: dueRoutines.map((routine) => `${routine.id}:${routine.nextRun ?? ""}`).sort(),
+      });
+      const fingerprint = createHash("sha1").update(pendingKey).digest("hex").slice(0, 16);
       await handle.runtime.submitInput({
         text: lines.join("\n"),
         visible: true,
         from: "wake",
         wake: "启动检查",
-        requestId: `startup:${core.bootId}:${botId}`,
+        requestId: `startup:${botId}:${fingerprint}`,
       });
     },
 

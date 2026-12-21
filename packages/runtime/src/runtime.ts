@@ -135,6 +135,8 @@ export class Runtime implements BotRuntime {
   private graph: TaskGraph = { tasks: {} };
   private workerAnchorTask: ReturnType<typeof createWorkerAnchorTask>;
   private trackedTaskDefs = new Map<string, Task<never, never, never, never>>();
+  /** 活跃 anchor 任务 id → Worker 会话 id（同一 Worker 可同时有多个续跑 anchor） */
+  private anchorWorkers = new Map<string, string>();
 
   private busy = false;
   private cachedStatus: { status: BotStatus; workers: number } = { status: "idle", workers: 0 };
@@ -180,6 +182,7 @@ export class Runtime implements BotRuntime {
       graph: () => this.graph,
       rootConversationId: () => this.rootConversationId,
       isPendingDelete: (conversationId) => this.pendingStore.has(conversationId),
+      workerIdForTask: (taskId) => this.anchorWorkers.get(taskId),
       logger: this.logger,
     });
     this.projector = new StreamProjector({
@@ -274,6 +277,7 @@ export class Runtime implements BotRuntime {
     this.rootConversationId = String(this.root.id);
     this.projector.reset();
     this.busy = false;
+    this.anchorWorkers.clear();
     this.sessionResolved.clear();
     await this.attachWatchers();
     await this.rememberSessionId(this.root.id);
@@ -299,6 +303,7 @@ export class Runtime implements BotRuntime {
       if (call.kind !== "value") return;
       try {
         this.graph = call.value;
+        this.pruneAnchorWorkers();
         this.refreshStatus();
         this.scheduleSessionRefresh();
       } catch (err) {
@@ -333,7 +338,9 @@ export class Runtime implements BotRuntime {
   async resume(): Promise<ResumeResult> {
     const harness = this.requireHarness();
     harness.resume();
+    await this.reconcileStuckWorkerAnchors();
     await this.refreshGraph();
+    this.pruneAnchorWorkers();
     this.refreshStatus();
     let failedTasks = 0;
     try {
@@ -343,6 +350,64 @@ export class Runtime implements BotRuntime {
       /* ignore */
     }
     return { activeWorkers: this.directory.countActive(), failedTasks, dueScheduled: 0 };
+  }
+
+  /**
+   * 清理历史遗留的僵尸 anchor：Worker 会话空闲但 anchor 仍睡在 report 阶段等一个停留在队列里的输入
+   * （旧版 `onAbort: keep` 留下的输入不会自行结算）。中止 anchor 让其进入 terminal aborted。
+   */
+  private async reconcileStuckWorkerAnchors(): Promise<void> {
+    const harness = this.harness;
+    if (!harness) return;
+    let inspection;
+    try {
+      inspection = await harness.inspect(ROOT);
+    } catch (err) {
+      this.logger.warn("inspect worker anchors failed", { error: err });
+      return;
+    }
+    const queuedByTask = new Map<string, (typeof inspection.submissions)[number]>();
+    for (const sub of inspection.submissions) {
+      if (sub.type !== "input" || sub.status !== "queued" || !sub.notify) continue;
+      queuedByTask.set(String(sub.notify.taskId), sub);
+    }
+    const aborts: Array<{ taskId: TaskId; reason: string; workerId: string }> = [];
+    for (const item of inspection.tasks) {
+      if (item.record.kind !== WORKER_ANCHOR_NAME) continue;
+      const inputConv = (item.record.input as { conversationId?: unknown } | undefined)?.conversationId;
+      const checkpoint = (item.record.state as { checkpoint?: { phase?: unknown; workerId?: unknown } }).checkpoint;
+      const mapped = typeof checkpoint?.workerId === "string" ? checkpoint.workerId : typeof inputConv === "string" ? inputConv : undefined;
+      if (mapped) this.anchorWorkers.set(String(item.record.id), mapped);
+      if (item.state.kind !== "sleeping") continue;
+      if (checkpoint?.phase !== "report") continue;
+      const workerId = typeof checkpoint.workerId === "string" ? checkpoint.workerId : "";
+      const conv = workerId !== "" ? await harness.conversation(Number(workerId) as unknown as ConversationId, ROOT).catch(() => undefined) : undefined;
+      if (!conv) {
+        // Worker 会话已被删除（删除闭包未覆盖重锚的 anchor），anchor 永远等不到结算。
+        aborts.push({ taskId: item.record.id, reason: "worker_missing", workerId });
+        continue;
+      }
+      const workerLive = await harness.snapshot(LiveDoc, conv.id, ROOT).catch(() => undefined);
+      if (workerLive?.run || workerLive?.generation) continue;
+      if (!queuedByTask.has(String(item.record.id))) continue;
+      // 空闲会话里排队但永不放置的输入（旧版 onAbort keep / 失败后队列保留）会卡住 anchor。
+      aborts.push({ taskId: item.record.id, reason: "queued_input_stuck", workerId });
+    }
+    if (aborts.length === 0) return;
+    const aborted: TaskId[] = [];
+    for (const { taskId, reason, workerId } of aborts) {
+      this.logger.info("aborting stuck worker anchor", { taskId: String(taskId), workerId, reason });
+      try {
+        await harness.abortTask(taskId, ROOT);
+        aborted.push(taskId);
+      } catch (err) {
+        this.logger.warn("abort stuck worker anchor failed", { taskId: String(taskId), error: err });
+      }
+    }
+    if (aborted.length === 0) return;
+    await Promise.allSettled(
+      aborted.map((id) => Promise.race([harness.waitForTask(id, ROOT).catch(() => undefined), delay(3000)])),
+    );
   }
 
   async close(): Promise<void> {
@@ -578,6 +643,16 @@ export class Runtime implements BotRuntime {
     return { ...this.cachedStatus };
   }
 
+  private pruneAnchorWorkers(): void {
+    const live = new Set<string>();
+    for (const node of Object.values(this.graph.tasks)) {
+      if (node.kind === WORKER_ANCHOR_NAME) live.add(String(node.id));
+    }
+    for (const id of this.anchorWorkers.keys()) {
+      if (!live.has(id)) this.anchorWorkers.delete(id);
+    }
+  }
+
   private refreshStatus(): void {
     const status: BotStatus = this.busy ? "running" : "idle";
     const workers = this.directory.countActive();
@@ -683,6 +758,10 @@ export class Runtime implements BotRuntime {
         }),
       ROOT,
     );
+    if (input.conversationId) {
+      this.anchorWorkers.set(String(taskId), input.conversationId);
+      this.refreshStatus();
+    }
     return String(taskId);
   }
 
@@ -713,11 +792,17 @@ export class Runtime implements BotRuntime {
       const node = fresh.tasks[taskId];
       if (node && node.conversations.length > 0) {
         const conversationId = String(node.conversations[0]);
+        this.anchorWorkers.set(String(taskId), conversationId);
+        this.refreshStatus();
         await this.rememberSessionId(node.conversations[0]);
         return { conversationId, taskId };
       }
       const meta = await this.directory.metaByTask(taskId);
-      if (meta) return { conversationId: meta.conversationId, taskId };
+      if (meta) {
+        this.anchorWorkers.set(String(taskId), meta.conversationId);
+        this.refreshStatus();
+        return { conversationId: meta.conversationId, taskId };
+      }
       await delay(40);
     }
     this.logger.warn("worker conversation not observed after createWorker", { taskId });
@@ -776,7 +861,16 @@ export class Runtime implements BotRuntime {
   async abortWorker(conversationId: string): Promise<void> {
     const convNum = Number(conversationId);
     if (!Number.isFinite(convNum)) return;
-    const conv = await this.requireHarness().conversation(convNum as unknown as ConversationId, ROOT);
+    const harness = this.requireHarness();
+    const meta = await this.directory.metaOf(conversationId).catch(() => null);
+    if (meta?.anchorTaskId) {
+      try {
+        await harness.abortTask(Number(meta.anchorTaskId) as unknown as TaskId, ROOT);
+      } catch (err) {
+        this.logger.warn("abort worker anchor failed", { conversationId, taskId: meta.anchorTaskId, error: err });
+      }
+    }
+    const conv = await harness.conversation(convNum as unknown as ConversationId, ROOT);
     if (conv) await conv.abort(ROOT);
   }
 
@@ -791,16 +885,25 @@ export class Runtime implements BotRuntime {
     // 2. 中止与该 Worker 相关的任务并等待结束（best-effort，有超时）
     try {
       const graph = await this.freshGraph();
-      const related = Object.values(graph.tasks).filter(
-        (node) =>
-          Number(node.conversationId) === convNum || node.conversations.some((c) => Number(c) === convNum),
-      );
-      for (const node of related) {
-        await harness.abortTask(node.id, ROOT).catch(() => undefined);
+      const related = new Map<string, TaskId>();
+      for (const node of Object.values(graph.tasks)) {
+        if (Number(node.conversationId) === convNum || node.conversations.some((c) => Number(c) === convNum)) {
+          related.set(String(node.id), node.id);
+        } else if (node.kind === WORKER_ANCHOR_NAME) {
+          // 续跑时的 anchor 只持有 workerId，不拥有 Worker 会话，需按 checkpoint 归属找出。
+          const task = await harness.getTask(node.id, ROOT).catch(() => undefined);
+          const checkpoint = (task?.state as { checkpoint?: { workerId?: string } } | undefined)?.checkpoint;
+          if (checkpoint?.workerId === conversationId) related.set(String(node.id), node.id);
+        }
+      }
+      const meta = await this.directory.metaOf(conversationId).catch(() => null);
+      if (meta?.anchorTaskId) related.set(meta.anchorTaskId, Number(meta.anchorTaskId) as unknown as TaskId);
+      for (const taskId of related.values()) {
+        await harness.abortTask(taskId, ROOT).catch(() => undefined);
       }
       await Promise.all(
-        related.map((node) =>
-          Promise.race([harness.waitForTask(node.id, ROOT).catch(() => undefined), delay(5000)]),
+        [...related.values()].map((taskId) =>
+          Promise.race([harness.waitForTask(taskId, ROOT).catch(() => undefined), delay(5000)]),
         ),
       );
       const workerConv = await harness.conversation(convNum as unknown as ConversationId, ROOT);

@@ -72,12 +72,20 @@ async function main(): Promise<void> {
   }
 
   let shuttingDown = false;
+  const SHUTDOWN_TIMEOUT_MS = 8000;
   const shutdown = async (signal: string): Promise<void> => {
     if (shuttingDown) return;
     shuttingDown = true;
     console.log(`[sbot-backend] ${signal} received, shutting down`);
     try {
-      await running.close();
+      const timeout = new Promise<"timeout">((resolve) => {
+        setTimeout(() => resolve("timeout"), SHUTDOWN_TIMEOUT_MS).unref();
+      });
+      const result = await Promise.race([running.close().then(() => "closed" as const), timeout]);
+      if (result === "timeout") {
+        console.error(`[sbot-backend] shutdown timed out after ${SHUTDOWN_TIMEOUT_MS}ms, forcing exit`);
+        process.exit(1);
+      }
       process.exit(0);
     } catch (err) {
       console.error("[sbot-backend] shutdown error", err);

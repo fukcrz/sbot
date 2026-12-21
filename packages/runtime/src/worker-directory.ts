@@ -41,20 +41,23 @@ export interface WorkerDirectoryHost {
   graph(): TaskGraph;
   rootConversationId(): string;
   isPendingDelete(conversationId: string): boolean;
+  /** 该 anchor 任务对应的 Worker 会话 id（用于按 Worker 去重计数） */
+  workerIdForTask(taskId: string): string | undefined;
   logger: Logger;
 }
 
 export class WorkerDirectory {
   constructor(private readonly host: WorkerDirectoryHost) {}
 
-  /** 属于 Bot 主会话、尚未结束的 Worker anchor 任务数 */
+  /** 属于 Bot 主会话、尚未结束的 Worker 数量（同一 Worker 的多个 anchor 只计一次） */
   countActive(): number {
     const rootId = this.host.rootConversationId();
-    let count = 0;
+    const workers = new Set<string>();
     for (const node of Object.values(this.host.graph().tasks)) {
-      if (node.kind === WORKER_ANCHOR_NAME && String(node.conversationId) === rootId) count += 1;
+      if (node.kind !== WORKER_ANCHOR_NAME || String(node.conversationId) !== rootId) continue;
+      workers.add(this.host.workerIdForTask(String(node.id)) ?? `task:${node.id}`);
     }
-    return count;
+    return workers.size;
   }
 
   async list(): Promise<WorkerInfo[]> {
@@ -112,6 +115,28 @@ export class WorkerDirectory {
     return workerMetaMap(doc);
   }
 
+  /** 非终态 Worker 的最后活跃时间：取元数据更新时间与 Worker 会话近期 entry 时间的较大者 */
+  private async lastActivityAt(harness: Harness, conversationId: string, fallback: string): Promise<string> {
+    let latest = Date.parse(fallback);
+    if (!Number.isFinite(latest)) latest = 0;
+    try {
+      const conv = await harness.conversation(Number(conversationId) as unknown as ConversationId, ROOT);
+      if (conv) {
+        const page = await conv.entries({ order: "descending" }, 8, undefined, ROOT);
+        for (const entry of page.items) {
+          const dataTime = (entry.data as { time?: unknown } | undefined)?.time;
+          const modelTime = firstModelMessage(entry)?.timestamp;
+          for (const value of [dataTime, modelTime]) {
+            if (typeof value === "number" && Number.isFinite(value) && value > latest) latest = value;
+          }
+        }
+      }
+    } catch {
+      /* 会话不可读时回退到元数据时间 */
+    }
+    return latest > 0 ? iso(latest) : fallback;
+  }
+
   private async infoOf(harness: Harness, meta: WorkerMeta): Promise<WorkerInfo> {
     let status: WorkerInfo["status"] = "idle";
     let lastActiveAt: string | undefined = meta.updatedAt;
@@ -122,13 +147,14 @@ export class WorkerDirectory {
         .getTask(Number(meta.anchorTaskId) as unknown as TaskId, ROOT)
         .catch(() => undefined as TaskRecord<JsonValue, JsonValue, unknown> | undefined);
       if (rec) {
-        lastActiveAt = iso(rec.endedAt ?? rec.startedAt);
         if (rec.state.status === "terminal") {
+          lastActiveAt = iso(rec.endedAt ?? rec.startedAt);
           const outcome = rec.state.outcome?.status;
           if (outcome === "completed") status = meta.lastStatus === "failed" ? "failed" : "completed";
           else if (outcome === "aborted") status = "aborted";
           else status = "failed";
         } else {
+          lastActiveAt = await this.lastActivityAt(harness, meta.conversationId, meta.updatedAt);
           const node = this.host.graph().tasks[meta.anchorTaskId];
           const nodeStatus = node?.state.status;
           // anchor 任务在 Worker 提交消息后即 park，不能反映 Worker 是否在跑：以 Worker 会话自身的 run/generation 为准。

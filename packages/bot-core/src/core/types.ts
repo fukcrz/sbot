@@ -51,7 +51,6 @@ export interface Core {
   bus: EventBus;
   handles: Map<string, BotHandle>;
   lastMessages: Map<string, BotSummary["lastMessage"]>;
-  bootId: string;
   lock: Promise<void>;
   serverId: string;
   started: boolean;

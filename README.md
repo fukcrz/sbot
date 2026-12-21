@@ -18,7 +18,7 @@ packages/
 
 `packages/desktop` 启动本地后端（`node --import tsx packages/backend/src/index.ts`）并把 Web UI 作为窗口加载，同时通过预加载桥提供同机文件路径（`window.sbotDesktop.getPathForFile`）。
 
-数据目录（`SBOT_DATA_DIR`，默认 `./sbot-data`）：
+数据目录（`SBOT_DATA_DIR`，默认仓库根下的 `sbot-data`）：
 
 ```text
 sbot-data/
@@ -53,7 +53,7 @@ npm run desktop         # Electron 客户端（自动启动或复用本地后端
 |---|---|---|
 | `SBOT_PORT` | `37459` | 后端端口 |
 | `SBOT_HOST` | `127.0.0.1` | 监听地址 |
-| `SBOT_DATA_DIR` | `./sbot-data` | 数据目录 |
+| `SBOT_DATA_DIR` | `<仓库根>/sbot-data` | 数据目录（以源码位置锚定，不随 cwd 变化） |
 | `SBOT_SECRET` | 空 | 设置后 `/api/*`（`/api/health` 除外）需要 `Authorization: Bearer <secret>`；WebSocket 与文件 URL 可用 `?secret=` |
 | `SBOT_STATIC_DIR` | `packages/web/dist` | 前端构建产物目录，不存在时不托管静态页 |
 | `SBOT_LOG_LEVEL` | `info` | 后端日志级别（Fastify/pino） |

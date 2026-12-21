@@ -20,9 +20,10 @@ import { listServerViews, registerServerRoutes } from "./serverRoutes.ts";
 export const VERSION = "0.1.0";
 export const DEFAULT_PORT = 37459;
 export const DEFAULT_HOST = "127.0.0.1";
-export const DEFAULT_DATA_DIR = "sbot-data";
-// 以源码位置为准定位 web dist，不依赖进程 cwd（npm workspace 脚本的 cwd 是包目录）
-const DEFAULT_STATIC_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "../../web/dist");
+// 以源码位置为准定位默认数据目录与 web dist，不依赖进程 cwd（npm workspace 脚本的 cwd 是包目录）
+const MODULE_DIR = dirname(fileURLToPath(import.meta.url));
+export const DEFAULT_DATA_DIR = resolve(MODULE_DIR, "../../../sbot-data");
+const DEFAULT_STATIC_DIR = resolve(MODULE_DIR, "../../web/dist");
 export const DEFAULT_CORS_ORIGINS = [
   "http://127.0.0.1:37458",
   "http://localhost:37458",

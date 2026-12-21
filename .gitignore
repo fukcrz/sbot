@@ -4,4 +4,4 @@ dist/
 .playwright-cli/
 .workbuddy-ai/
 .tmp/
-packages/backend/sbot-data/
+/sbot-data/

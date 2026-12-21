@@ -4,7 +4,6 @@ import type { BotSummary } from "@sbot/protocol";
 import { EventBus } from "../eventBus.ts";
 import type { DataDirLock } from "../lock.ts";
 import type { SbotServiceOptions } from "../service.ts";
-import { newId } from "../util.ts";
 import { createBots } from "./bots.ts";
 import { createConfig } from "./config.ts";
 import { createDefinitions } from "./definitions.ts";
@@ -25,7 +24,6 @@ interface CoreState {
   bus: EventBus;
   handles: Map<string, BotHandle>;
   lastMessages: Map<string, BotSummary["lastMessage"]>;
-  bootId: string;
   lock: Promise<void>;
   serverId: string;
   started: boolean;
@@ -39,7 +37,6 @@ export function createCore(options: SbotServiceOptions): Core {
     bus: new EventBus(),
     handles: new Map(),
     lastMessages: new Map(),
-    bootId: newId("boot_"),
     lock: Promise.resolve(),
     serverId: "",
     started: false,

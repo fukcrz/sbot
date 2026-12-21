@@ -236,7 +236,6 @@ export function createWorkerAnchorTask(host: WorkerAnchorHost) {
             content: task.input.message,
             requestId,
             notify: { taskId: runtime.taskId, key: "answered" },
-            onAbort: "keep",
           },
           ctx,
         );

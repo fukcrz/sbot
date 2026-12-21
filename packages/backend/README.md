@@ -10,7 +10,7 @@ Sbot 单后端进程的 HTTP/WebSocket 服务：对外提供 [接口契约](../.
 npm run dev:backend    # 根目录执行，等同 npm run dev -w @sbot/backend
 ```
 
-直接启动：`npx tsx packages/backend/src/index.ts`。
+直接启动：`npx tsx packages/backend/src/index.ts`。开发时 `tsx watch` 排除 `**/sbot-data/**`，避免数据写入触发重启。
 
 环境变量（`resolveOptions` 读取，见 `src/app.ts`）：
 
@@ -18,14 +18,14 @@ npm run dev:backend    # 根目录执行，等同 npm run dev -w @sbot/backend
 |---|---|---|
 | `SBOT_PORT` | `37459` | 监听端口 |
 | `SBOT_HOST` | `127.0.0.1` | 监听地址 |
-| `SBOT_DATA_DIR` | `./sbot-data` | 传给 `createSbotService` 的数据目录 |
+| `SBOT_DATA_DIR` | `<仓库根>/sbot-data` | 传给 `createSbotService` 的数据目录（以源码位置锚定，不依赖进程 cwd） |
 | `SBOT_SECRET` | 空 | 设置后除 `/api/health` 外的 `/api/*` 需 `Authorization: Bearer <secret>`；WebSocket 与文件 URL 可用 `?secret=` |
 | `SBOT_STATIC_DIR` | `packages/web/dist` | 前端构建产物目录；为空或不存在时不托管静态页 |
 | `SBOT_LOG_LEVEL` | `info` | Fastify/pino 日志级别 |
 
 ## 源码结构
 
-- `src/index.ts`：可执行入口与 `startBackend(options)`；创建 service（测试可注入 `service`）、启动应用、监听，信号退出时先关应用再 `service.stop()`。
+- `src/index.ts`：可执行入口与 `startBackend(options)`；创建 service（测试可注入 `service`）、启动应用、监听，信号退出时先关应用再 `service.stop()`，总耗时超过 8 秒则记录日志并强制退出。
 - `src/app.ts`：`createApp(service, options)`；Fastify 应用、CORS、multipart、鉴权 `onRequest` 钩子、`/api/health`、静态托管与 SPA 回退、日志序列化（脱敏）与 watch 挂载；导出 `resolveOptions`、`redactSecretInUrl` 等。
 - `src/routes.ts`：全部 HTTP 路由，按 `docs/接口契约.md` 解析请求体/查询参数并调用 `SbotService`；文件下载按 `Range` 返回 206/416，支持 `download=1`。
 - `src/watchAggregate.ts`：`GET /api/watch` 单连接汇聚（`ws` 无 server 模式，挂在 HTTP `upgrade`）；本机与各远程后端事件带 `serverId`，控制帧 `servers`/`server.status`/`resync`，`since` 续传、30s ping、1MB 单条上限，并维持对各远程 `/api/watch` 的订阅与重连。
