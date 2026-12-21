@@ -252,7 +252,7 @@ export function MessageItem({
         // 起跑但还没出字：用 Bot 气泡的样式装动态点与状态字
         <div className="msgRow">
           <div className="bubbleRow">
-            <div className="bubble">
+            <div className="bubble thinkingBubble">
               <Thinking label={thinkingLabel} />
             </div>
           </div>

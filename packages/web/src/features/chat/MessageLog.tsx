@@ -171,26 +171,32 @@ function waitingLabel(last: MessageView | undefined): string {
   return "正在琢磨";
 }
 
-/** 发出后先短暂岀头像，随后换成动态点与文案，直到第一条文字到达 */
+/** 发出后先短暂出头像（弹入 → 缩小淡出），随后换成动态点与文案，直到第一条文字到达 */
 function PendingReply({ bot, label }: { bot: Bot; label: string }) {
-  const [showAvatar, setShowAvatar] = useState(true);
+  const [phase, setPhase] = useState<"avatar" | "leaving" | "thinking">(
+    "avatar",
+  );
   useEffect(() => {
-    const timer = setTimeout(() => setShowAvatar(false), 600);
-    return () => clearTimeout(timer);
+    const leave = setTimeout(() => setPhase("leaving"), 800);
+    const thinking = setTimeout(() => setPhase("thinking"), 980);
+    return () => {
+      clearTimeout(leave);
+      clearTimeout(thinking);
+    };
   }, []);
-  if (showAvatar)
+  if (phase === "thinking")
     return (
       <div className="msgPending">
-        <span className="msgAvatar">
-          <Avatar bot={bot} status={bot.status} />
-        </span>
+        <div className="bubble thinkingBubble">
+          <Thinking label={label} />
+        </div>
       </div>
     );
   return (
     <div className="msgPending">
-      <div className="bubble">
-        <Thinking label={label} />
-      </div>
+      <span className={phase === "leaving" ? "msgAvatar leaving" : "msgAvatar"}>
+        <Avatar bot={bot} status={bot.status} />
+      </span>
     </div>
   );
 }

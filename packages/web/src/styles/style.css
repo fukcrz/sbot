@@ -457,6 +457,43 @@ article.out {
 }
 .msgPending .msgAvatar {
   padding-top: 0;
+  animation: avatarPopIn 0.32s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+.msgPending .msgAvatar.leaving {
+  animation: avatarPopOut 0.18s ease-in both;
+}
+@keyframes avatarPopIn {
+  from {
+    opacity: 0;
+    transform: scale(0.4) translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes avatarPopOut {
+  from {
+    opacity: 1;
+    transform: none;
+  }
+  to {
+    opacity: 0;
+    transform: scale(0.5) translateY(-2px);
+  }
+}
+.thinkingBubble {
+  animation: thinkingBubbleIn 0.24s ease-out both;
+}
+@keyframes thinkingBubbleIn {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
 }
 /* 待回答提问：头像单独占一行，在气泡上方 */
 .msgAvatarSolo {
@@ -525,6 +562,11 @@ article.out {
     opacity: 0.55;
   }
   .thinkingText {
+    animation: none;
+  }
+  .msgPending .msgAvatar,
+  .msgPending .msgAvatar.leaving,
+  .thinkingBubble {
     animation: none;
   }
 }
