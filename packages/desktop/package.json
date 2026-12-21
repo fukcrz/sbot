@@ -1,7 +1,7 @@
 {
   "name": "@sbot/desktop",
   "private": true,
-  "version": "0.1.1",
+  "version": "0.1.2",
   "productName": "Sbot",
   "description": "Sbot Windows 客户端（Electron 壳）",
   "author": "fukcrz",
