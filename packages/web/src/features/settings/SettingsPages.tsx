@@ -213,7 +213,7 @@ function ServerRow({
     () => store.openModal({ kind: "edit-server", serverId: server.id }),
   ];
   const actions: ServerAction[] = server.local
-    ? [editAction]
+    ? []
     : [
         [
           "up",
