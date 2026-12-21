@@ -356,6 +356,16 @@ export function AboutPage() {
       <SettingGroup>
         <SettingRow label="版本">0.1.0</SettingRow>
         <SettingRow label="运行环境">{navigator.platform}</SettingRow>
+        <SettingRow label="GitHub">
+          <a
+            className="aboutLink"
+            href="https://github.com/fukcrz/sbot"
+            target="_blank"
+            rel="noreferrer"
+          >
+            github.com/fukcrz/sbot
+          </a>
+        </SettingRow>
       </SettingGroup>
     </>
   );

@@ -347,6 +347,15 @@ body {
   height: 48px;
   display: block;
 }
+.aboutLink {
+  color: var(--accent);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.aboutLink:hover {
+  text-decoration: underline;
+}
 .settingGroup .swatchRow {
   display: flex;
   gap: 9px;
