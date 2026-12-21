@@ -606,6 +606,8 @@ article[data-flash] .msgMedia {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   width: fit-content;
+  max-width: 100%;
+  min-width: 0;
 }
 .out .bubble {
   margin-left: auto;
@@ -695,13 +697,14 @@ article[data-flash] .msgMedia {
   border-top: 1px solid var(--line);
   margin: 10px 0;
 }
-.md table {
-  display: block;
-  width: max-content;
+.mdTable {
   max-width: 100%;
   overflow-x: auto;
-  border-collapse: collapse;
   margin: 0 0 8px;
+}
+.md table {
+  width: max-content;
+  border-collapse: collapse;
   font-size: 0.95em;
 }
 .md th,
@@ -728,6 +731,7 @@ article[data-flash] .msgMedia {
 .bubbleRow {
   position: relative;
   width: fit-content;
+  max-width: 100%;
 }
 .bubbleRow::before {
   content: "";

@@ -12,6 +12,11 @@ export function Markdown({ text }: { text: string }) {
               {children}
             </a>
           ),
+          table: ({ node: _node, ...props }) => (
+            <div className="mdTable">
+              <table {...props} />
+            </div>
+          ),
         }}
       >
         {text}
