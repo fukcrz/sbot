@@ -5,10 +5,10 @@ export default defineConfig({
   plugins: [react()],
   server: {
     host: "127.0.0.1",
-    port: 37458,
+    port: 7269,
     strictPort: true,
     proxy: {
-      "/api": { target: "http://127.0.0.1:37459", ws: true },
+      "/api": { target: "http://127.0.0.1:7268", ws: true },
     },
   },
 });

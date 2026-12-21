@@ -10,8 +10,8 @@ Windows Electron 客户端：启动本地后端并把 Web UI 作为窗口加载�
 npm run desktop
 ```
 
-- 默认端口 `37459`，数据目录为 Electron `userData/sbot-data`（可用 `SBOT_PORT` / `SBOT_DATA_DIR` 覆盖）。
-- 若本机 `127.0.0.1:37459` 已有后端在运行则直接复用，否则以 `node --import tsx packages/backend/src/index.ts` 启动子进程，退出时一并结束。
+- 默认端口 `7268`，数据目录为 Electron `userData/sbot-data`（可用 `SBOT_PORT` / `SBOT_DATA_DIR` 覆盖）。
+- 若本机 `127.0.0.1:7268` 已有后端在运行则直接复用，否则以 `node --import tsx packages/backend/src/index.ts` 启动子进程，退出时一并结束。
 - 远程后端仍在 Web UI 设置中的服务器列表里添加和切换。
 
 打包安装包：

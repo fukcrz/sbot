@@ -42,8 +42,8 @@ sbot-data/
 
 ```bash
 npm install --include=dev
-npm run dev:backend     # http://127.0.0.1:37459，同时托管 packages/web/dist
-npm run dev:web         # Vite 开发服务 http://127.0.0.1:37458
+npm run dev:backend     # http://127.0.0.1:7268，同时托管 packages/web/dist
+npm run dev:web         # Vite 开发服务 http://127.0.0.1:7269
 npm run desktop         # Electron 客户端（源码态，自动启动或复用本地后端）
 npm run desktop:build   # Windows NSIS 安装包与 latest.yml，输出到 dist/desktop
 npm run release:prepare -- 0.1.1 push  # 更新版本号、提交 chore(release)、打 v<x.y.z> 标签并推送
@@ -53,7 +53,7 @@ npm run release:prepare -- 0.1.1 push  # 更新版本号、提交 chore(release)
 
 | 变量 | 默认 | 作用 |
 |---|---|---|
-| `SBOT_PORT` | `37459` | 后端端口 |
+| `SBOT_PORT` | `7268` | 后端端口 |
 | `SBOT_HOST` | `127.0.0.1` | 监听地址 |
 | `SBOT_DATA_DIR` | `<仓库根>/sbot-data` | 数据目录（以源码位置锚定，不随 cwd 变化） |
 | `SBOT_SECRET` | 空 | 设置后 `/api/*`（`/api/health` 除外）需要 `Authorization: Bearer <secret>`；WebSocket 与文件 URL 可用 `?secret=` |
@@ -61,6 +61,8 @@ npm run release:prepare -- 0.1.1 push  # 更新版本号、提交 chore(release)
 | `SBOT_LOG_LEVEL` | `info` | 后端日志级别（Fastify/pino） |
 | `SBOT_VERSION` | `0.1.0` | 后端健康检查与日志使用的版本号；桌面端传入 `app.getVersion()` |
 | `SBOT_KNOWLEDGE_DIR` | `packages/bot-core/knowledge` | 内置说明文档目录；打包态由桌面端指向随包 `knowledge` |
+
+默认端口为 `7268`（Vite 开发端口 `7269`，两者相邻）；`SBOT_PORT` 仍可覆盖后端默认端口。升级兼容：旧版本默认端口 `37459` 的 `servers.json` 记录在启动时自动迁移到 `http://127.0.0.1:7268`（指向当前本机自身的重复条目并入「本机服务」，其余服务器配置保留）；本机服务自身不落盘 URL（客户端用当前 origin），无需迁移。
 
 ```bash
 npm run typecheck       # 全部包类型检查（typecheck 脚本存在则执行）

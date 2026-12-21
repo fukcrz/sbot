@@ -18,15 +18,17 @@ import { ServerRegistry } from "./serverRegistry.ts";
 import { listServerViews, registerServerRoutes } from "./serverRoutes.ts";
 
 export const VERSION = process.env.SBOT_VERSION || "0.1.6";
-export const DEFAULT_PORT = 37459;
+export const DEFAULT_PORT = 7268;
+/** 旧版本默认端口：仅用于启动时把指向旧本机地址的服务器记录迁移到当前本机地址 */
+export const LEGACY_DEFAULT_PORT = 37459;
 export const DEFAULT_HOST = "127.0.0.1";
 // 以源码位置为准定位默认数据目录与 web dist，不依赖进程 cwd（npm workspace 脚本的 cwd 是包目录）
 const MODULE_DIR = dirname(fileURLToPath(import.meta.url));
 export const DEFAULT_DATA_DIR = resolve(MODULE_DIR, "../../../sbot-data");
 const DEFAULT_STATIC_DIR = resolve(MODULE_DIR, "../../web/dist");
 export const DEFAULT_CORS_ORIGINS = [
-  "http://127.0.0.1:37458",
-  "http://localhost:37458",
+  "http://127.0.0.1:7269",
+  "http://localhost:7269",
 ];
 
 export interface BackendOptions {
@@ -113,7 +115,7 @@ export async function createApp(service: SbotService, options: BackendOptions = 
 
   installErrorHandler(app);
 
-  // CORS：开发时 Web 跑在 37458，直连 37459；生产同源不需要但无害。
+  // CORS：开发时 Web 跑在 7269，直连 7268；生产同源不需要但无害。
   await app.register(cors, {
     origin: (origin, cb) => {
       if (!origin) return cb(null, true);
@@ -165,7 +167,27 @@ export async function createApp(service: SbotService, options: BackendOptions = 
   registerRoutes(app, service);
 
   // 多后端：服务器登记表、客户端偏好与远程代理
-  const registry = new ServerRegistry(opts.dataDir, { selfName: "本机服务", selfSecret: opts.secret });
+  // 升级兼容：旧版默认端口 37459 的本机地址迁移到新默认地址 127.0.0.1:7268；
+  // 若当前后端本身就在该地址（loopback 监听 7268），迁移后的条目即本机自身，由「本机服务」条目代表。
+  const loopbackHosts = new Set(["127.0.0.1", "localhost", "::1", "0.0.0.0", "::"]);
+  const selfOrigins = loopbackHosts.has(opts.host)
+    ? [
+        `http://127.0.0.1:${opts.port}`,
+        `http://localhost:${opts.port}`,
+        `http://[::1]:${opts.port}`,
+      ]
+    : [];
+  const registry = new ServerRegistry(opts.dataDir, {
+    selfName: "本机服务",
+    selfSecret: opts.secret,
+    localDefaultOrigin: `http://127.0.0.1:${DEFAULT_PORT}`,
+    legacyLocalOrigins: [
+      `http://127.0.0.1:${LEGACY_DEFAULT_PORT}`,
+      `http://localhost:${LEGACY_DEFAULT_PORT}`,
+      `http://[::1]:${LEGACY_DEFAULT_PORT}`,
+    ],
+    selfOrigins,
+  });
   await registry.start(selfId);
   const prefs = new PrefsStore(opts.dataDir);
   await prefs.start();

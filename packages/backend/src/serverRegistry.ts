@@ -49,15 +49,35 @@ export class ServerRegistry {
   private readonly file: string;
   private readonly selfName: string;
   private readonly selfSecret?: string;
+  /** 当前本机后端可用 origin（loopback 地址别名），用于识别迁移后指向本机自身的条目 */
+  private readonly selfOrigins: string[];
+  /** 升级后的本机默认 origin（旧默认端口条目迁移到这里） */
+  private readonly localDefaultOrigin: string;
+  /** 旧默认端口的本机 origin 列表，启动时把这些记录迁移到 localDefaultOrigin */
+  private readonly legacyLocalOrigins: string[];
   private records: ServerRecord[] = [];
   private readonly probes = new Map<string, { at: number; info: ResultServer | null }>();
   private readonly listeners = new Set<() => void>();
   private flushChain: Promise<void> = Promise.resolve();
 
-  constructor(dataDir: string, options: { selfName?: string; selfSecret?: string } = {}) {
+  constructor(
+    dataDir: string,
+    options: {
+      selfName?: string;
+      selfSecret?: string;
+      localDefaultOrigin?: string;
+      legacyLocalOrigins?: string[];
+      selfOrigins?: string[];
+    } = {},
+  ) {
     this.file = join(resolve(dataDir), "servers.json");
     this.selfName = options.selfName || "本机服务";
     this.selfSecret = options.selfSecret;
+    this.localDefaultOrigin = normalizeServerUrl(options.localDefaultOrigin || "");
+    this.selfOrigins = (options.selfOrigins || []).map((item) => normalizeServerUrl(item)).filter(Boolean);
+    this.legacyLocalOrigins = (options.legacyLocalOrigins || [])
+      .map((item) => normalizeServerUrl(item))
+      .filter(Boolean);
   }
 
   /** 本机自身条目：id 用后端自己的 serverId，url 留空表示「客户端当前 origin」 */
@@ -91,7 +111,38 @@ export class ServerRegistry {
     }
     // 远程 id 可能与本机 id 冲突时以本机为准
     this.records = this.records.filter((record) => record.remoteServerId !== selfId);
+    this.migrateLegacyLocalRecords();
     await this.flush();
+  }
+
+  /**
+   * 升级兼容：旧默认端口（37459）的本机服务记录迁移到新默认地址 127.0.0.1:7268。
+   * remoteServerId 持久化在各后端的 server.json，端口变化不影响它，因此保留并仍然有效。
+   * 迁移后指向当前本机后端自身的条目与「本机服务」重复，予以移除；
+   * 地址与已有条目重复时保留已有条目；用户其他服务器配置原样保留。
+   */
+  private migrateLegacyLocalRecords(): void {
+    if (!this.localDefaultOrigin || this.legacyLocalOrigins.length === 0) return;
+    const untouched: ServerRecord[] = [];
+    const migrated: ServerRecord[] = [];
+    for (const record of this.records) {
+      if (this.legacyLocalOrigins.includes(record.url)) migrated.push(record);
+      else untouched.push(record);
+    }
+    if (migrated.length === 0) return;
+    const knownUrls = new Set(untouched.map((record) => record.url));
+    const merged = [...untouched];
+    for (const record of migrated) {
+      record.url = this.localDefaultOrigin;
+      if (this.selfOrigins.includes(record.url)) continue; // 本机自身，已由「本机服务」条目代表
+      if (knownUrls.has(record.url)) continue; // 与已有条目地址重复时保留已有条目
+      knownUrls.add(record.url);
+      merged.push(record);
+    }
+    this.records = merged;
+    console.info(
+      `[sbot-backend] 已将旧默认端口 ${this.legacyLocalOrigins.join("/")} 的服务器记录迁移到 ${this.localDefaultOrigin}`,
+    );
   }
 
   onChange(listener: () => void): () => void {

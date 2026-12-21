@@ -11,7 +11,7 @@ Sbot 的 Web 前端，交互、布局与样式与既有设计保持一致。数�
 
 ## 运行
 
-开发服务固定监听 `http://127.0.0.1:37458/`，`/api`（含 `/api/watch` WebSocket）代理到本机后端 `http://127.0.0.1:37459`，需同时运行 `npm run dev:backend`。
+开发服务固定监听 `http://127.0.0.1:7269/`，`/api`（含 `/api/watch` WebSocket）代理到本机后端 `http://127.0.0.1:7268`，需同时运行 `npm run dev:backend`。
 
 ```bash
 npm install --include=dev

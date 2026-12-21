@@ -16,7 +16,7 @@ npm run dev:backend    # 根目录执行，等同 npm run dev -w @sbot/backend
 
 | 变量 | 默认 | 说明 |
 |---|---|---|
-| `SBOT_PORT` | `37459` | 监听端口 |
+| `SBOT_PORT` | `7268` | 监听端口 |
 | `SBOT_HOST` | `127.0.0.1` | 监听地址 |
 | `SBOT_DATA_DIR` | `<仓库根>/sbot-data` | 传给 `createSbotService` 的数据目录（以源码位置锚定，不依赖进程 cwd） |
 | `SBOT_SECRET` | 空 | 设置后除 `/api/health` 外的 `/api/*` 需 `Authorization: Bearer <secret>`；WebSocket 与文件 URL 可用 `?secret=` |
@@ -39,7 +39,7 @@ npm run dev:backend    # 根目录执行，等同 npm run dev -w @sbot/backend
 - 多后端：除本机自身外，已登记的远程后端可通过 `/api/remote/:serverId/api/...` 代理访问；客户端只连一条 `/api/watch`，事件用 `serverId` 区分。
 - 访问日志使用 `req` 序列化把 URL 查询串中的 `secret` 参数值替换为 `***`，不记录 `Authorization` 头与请求体；错误日志不携带凭据。
 - SPA 回退只对非 `/api/` 的 GET/HEAD 生效并带 `Cache-Control: no-cache`；`/api/*` 未命中返回 404 JSON；静态目录 `wildcard: true` 动态读取文件（重建前端后无需重启后端）。
-- CORS 默认仅允许 `http://127.0.0.1:37458` 与 `http://localhost:37458`（Vite 开发源），方法包含 GET/POST/PUT/PATCH/DELETE/OPTIONS，允许 `Authorization`/`Content-Type`。
+- CORS 默认仅允许 `http://127.0.0.1:7269` 与 `http://localhost:7269`（Vite 开发源），方法包含 GET/POST/PUT/PATCH/DELETE/OPTIONS，允许 `Authorization`/`Content-Type`。
 
 ## 验证
 

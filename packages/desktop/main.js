@@ -11,7 +11,7 @@ const repoRoot = path.resolve(__dirname, "../..");
 const appDir = app.isPackaged ? app.getAppPath() : __dirname;
 const RELEASES_URL = "https://github.com/fukcrz/sbot/releases/latest";
 
-const port = Number(process.env.SBOT_PORT || 37459);
+const port = Number(process.env.SBOT_PORT || 7268);
 const host = "127.0.0.1";
 const backendHost = process.env.SBOT_HOST || host;
 const baseUrl = `http://${host}:${port}`;
