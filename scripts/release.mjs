@@ -1,5 +1,5 @@
 // 新版本准备：更新各处版本号，提交 chore(release) 并打 v<version> 标签。
-// 用法：npm run release:prepare -- 0.1.1 [--push]
+// 用法：npm run release:prepare -- 0.1.1 [push]
 import { execFileSync } from "node:child_process";
 import { readFileSync, readdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const args = process.argv.slice(2);
-const push = args.includes("--push");
+const push = args.includes("--push") || args.includes("push");
 const versionArg = args.find((arg) => !arg.startsWith("--"));
 const version = versionArg?.replace(/^v/, "");
 const SEMVER = /^\d+\.\d+\.\d+$/;
@@ -17,7 +17,7 @@ function fail(message) {
   process.exit(1);
 }
 
-if (!version || !SEMVER.test(version)) fail("用法：npm run release:prepare -- <x.y.z> [--push]");
+if (!version || !SEMVER.test(version)) fail("用法：npm run release:prepare -- <x.y.z> [push]");
 
 function git(argsList) {
   return execFileSync("git", argsList, { cwd: root, encoding: "utf8", windowsHide: true }).trim();

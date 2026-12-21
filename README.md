@@ -46,7 +46,7 @@ npm run dev:backend     # http://127.0.0.1:37459，同时托管 packages/web/dis
 npm run dev:web         # Vite 开发服务 http://127.0.0.1:37458
 npm run desktop         # Electron 客户端（源码态，自动启动或复用本地后端）
 npm run desktop:build   # Windows NSIS 安装包与 latest.yml，输出到 dist/desktop
-npm run release:prepare -- 0.1.1 [--push]  # 更新版本号、提交 chore(release)、打 v<x.y.z> 标签并可选推送
+npm run release:prepare -- 0.1.1 push  # 更新版本号、提交 chore(release)、打 v<x.y.z> 标签并推送
 ```
 
 环境变量：
@@ -70,7 +70,7 @@ npm run build           # 构建前端（packages/web/dist）
 ## 客户端发布与自动更新
 
 - 触发：推送 `v<x.y.z>` 标签后，`.github/workflows/release-desktop.yml` 在 `windows-latest` 上执行 `npm ci --include=dev`、`npm run typecheck`、`npm run build`、`npm run desktop:build`，并把 `Sbot-Setup-<version>.exe`、`latest.yml`、`*.blockmap` 发布到公开 GitHub Release。
-- 版本号：根目录与各 workspace 的 `package.json` 及后端默认版本由 `npm run release:prepare -- <version> [--push]` 同步更新；标签版本必须与 `packages/desktop/package.json` 一致。
+- 版本号：根目录与各 workspace 的 `package.json` 及后端默认版本由 `npm run release:prepare -- <version> [push]` 同步更新；标签版本必须与 `packages/desktop/package.json` 一致。
 - 客户端：打包态启动 3 秒后静默检查 GitHub 最新 Release，有新版本在后台下载并显示更新窗口；下载完成显示“更新并重启”，调用 `electron-updater` 的 `quitAndInstall`；失败可在更新页重试或打开最新 Release 下载。
 - 详细方案见 [docs/客户端自动更新方案.md](docs/客户端自动更新方案.md)，验证记录见 [docs/运行验证记录.md](docs/运行验证记录.md)。
 

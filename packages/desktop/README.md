@@ -41,7 +41,7 @@ npm run desktop:build
 - `update-available` / `download-progress` 显示更新窗口并推进进度；`update-downloaded` 显示版本号与“更新并重启”；更新流程中的错误显示失败状态，可“重试下载”或打开最新 Release。
 - 按钮“更新并重启”调用 `autoUpdater.quitAndInstall(false, true)`；应用退出时结束本地后端，重启后新版本继续使用原数据目录。
 - 更新源为公开的 `github.com/fukcrz/sbot` Release（`publish` 配置在 `package.json` 的 `build` 字段）。
-- 应用版本取 `packages/desktop/package.json` 的 `version`；发版时用 `npm run release:prepare -- <x.y.z> [--push]` 同步版本并打 `v<x.y.z>` 标签，GitHub Actions 自动构建并上传安装包与 `latest.yml`。
+- 应用版本取 `packages/desktop/package.json` 的 `version`；发版时用 `npm run release:prepare -- <x.y.z> [push]` 同步版本并打 `v<x.y.z>` 标签，GitHub Actions 自动构建并上传安装包与 `latest.yml`。
 
 ## 界面桥接
 
