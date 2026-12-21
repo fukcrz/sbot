@@ -267,11 +267,12 @@ ipcMain.handle("update:action", async () => {
     return;
   }
   if (updateState.state === "error") {
-    logDesktop("update.retry");
-    updateFlowStarted = false;
-    updateState = { state: "idle", progress: 0, version: "" };
+    logDesktop("update.retry", { version: updateState.version });
+    updateFlowStarted = true;
+    updateState = { state: "downloading", progress: 0, version: updateState.version };
+    pushUpdateState();
     try {
-      await autoUpdater.checkForUpdates();
+      await autoUpdater.downloadUpdate();
     } catch (err) {
       logDesktop("update.retry_failed", { error: String(err?.stack || err) });
     }
