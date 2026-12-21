@@ -8,7 +8,7 @@ import cors from "@fastify/cors";
 import multipart from "@fastify/multipart";
 import fastifyStatic from "@fastify/static";
 import type { SbotService } from "@sbot/bot-core";
-import type { HealthResponse } from "@sbot/protocol";
+import type { HealthResponse, WatchEvent } from "@sbot/protocol";
 import { installErrorHandler } from "./errors.ts";
 import { verifySecret } from "./auth.ts";
 import { registerRoutes } from "./routes.ts";
@@ -16,6 +16,8 @@ import { attachAggregateWatch } from "./watchAggregate.ts";
 import { PrefsStore } from "./prefs.ts";
 import { ServerRegistry } from "./serverRegistry.ts";
 import { listServerViews, registerServerRoutes } from "./serverRoutes.ts";
+import { FrpService } from "./frp.ts";
+import { registerFrpRoutes } from "./routes/frp.ts";
 
 export const VERSION = process.env.SBOT_VERSION || "0.1.6";
 export const DEFAULT_PORT = 7268;
@@ -166,6 +168,32 @@ export async function createApp(service: SbotService, options: BackendOptions = 
 
   registerRoutes(app, service);
 
+  // 内网穿透（frp）：直连后端托管 frpc 进程；listen 后注入实际端口并自动拉起 enabled 配置
+  const frpListeners = new Set<(event: WatchEvent) => void>();
+  let frpSeq = service.currentSeq?.() ?? 0;
+  const frp = new FrpService(opts.dataDir, {
+    localPort: opts.port,
+    authRequired: Boolean(opts.secret),
+    logInfo: (message) => app.log.info({ event: "frp" }, message),
+    onChanged: (view) => {
+      frpSeq = Math.max(frpSeq, service.currentSeq?.() ?? 0) + 1;
+      const event = { seq: frpSeq, type: "frp.updated", frp: view } as WatchEvent;
+      for (const listener of [...frpListeners]) {
+        try {
+          listener(event);
+        } catch {
+          // 监听器异常不影响服务
+        }
+      }
+    },
+  });
+  registerFrpRoutes(app, frp);
+  app.addHook("onListen", async () => {
+    const address = app.server.address();
+    const port = typeof address === "object" && address !== null ? address.port : opts.port;
+    await frp.initialize(port, Boolean(opts.secret));
+  });
+
   // 多后端：服务器登记表、客户端偏好与远程代理
   // 升级兼容：旧版默认端口 37459 的本机地址迁移到新默认地址 127.0.0.1:7268；
   // 若当前后端本身就在该地址（loopback 监听 7268），迁移后的条目即本机自身，由「本机服务」条目代表。
@@ -231,7 +259,19 @@ export async function createApp(service: SbotService, options: BackendOptions = 
   // WebSocket watch（本机 + 各远程后端汇聚）+ 关闭时清理
   const cleanupWatch = attachAggregateWatch(
     app,
-    { subscribe: (listener) => service.subscribe(listener) },
+    {
+      subscribe: (listener) => {
+        const unsubscribe = service.subscribe((event) => {
+          if (event.seq > frpSeq) frpSeq = event.seq;
+          listener(event);
+        });
+        frpListeners.add(listener);
+        return () => {
+          unsubscribe();
+          frpListeners.delete(listener);
+        };
+      },
+    },
     {
       secret: opts.secret,
       serverId: selfId,
@@ -243,6 +283,7 @@ export async function createApp(service: SbotService, options: BackendOptions = 
   );
   app.addHook("onClose", async () => {
     cleanupWatch();
+    await frp.dispose();
     await registry.stop();
   });
 

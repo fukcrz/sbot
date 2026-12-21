@@ -38,6 +38,7 @@ const initialState = {
   toast: null as string | null,
   contextMenu: null,
   viewer: null,
+  frp: null as import("@sbot/protocol").FrpView | null,
 };
 
 let toastTimer: ReturnType<typeof setTimeout> | undefined;

@@ -1,7 +1,8 @@
+import { useEffect, useRef, useState } from "react";
 import { useAppStore } from "../../store/appStore";
 import { allBots } from "../../lib/inherit";
 import { requestDesktopPermission } from "../../lib/notify";
-import type { SelectOption, ThemeMode } from "../../types";
+import type { FrpState, SelectOption, ThemeMode } from "../../types";
 import { Icon, type IconName } from "../../components/Icon";
 import { desktopHandlesDownloads } from "../../lib/downloadPrefs";
 import { Avatar } from "../../components/Avatar";
@@ -378,6 +379,246 @@ export function AboutPage() {
           </a>
         </SettingRow>
       </SettingGroup>
+    </>
+  );
+}
+
+const FRP_STATE_TEXT: Record<FrpState, string> = {
+  idle: "未启动",
+  starting: "连接中…",
+  running: "运行中",
+  error: "出错",
+};
+
+export function FrpPage() {
+  const frp = useAppStore((s) => s.frp);
+  const loadFrp = useAppStore((s) => s.loadFrp);
+  const saveFrp = useAppStore((s) => s.saveFrp);
+  const startFrp = useAppStore((s) => s.startFrp);
+  const stopFrp = useAppStore((s) => s.stopFrp);
+  const showToast = useAppStore((s) => s.showToast);
+
+  const [server, setServer] = useState("");
+  const [token, setToken] = useState("");
+  const [clearToken, setClearToken] = useState(false);
+  const [remotePort, setRemotePort] = useState("");
+  const [frpcPath, setFrpcPath] = useState("");
+  const [enabled, setEnabled] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const hydrated = useRef(false);
+  const logRef = useRef<HTMLPreElement>(null);
+
+  useEffect(() => {
+    void loadFrp();
+  }, [loadFrp]);
+
+  useEffect(() => {
+    if (!frp || hydrated.current) return;
+    hydrated.current = true;
+    setServer(frp.server ?? "");
+    setRemotePort(frp.remotePort !== undefined ? String(frp.remotePort) : "");
+    setFrpcPath(frp.frpcPath ?? "");
+    setEnabled(frp.enabled);
+  }, [frp]);
+
+  const logs = frp?.logs ?? [];
+  useEffect(() => {
+    const el = logRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [logs.length]);
+
+  const stateText = !frp
+    ? "加载中…"
+    : !frp.configured
+      ? "未配置"
+      : FRP_STATE_TEXT[frp.state];
+  const active = frp?.state === "running" || frp?.state === "starting";
+
+  const save = async () => {
+    if (busy) return;
+    const portText = remotePort.trim();
+    let portValue: number | null = null;
+    if (portText !== "") {
+      const n = Number(portText);
+      if (!Number.isInteger(n) || n < 1 || n > 65535) {
+        showToast("远程端口必须是 1–65535 的整数");
+        return;
+      }
+      portValue = n;
+    }
+    setBusy(true);
+    const saved = await saveFrp({
+      server: server.trim(),
+      ...(clearToken ? { token: null } : token.trim() === "" ? {} : { token: token.trim() }),
+      remotePort: portValue,
+      frpcPath: frpcPath.trim() === "" ? null : frpcPath.trim(),
+      enabled,
+    });
+    if (saved) {
+      setToken("");
+      setClearToken(false);
+      hydrated.current = true;
+      setServer(saved.server ?? "");
+      setRemotePort(saved.remotePort !== undefined ? String(saved.remotePort) : "");
+      setFrpcPath(saved.frpcPath ?? "");
+      setEnabled(saved.enabled);
+    }
+    setBusy(false);
+  };
+
+  const copyUrl = () => {
+    if (!frp?.url) return;
+    void navigator.clipboard
+      .writeText(frp.url)
+      .then(() => showToast("公网地址已复制"))
+      .catch(() => showToast("复制失败"));
+  };
+
+  return (
+    <>
+      {frp && !frp.authRequired ? (
+        <div className="frpWarning">
+          <Icon name="info" />
+          <span>
+            后端未设置 SBOT_SECRET：经内网穿透暴露到公网后没有访问鉴权。对外开放前建议先设置访问密码。
+          </span>
+        </div>
+      ) : null}
+
+      <SettingGroup>
+        <SettingRow label="状态">
+          <span className={`frpState frpState-${frp?.state ?? "idle"}${frp && !frp.configured ? " unconfigured" : ""}`}>
+            {stateText}
+          </span>
+        </SettingRow>
+        {frp?.error ? (
+          <SettingRow label="错误">
+            <span className="frpError">{frp.error}</span>
+          </SettingRow>
+        ) : null}
+        {frp?.state === "running" && frp.url ? (
+          <SettingRow label="公网地址">
+            <span className="frpUrl">
+              <code>{frp.url}</code>
+              <button className="ib" type="button" title="复制" onClick={copyUrl}>
+                <Icon name="copy" />
+              </button>
+              <a
+                className="ib frpOpen"
+                href={frp.url}
+                target="_blank"
+                rel="noreferrer"
+                title="打开"
+              >
+                <Icon name="globe" />
+              </a>
+            </span>
+          </SettingRow>
+        ) : null}
+      </SettingGroup>
+
+      <h4>连接配置</h4>
+      <SettingGroup>
+        <SettingRow label="frps 服务器地址">
+          <div className="frpField">
+            <input
+              className="frpInput"
+              value={server}
+              placeholder="frps.example.com:7000"
+              onChange={(e) => setServer(e.target.value)}
+            />
+          </div>
+        </SettingRow>
+        <SettingRow label="Token">
+          <div className="frpField">
+            <div className="frpTokenRow">
+              <input
+                className="frpInput"
+                type="password"
+                autoComplete="off"
+                value={token}
+                placeholder={frp?.hasToken ? "已设置，留空保持不变" : "可选"}
+                onChange={(e) => {
+                  setToken(e.target.value);
+                  setClearToken(false);
+                }}
+              />
+              {frp?.hasToken ? (
+                <button
+                  type="button"
+                  className="secondary frpClear"
+                  onClick={() => {
+                    setToken("");
+                    setClearToken((v) => !v);
+                  }}
+                >
+                  {clearToken ? "取消清除" : "清除"}
+                </button>
+              ) : null}
+            </div>
+            {clearToken ? <small>保存后将清除已设置的 Token</small> : null}
+          </div>
+        </SettingRow>
+        <SettingRow label="远程端口">
+          <div className="frpField">
+            <input
+              className="frpInput"
+              inputMode="numeric"
+              value={remotePort}
+              placeholder="留空 = 与本地端口相同"
+              onChange={(e) => setRemotePort(e.target.value)}
+            />
+          </div>
+        </SettingRow>
+        <SettingRow label="frpc 可执行文件">
+          <div className="frpField">
+            <input
+              className="frpInput"
+              value={frpcPath}
+              placeholder="frpc 的绝对路径，如 C:\Tools\frpc.exe"
+              onChange={(e) => setFrpcPath(e.target.value)}
+            />
+            <small>frpc 二进制需自行下载提供，Sbot 不会自动下载或内置。</small>
+          </div>
+        </SettingRow>
+        <label className="settingRow">
+          <span className="grow">后端启动时自动启动</span>
+          <input
+            className="switch"
+            type="checkbox"
+            checked={enabled}
+            onChange={(e) => setEnabled(e.target.checked)}
+          />
+        </label>
+      </SettingGroup>
+
+      <div className="frpActions">
+        <button className="secondary" type="button" disabled={busy} onClick={() => void save()}>
+          保存配置
+        </button>
+        {active ? (
+          <button className="secondary" type="button" onClick={() => void stopFrp()}>
+            <Icon name="square" />
+            停止
+          </button>
+        ) : (
+          <button className="secondary" type="button" onClick={() => void startFrp()}>
+            <Icon name="play" />
+            启动
+          </button>
+        )}
+      </div>
+
+      <details className="frpLogsBox">
+        <summary>运行日志（{logs.length}）</summary>
+        <pre className="frpLogs" ref={logRef}>
+          {logs.length === 0
+            ? "暂无日志"
+            : logs
+                .map((entry) => `${new Date(entry.t).toLocaleTimeString()}  ${entry.line}`)
+                .join("\n")}
+        </pre>
+      </details>
     </>
   );
 }

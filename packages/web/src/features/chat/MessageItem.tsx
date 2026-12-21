@@ -35,7 +35,11 @@ function MessageTools({
 function QuoteBlock({ quote }: { quote: MessageQuote }) {
   return (
     <div className="quote">
-      <span className="quoteWho">{quote.role === "user" ? "你" : "Bot"}</span>
+      <div className="quoteHead">
+        <span className="quoteWho">
+          {quote.role === "user" ? "你" : "Bot"}
+        </span>
+      </div>
       <span className="quoteText">{quote.text}</span>
     </div>
   );

@@ -17,7 +17,8 @@ export function ChatView() {
     bot.status === "running" &&
     !messages.some((m) => m.streaming) &&
     !(lastMessage && lastMessage.role === "bot");
-  const { logRef, onScroll, follow } = useChatScroll(bot, messages, lastMessage);
+  const { logRef, onScroll, follow, atBottom, hasNew, scrollToBottom } =
+    useChatScroll(bot, messages, lastMessage);
   const dragActive = useFileIntake(bot);
 
   return (
@@ -31,6 +32,20 @@ export function ChatView() {
         logRef={logRef}
         onScroll={onScroll}
       />
+      {bot && !atBottom && messages.length > 0 && (
+        <div className="jumpWrap">
+          <button
+            type="button"
+            className="ib jumpBottom"
+            title="回到底部"
+            aria-label="回到底部"
+            onClick={scrollToBottom}
+          >
+            <Icon name="arrow-down" />
+            {hasNew && <span className="jumpDot" aria-hidden="true" />}
+          </button>
+        </div>
+      )}
       <div id="dropOverlay" hidden={!dragActive}>
         <Icon name="upload" />
         <span>{bot ? `松开添加到 ${bot.name}` : "松开添加"}</span>

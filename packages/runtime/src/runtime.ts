@@ -518,7 +518,9 @@ export class Runtime implements BotRuntime {
         type: "input",
         content: content as never,
         ...(input.requestId ? { requestId: input.requestId } : {}),
-        ...(input.visible ? {} : { onAbort: "keep" as const }),
+        // 中止只停当前轮：排队中的输入（含用户消息与内部输入）一律保留，不随中止撤回，
+        // 由 abortRoot 在轮次结束后接着起新一轮处理。
+        onAbort: "keep" as const,
         entry: { kind, data },
       },
       ROOT,
@@ -590,6 +592,7 @@ export class Runtime implements BotRuntime {
         type: "input",
         content: choice,
         requestId: answerRequestId,
+        onAbort: "keep",
         entry: {
           kind: UserMessageEntry.kind,
           data: { text: choice, time: Date.now(), from: "user", messageId: messageIdFor(answerRequestId) },
@@ -601,6 +604,38 @@ export class Runtime implements BotRuntime {
 
   async abortRoot(): Promise<void> {
     await this.requireRoot().abort(ROOT);
+    await this.resumeKeptQueuedInputs();
+  }
+
+  /**
+   * 中止只停当前轮：inbox 里保留（onAbort: "keep"）的排队输入不丢弃，也不能滞留。
+   * abort 结束后检查 inbox，仍有排队输入就提交一个 `continue`：pi-durable 在同一次准入里把排队项按原顺序、
+   * 原 requestId 落成 entry 并开启新一轮（continue 本身不产生 entry）。
+   * 这里只发 continue、不发 abort，排队项被放置后 inbox 为空，不会形成中止循环；
+   * 用户若在新一轮里再次中止，那次只停当时那一轮（此时 inbox 已空，不会再起新一轮）。
+   */
+  private async resumeKeptQueuedInputs(): Promise<void> {
+    const harness = this.harness;
+    const root = this.root;
+    if (!harness || !root || this.closing) return;
+    let queued: string[];
+    try {
+      const inspection = await harness.inspect(ROOT);
+      queued = inspection.submissions
+        .filter((sub) => sub.conversationId === root.id && sub.type === "input" && sub.status === "queued")
+        .map((sub) => String(sub.id));
+    } catch (err) {
+      this.logger.warn("inspect queued inputs after abort failed", { error: err });
+      return;
+    }
+    if (queued.length === 0) return;
+    this.logger.info("resuming kept queued inputs after abort", { queued: queued.length });
+    try {
+      await root.submit({ type: "continue", requestId: `continue:after-abort:${queued.join("-")}` }, ROOT);
+    } catch (err) {
+      // 会话已被新输入/唤醒占用时（ConversationBusy），那次准入会一并放置排队项，这里无需再跑。
+      this.logger.warn("resume kept queued inputs after abort failed", { queued: queued.length, error: err });
+    }
   }
 
   async listMessages(input: { before?: string; limit?: number }): Promise<MessagesPage> {

@@ -4,6 +4,7 @@ import type {
   ContextMenuState,
   CreateBotRequest,
   ExportDraft,
+  FrpView,
   InheritDraft,
   MessageQuote,
   PreviewItem,
@@ -11,6 +12,7 @@ import type {
   ProviderHeader,
   ProviderModel,
   ProviderView,
+  SaveFrpRequest,
   Server,
   SettingsPrefs,
   ThemeMode,
@@ -136,6 +138,7 @@ export interface AppState {
   toast: string | null;
   contextMenu: ContextMenuState | null;
   viewer: { items: PreviewItem[]; index: number } | null;
+  frp: FrpView | null;
 
   // UI
   setFilter: (value: string) => void;
@@ -181,6 +184,10 @@ export interface AppState {
   deleteServer: (serverId: string) => void;
   moveServer: (serverId: string, direction: -1 | 1) => void;
   updatePrefs: (patch: Partial<SettingsPrefs>) => void;
+  loadFrp: () => Promise<void>;
+  saveFrp: (input: SaveFrpRequest) => Promise<FrpView | undefined>;
+  startFrp: () => Promise<void>;
+  stopFrp: () => Promise<void>;
   updateBotUsageRange: (range: UsageRange) => void;
 
   // bots

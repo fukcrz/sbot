@@ -5,6 +5,7 @@ import {
   AboutPage,
   AppearancePage,
   ChatPage,
+  FrpPage,
   GeneralPage,
   KeysPage,
   NoticePage,
@@ -18,6 +19,7 @@ type TabId =
   | "chat"
   | "notice"
   | "servers"
+  | "frp"
   | "storage"
   | "keys"
   | "about";
@@ -28,6 +30,7 @@ const TABS: [TabId, IconName, string][] = [
   ["chat", "messages-square", "聊天"],
   ["notice", "bell", "通知"],
   ["servers", "server", "服务器"],
+  ["frp", "globe", "内网穿透"],
   ["storage", "hard-drive", "文件与存储"],
   ["keys", "keyboard", "快捷键"],
   ["about", "info", "关于"],
@@ -39,6 +42,7 @@ const PAGES: Record<TabId, () => ReactNode> = {
   chat: () => <ChatPage />,
   notice: () => <NoticePage />,
   servers: () => <ServersPage />,
+  frp: () => <FrpPage />,
   storage: () => <StoragePage />,
   keys: () => <KeysPage />,
   about: () => <AboutPage />,

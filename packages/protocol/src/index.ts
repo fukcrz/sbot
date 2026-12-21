@@ -372,6 +372,58 @@ export interface ErrorResponse {
   code?: string;
 }
 
+// ---------------------------------------------------------------------------
+// 内网穿透（frp）
+// ---------------------------------------------------------------------------
+
+export type FrpState = "idle" | "starting" | "running" | "error";
+
+/** 后端保存的内网穿透配置（frpc 二进制由用户自行提供，不下载、不内置）。 */
+export interface FrpConfig {
+  /** frps 地址："host" 或 "host:port"，缺端口用 7000 */
+  server: string;
+  token?: string;
+  /** 缺省 = 后端当前监听端口 */
+  remotePort?: number;
+  /** 用户自行提供的 frpc 可执行文件绝对路径（必需才能启动） */
+  frpcPath?: string;
+  /** 后端启动时自动拉起 */
+  enabled?: boolean;
+}
+
+export interface FrpLogEntry {
+  t: number;
+  line: string;
+}
+
+/** 返回给客户端的穿透状态：不含 token 明文。 */
+export interface FrpView {
+  configured: boolean;
+  server?: string;
+  remotePort?: number;
+  hasToken: boolean;
+  enabled: boolean;
+  frpcPath?: string;
+  state: FrpState;
+  url?: string;
+  error?: string;
+  startedAt?: number;
+  pid?: number;
+  /** 尾部 300 行，内存 */
+  logs: FrpLogEntry[];
+  /** 后端是否设置了 SBOT_SECRET */
+  authRequired: boolean;
+}
+
+/** PUT /api/frp：token / remotePort / frpcPath 缺省保持原值，null 表示清除。 */
+export interface SaveFrpRequest {
+  server: string;
+  token?: string | null;
+  remotePort?: number | null;
+  frpcPath?: string | null;
+  enabled?: boolean;
+}
+
 /** watch 事件：seq 为后端内单调递增序号，断线重连用 since=lastSeq 续传。 */
 export type WatchEvent =
   | { seq: number; type: "bot.created"; bot: BotSummary }
@@ -391,7 +443,8 @@ export type WatchEvent =
   | { seq: number; type: "provider.login"; botId: string; providerId: string; loginState: ProviderLoginState; authUrl?: string; instructions?: string }
   | { seq: number; type: "provider.updated"; botId: string; provider: ProviderView }
   | { seq: number; type: "provider.deleted"; botId: string; providerId: string }
-  | { seq: number; type: "routine.updated"; botId: string; routines: RoutineView[] };
+  | { seq: number; type: "routine.updated"; botId: string; routines: RoutineView[] }
+  | { seq: number; type: "frp.updated"; frp: FrpView };
 
 export type WatchEventPayload = WatchEvent extends infer E ? (E extends { seq: number } ? Omit<E, "seq"> : never) : never;
 
@@ -428,6 +481,9 @@ export const Routes = {
   file: (botId: string, fileId: string) => `/api/bots/${botId}/files/${fileId}`,
   usage: (botId: string) => `/api/bots/${botId}/usage`,
   watch: "/api/watch",
+  frp: "/api/frp",
+  frpStart: "/api/frp/start",
+  frpStop: "/api/frp/stop",
 } as const;
 
 // ---------------------------------------------------------------------------

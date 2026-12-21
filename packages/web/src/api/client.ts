@@ -10,6 +10,7 @@ import type {
   CreateProviderRequest,
   Heartbeat,
   FetchedProviderModel,
+  FrpView,
   ImportDefinitionRequest,
   ImportDefinitionResult,
   InheritanceView,
@@ -21,6 +22,7 @@ import type {
   ProviderView,
   RoutineView,
   SendMessageRequest,
+  SaveFrpRequest,
   SendMessageResponse,
   ServerView,
   SkillView,
@@ -528,3 +530,23 @@ export async function savePrefs(prefs: ClientPrefs): Promise<ClientPrefs> {
   return apiFetch<ClientPrefs>(local, MultiServerRoutes.prefs, { method: "PUT", json: prefs });
 }
 
+
+// ---------------------------------------------------------------------------
+// 内网穿透（frp）：直连后端配置与进程控制
+// ---------------------------------------------------------------------------
+
+export async function getFrp(): Promise<FrpView> {
+  return apiFetch<FrpView>(local, Routes.frp);
+}
+
+export async function saveFrp(input: SaveFrpRequest): Promise<FrpView> {
+  return apiFetch<FrpView>(local, Routes.frp, { method: "PUT", json: input });
+}
+
+export async function startFrp(): Promise<FrpView> {
+  return apiFetch<FrpView>(local, Routes.frpStart, { method: "POST", json: {} });
+}
+
+export async function stopFrp(): Promise<FrpView> {
+  return apiFetch<FrpView>(local, Routes.frpStop, { method: "POST", json: {} });
+}

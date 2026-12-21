@@ -928,15 +928,14 @@ article:has(.gallery:not(.single)) {
 }
 .composerQuote .quote {
   margin: 0;
-  padding: 4px 6px 4px 10px;
-  border-left: none;
-  background: var(--hover);
+  padding: 4px 8px 5px 10px;
 }
 .quoteHead {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 6px;
+  min-height: 16px;
 }
 #composer .composerQuote .ib {
   width: 22px;
@@ -944,15 +943,16 @@ article:has(.gallery:not(.single)) {
   min-height: 22px;
   border-radius: 6px;
 }
+/* 消息气泡与输入框预览共用同一套引用卡片样式 */
 .quote {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  margin-bottom: 8px;
-  padding: 6px 10px;
-  border-left: 2px solid color-mix(in srgb, currentColor 35%, transparent);
-  border-radius: 8px;
-  background: color-mix(in srgb, currentColor 7%, transparent);
+  gap: 1px;
+  margin-bottom: 6px;
+  padding: 5px 10px;
+  border: none;
+  border-radius: 10px;
+  background: color-mix(in srgb, currentColor 8%, transparent);
   font-size: 12px;
   line-height: 1.45;
   white-space: pre-wrap;
@@ -960,15 +960,15 @@ article:has(.gallery:not(.single)) {
   color: inherit;
 }
 .quoteWho {
-  opacity: 0.62;
+  font-size: 11px;
   font-weight: 500;
+  opacity: 0.6;
 }
 .quoteText {
   display: -webkit-box;
-  -webkit-line-clamp: 3;
+  -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
-  opacity: 0.8;
 }
 .composerTools {
   display: flex;
@@ -2450,4 +2450,253 @@ footer {
   gap: 6px;
   text-decoration: none;
   margin-bottom: 8px;
+}
+/* 「回到底部」浮动按钮：对齐消息列右缘（#messages max-width 944px / padding 22px），
+   浮在输入框上方；z-index 在 #composer(2) 之上、#dropOverlay(20) 之下 */
+.jumpWrap {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(944px, 100%);
+  padding: 0 22px;
+  bottom: calc(
+    var(--composerSpace, 0px) + 15px + 14px + env(safe-area-inset-bottom)
+  );
+  display: flex;
+  justify-content: flex-end;
+  z-index: 3;
+  /* 容器不挡消息区，只有按钮本身可点 */
+  pointer-events: none;
+}
+.jumpBottom {
+  position: relative;
+  pointer-events: auto;
+  width: 40px;
+  height: 40px;
+  min-height: 40px;
+  border-radius: 50%;
+  border: 1px solid var(--stroke);
+  background: color-mix(in srgb, var(--panel) 88%, transparent);
+  backdrop-filter: blur(12px) saturate(130%);
+  color: var(--ink);
+  box-shadow: 0 4px 16px #0003;
+  animation: jumpIn 0.18s cubic-bezier(0.22, 0.61, 0.36, 1);
+  transition:
+    background-color 0.15s,
+    color 0.15s,
+    border-color 0.15s,
+    box-shadow 0.15s,
+    transform 0.15s;
+}
+.jumpBottom svg {
+  width: 19px;
+  height: 19px;
+}
+@media (hover: hover) and (pointer: fine) {
+  .jumpBottom:hover {
+    background: color-mix(in srgb, var(--panel) 78%, var(--ink) 18%);
+    border-color: color-mix(in srgb, var(--stroke) 60%, var(--ink) 25%);
+    box-shadow: 0 6px 20px #0004;
+    transform: translateY(-1px);
+  }
+}
+.jumpBottom:active {
+  background: color-mix(in srgb, var(--panel) 65%, var(--ink) 28%);
+  transform: scale(0.94);
+}
+/* 新消息小圆点：主题色 + 一圈描边把它从按钮背景上切出来 */
+.jumpDot {
+  position: absolute;
+  top: -1px;
+  right: -1px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow:
+    0 0 0 2px var(--panel),
+    0 0 8px color-mix(in srgb, var(--accent) 65%, transparent);
+  animation:
+    jumpDotIn 0.2s ease-out,
+    jumpDotPulse 2s ease-in-out 0.2s infinite;
+}
+@keyframes jumpIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.86);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes jumpDotIn {
+  from {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+@keyframes jumpDotPulse {
+  0%,
+  100% {
+    box-shadow:
+      0 0 0 2px var(--panel),
+      0 0 8px color-mix(in srgb, var(--accent) 65%, transparent);
+  }
+  50% {
+    box-shadow:
+      0 0 0 2px var(--panel),
+      0 0 14px 2px color-mix(in srgb, var(--accent) 45%, transparent);
+  }
+}
+@media (max-width: 720px) {
+  .jumpWrap {
+    padding: 0 12px;
+    bottom: calc(
+      var(--composerSpace, 0px) + 10px + 12px + env(safe-area-inset-bottom)
+    );
+  }
+  .jumpBottom {
+    width: 44px;
+    height: 44px;
+    min-height: 44px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .jumpBottom,
+  .jumpDot {
+    animation: none;
+    transition: none;
+  }
+  .jumpBottom:hover,
+  .jumpBottom:active {
+    transform: none;
+  }
+}
+
+/* 设置 · 内网穿透 */
+.frpWarning {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, #e9a15d 45%, transparent);
+  background: color-mix(in srgb, #e9a15d 12%, transparent);
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 1.55;
+}
+.frpWarning svg {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  color: #e9a15d;
+}
+.frpState {
+  font-size: 13px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--stroke);
+  color: var(--muted);
+}
+.frpState-running {
+  color: #45b99a;
+  border-color: color-mix(in srgb, #45b99a 45%, transparent);
+  background: color-mix(in srgb, #45b99a 12%, transparent);
+}
+.frpState-error {
+  color: var(--red);
+  border-color: color-mix(in srgb, var(--red) 45%, transparent);
+  background: color-mix(in srgb, var(--red) 10%, transparent);
+}
+.frpState-starting {
+  color: #66a9ff;
+  border-color: color-mix(in srgb, #66a9ff 45%, transparent);
+  background: color-mix(in srgb, #66a9ff 10%, transparent);
+}
+.frpError {
+  max-width: 420px;
+  font-size: 12px;
+  color: var(--red);
+  text-align: right;
+}
+.frpUrl {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.frpUrl code {
+  font: 13px/1.5 Consolas, monospace;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.frpOpen {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+  color: var(--muted);
+}
+.frpField {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  max-width: 320px;
+}
+.frpField small {
+  font-size: 11px;
+  line-height: 1.45;
+  text-align: right;
+  color: var(--muted);
+  max-width: 320px;
+}
+.settingRow .frpInput {
+  width: 280px;
+  max-width: 100%;
+  font-size: 13px;
+  padding: 7px 10px;
+}
+.frpTokenRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.frpClear {
+  padding: 6px 10px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.frpActions {
+  display: flex;
+  gap: 10px;
+  justify-content: flex-end;
+}
+.frpLogsBox {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--card);
+  padding: 8px 12px;
+}
+.frpLogsBox summary {
+  cursor: pointer;
+  font-size: 13px;
+  color: var(--muted);
+}
+.frpLogs {
+  margin: 8px 0 0;
+  max-height: 220px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: 12px/1.6 Consolas, monospace;
+  color: var(--muted);
+  user-select: text;
 }

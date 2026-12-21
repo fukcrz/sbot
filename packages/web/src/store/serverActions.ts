@@ -6,6 +6,7 @@ import { createWatchEventHandler } from "./watchHandler";
 import { prefsPayload } from "../lib/persist";
 import { syncDownloadPrefs } from "../lib/downloadPrefs";
 import * as api from "../api/client";
+import type { SaveFrpRequest } from "@sbot/protocol";
 
 /**
  * 服务器域 action：连接/watch 由 serverConnection 与 watchHandler 承担，
@@ -71,6 +72,53 @@ export function createServerActions(set: StoreSet, get: StoreGet) {
       void api
         .savePrefs(prefsPayload(get().theme, get().settings))
         .catch((error: unknown) => console.warn("保存偏好失败", error));
+    },
+
+    loadFrp: async () => {
+      try {
+        const view = await api.getFrp();
+        set((s) => {
+          s.frp = view;
+        });
+      } catch (error) {
+        fail(error);
+      }
+    },
+
+    saveFrp: async (input: SaveFrpRequest) => {
+      try {
+        const view = await api.saveFrp(input);
+        set((s) => {
+          s.frp = view;
+        });
+        get().showToast("穿透配置已保存");
+        return view;
+      } catch (error) {
+        fail(error);
+        return undefined;
+      }
+    },
+
+    startFrp: async () => {
+      try {
+        const view = await api.startFrp();
+        set((s) => {
+          s.frp = view;
+        });
+      } catch (error) {
+        fail(error);
+      }
+    },
+
+    stopFrp: async () => {
+      try {
+        const view = await api.stopFrp();
+        set((s) => {
+          s.frp = view;
+        });
+      } catch (error) {
+        fail(error);
+      }
     },
   };
 }

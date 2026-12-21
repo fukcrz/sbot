@@ -11,6 +11,8 @@ import type { Bot, MessageView } from "../../types";
 
 /** 底部阈值：距底不足这个像素数就认为用户在看最新消息（自动滚动会跟随） */
 const NEAR_BOTTOM_PX = 60;
+/** 平滑滚动的兜底时长：滚到近底会提前结束，流式内容把目标撑远时靠它收尾 */
+const SMOOTH_SETTLE_MS = 900;
 
 export function useChatScroll(
   bot: Bot | null,
@@ -20,15 +22,68 @@ export function useChatScroll(
   logRef: RefObject<HTMLDivElement | null>;
   onScroll: (e: UIEvent<HTMLDivElement>) => void;
   follow: () => void;
+  /** 当前是否贴着底部（用于显隐「回到底部」浮动按钮） */
+  atBottom: boolean;
+  /** 用户上滚期间来了新消息 / 流式内容有变化（按钮上出小圆点） */
+  hasNew: boolean;
+  /** 平滑滚回底部（尊重 prefers-reduced-motion），期间暂停流式自动跟随 */
+  scrollToBottom: () => void;
 } {
   const logRef = useRef<HTMLDivElement>(null);
   const nearBottom = useRef(true);
+  // 平滑回底期间暂停自动跟随，避免动画被 scrollTop = scrollHeight 打断
+  const smooth = useRef(false);
+  const smoothTimer = useRef<number | null>(null);
+  const [atBottom, setAtBottom] = useState(true);
+  const [hasNew, setHasNew] = useState(false);
+
+  // 值不变就不触发重渲染（滚动事件很密）
+  const syncAtBottom = (near: boolean) =>
+    setAtBottom((prev) => (prev === near ? prev : near));
+  const syncHasNew = (next: boolean) =>
+    setHasNew((prev) => (prev === next ? prev : next));
+
+  const endSmooth = () => {
+    smooth.current = false;
+    if (smoothTimer.current !== null) {
+      window.clearTimeout(smoothTimer.current);
+      smoothTimer.current = null;
+    }
+  };
 
   useEffect(() => {
+    endSmooth();
     nearBottom.current = true;
+    syncAtBottom(true);
+    syncHasNew(false);
     const log = logRef.current;
     if (log) log.scrollTop = log.scrollHeight;
   }, [bot?.id]);
+
+  useEffect(
+    () => () => {
+      if (smoothTimer.current !== null)
+        window.clearTimeout(smoothTimer.current);
+    },
+    [],
+  );
+
+  // 平滑回底途中用户自己动手滚了：立刻交出控制权，别稍后再把人拽回底部
+  useEffect(() => {
+    const log = logRef.current;
+    if (!log) return;
+    const cancel = () => {
+      if (smooth.current) endSmooth();
+    };
+    log.addEventListener("wheel", cancel, { passive: true });
+    log.addEventListener("touchstart", cancel, { passive: true });
+    log.addEventListener("pointerdown", cancel);
+    return () => {
+      log.removeEventListener("wheel", cancel);
+      log.removeEventListener("touchstart", cancel);
+      log.removeEventListener("pointerdown", cancel);
+    };
+  }, []);
 
   // Bot 起跑时先只出头像（空文本的流式占位），这一帧不追底部；占位开始出字才滚动
   const avatarOnly =
@@ -38,8 +93,14 @@ export function useChatScroll(
     !lastMessage.text;
   useEffect(() => {
     const log = logRef.current;
-    if (log && nearBottom.current && !avatarOnly)
+    if (log && nearBottom.current && !avatarOnly && !smooth.current)
       log.scrollTop = log.scrollHeight;
+  }, [messages, avatarOnly]);
+
+  // 用户上滚着（或正在平滑回底）时，消息/流式内容一变就点起小圆点
+  useEffect(() => {
+    if (smooth.current) return;
+    if (!nearBottom.current) syncHasNew(true);
   }, [messages, avatarOnly]);
 
   useEffect(() => {
@@ -51,7 +112,8 @@ export function useChatScroll(
         composer.offsetHeight + "px",
       );
       const log = logRef.current;
-      if (log && nearBottom.current) log.scrollTop = log.scrollHeight;
+      if (log && nearBottom.current && !smooth.current)
+        log.scrollTop = log.scrollHeight;
     };
     sync();
     const observer = new ResizeObserver(sync);
@@ -61,16 +123,60 @@ export function useChatScroll(
 
   const onScroll = (e: UIEvent<HTMLDivElement>) => {
     const el = e.currentTarget;
-    nearBottom.current =
+    const near =
       el.scrollHeight - el.clientHeight - el.scrollTop < NEAR_BOTTOM_PX;
+    nearBottom.current = near;
+    syncAtBottom(near);
+    if (near) {
+      // 已经回到近底：平滑滚动到此为止，圆点也收掉
+      if (smooth.current) endSmooth();
+      syncHasNew(false);
+    }
   };
 
   // 发送前把自动滚动重新钉在底部
   const follow = () => {
+    endSmooth();
     nearBottom.current = true;
+    syncAtBottom(true);
+    syncHasNew(false);
   };
 
-  return { logRef, onScroll, follow };
+  const scrollToBottom = () => {
+    const log = logRef.current;
+    if (!log) return;
+    endSmooth();
+    const reduced =
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (reduced) {
+      log.scrollTop = log.scrollHeight;
+      nearBottom.current = true;
+      syncAtBottom(true);
+      syncHasNew(false);
+      return;
+    }
+    smooth.current = true;
+    smoothTimer.current = window.setTimeout(() => {
+      endSmooth();
+      nearBottom.current = true;
+      syncAtBottom(true);
+      syncHasNew(false);
+      const el = logRef.current;
+      // 流式内容可能把底部又撑远了，超时兜底时直接贴底
+      if (el) el.scrollTop = el.scrollHeight;
+    }, SMOOTH_SETTLE_MS);
+    log.scrollTo({ top: log.scrollHeight, behavior: "smooth" });
+  };
+
+  return {
+    logRef,
+    onScroll,
+    follow,
+    atBottom,
+    hasNew,
+    scrollToBottom,
+  };
 }
 
 /** 弹窗、设置页或查看器打开时不让拖拽落到底下的会话上 */

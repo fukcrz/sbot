@@ -114,6 +114,10 @@ const EVENT_APPLIERS: {
     if (bot.routinesLoaded) bot.routines = event.routines;
     bot.counts = { ...bot.counts, routines: event.routines.length };
   },
+  "frp.updated": ({ s, srv }, event) => {
+    // 内网穿透配置与进程属于直连后端自身；远程后端的事件不覆盖本机设置页
+    if (srv.local) s.frp = event.frp;
+  },
 };
 
 /** 单条 watch 事件到达后的处理：先改 store，再按需后台刷新对应面板数据 */

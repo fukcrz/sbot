@@ -51,6 +51,7 @@ const EVENT_CHECKS: Record<WatchEvent["type"], (e: Record<string, unknown>) => b
     isString(e.botId) && isObject(e.provider) && isString(e.provider.id),
   "provider.deleted": (e) => isString(e.botId) && isString(e.providerId),
   "routine.updated": (e) => isString(e.botId) && Array.isArray(e.routines),
+  "frp.updated": (e) => isObject(e.frp) && isString(e.frp.state) && Array.isArray(e.frp.logs),
 };
 
 function parseEvent(raw: unknown): WatchEvent | null {
