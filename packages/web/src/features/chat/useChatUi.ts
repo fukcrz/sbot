@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type RefObject,
@@ -28,6 +29,8 @@ export function useChatScroll(
   hasNew: boolean;
   /** 平滑滚回底部（尊重 prefers-reduced-motion），期间暂停流式自动跟随 */
   scrollToBottom: () => void;
+  /** 加载更早消息：记下当前阅读锚点，前插提交后补回 scrollTop，保持阅读位置 */
+  loadHistory: (load: () => Promise<unknown>) => void;
 } {
   const logRef = useRef<HTMLDivElement>(null);
   const nearBottom = useRef(true);
@@ -36,6 +39,11 @@ export function useChatScroll(
   const smoothTimer = useRef<number | null>(null);
   const [atBottom, setAtBottom] = useState(true);
   const [hasNew, setHasNew] = useState(false);
+
+  // 加载更早消息前记下锚点（首条消息 id 与它在 #messages 里的偏移），前插提交后按位移补偿
+  const pendingPrepend = useRef<{ id: string; offset: number } | null>(null);
+  // 这一次 messages 变化来自前插历史消息：不算新消息，不点亮「回到底部」上的小圆点
+  const prepended = useRef(false);
 
   // 值不变就不触发重渲染（滚动事件很密）
   const syncAtBottom = (near: boolean) =>
@@ -53,6 +61,8 @@ export function useChatScroll(
 
   useEffect(() => {
     endSmooth();
+    pendingPrepend.current = null;
+    prepended.current = false;
     nearBottom.current = true;
     syncAtBottom(true);
     syncHasNew(false);
@@ -100,8 +110,69 @@ export function useChatScroll(
   // 用户上滚着（或正在平滑回底）时，消息/流式内容一变就点起小圆点
   useEffect(() => {
     if (smooth.current) return;
+    if (prepended.current) {
+      // 只是往上面塞了旧消息，不是新消息
+      prepended.current = false;
+      return;
+    }
     if (!nearBottom.current) syncHasNew(true);
   }, [messages, avatarOnly]);
+
+  // 前插旧消息后：内容整体下移，把锚点的位移补进 scrollTop，阅读位置不动
+  // （只在提交后、绘制前调整，避免闪一下；贴底时改为保持贴底）
+  useLayoutEffect(() => {
+    const anchor = pendingPrepend.current;
+    const log = logRef.current;
+    if (!anchor || !log) return;
+    const index = messages.findIndex((m) => m.id === anchor.id);
+    if (index <= 0) return; // 还没前插成功，等下一次 messages 变化
+    pendingPrepend.current = null;
+    prepended.current = true;
+    const box = log.querySelector("#messages");
+    const item = box?.querySelector(`article[data-index="${index}"]`);
+    if (!box || !item) return;
+    const delta =
+      item.getBoundingClientRect().top -
+      box.getBoundingClientRect().top -
+      anchor.offset;
+    if (delta <= 0) return;
+    if (nearBottom.current) {
+      // 原本贴着底：继续贴底（下面 messages 的 effect 也会再对齐一次）
+      if (!smooth.current) log.scrollTop = log.scrollHeight;
+      return;
+    }
+    if (smooth.current) return; // 平滑回底途中不插手
+    log.scrollTop += delta;
+  }, [messages]);
+
+  // 图片异步加载完成后高度会增长：贴底时重新贴底；在阅读上方内容时按增长量补 scrollTop，
+  // 避免阅读位置被顶走（#log 已设 overflow-anchor: none，浏览器不会自己补）
+  useEffect(() => {
+    const log = logRef.current;
+    if (!log) return;
+    // 记下每张图片上次的渲染高度，加载后按差值算增长（未加载时高度为 0，首次加载即差值）
+    const heights = new WeakMap<Element, number>();
+    const onLoad = (e: Event) => {
+      const img = e.target as Element | null;
+      if (!img || img.tagName !== "IMG") return;
+      const rect = img.getBoundingClientRect();
+      const delta = rect.height - (heights.get(img) ?? 0);
+      heights.set(img, rect.height);
+      if (delta <= 0) return;
+      if (nearBottom.current && !smooth.current) {
+        log.scrollTop = log.scrollHeight;
+        return;
+      }
+      if (smooth.current) return;
+      // 只补「落在当前视口顶端之上」的那部分增长；图片还在视口里或视口下方就不动
+      const bottomInView = rect.bottom - log.getBoundingClientRect().top;
+      const shift = Math.min(delta, delta - bottomInView);
+      if (shift > 0) log.scrollTop += shift;
+    };
+    // 捕获阶段监听：markdown 内图片与附件图片都由 #log 里的事件冒上来
+    log.addEventListener("load", onLoad, true);
+    return () => log.removeEventListener("load", onLoad, true);
+  }, []);
 
   useEffect(() => {
     const composer = document.getElementById("composer");
@@ -169,6 +240,22 @@ export function useChatScroll(
     log.scrollTo({ top: log.scrollHeight, behavior: "smooth" });
   };
 
+  const loadHistory = (load: () => Promise<unknown>) => {
+    const log = logRef.current;
+    const box = log?.querySelector("#messages");
+    const first = box?.querySelector('article[data-index="0"]');
+    pendingPrepend.current =
+      box && first && messages.length
+        ? {
+            id: messages[0].id,
+            offset:
+              first.getBoundingClientRect().top -
+              box.getBoundingClientRect().top,
+          }
+        : null;
+    void Promise.resolve(load()).catch(() => {});
+  };
+
   return {
     logRef,
     onScroll,
@@ -176,6 +263,7 @@ export function useChatScroll(
     atBottom,
     hasNew,
     scrollToBottom,
+    loadHistory,
   };
 }
 

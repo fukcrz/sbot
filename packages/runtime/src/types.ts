@@ -70,6 +70,12 @@ export interface BotInputDraft {
   /** 唤醒标记文本（定时唤醒、心跳、启动检查、其他 Bot 消息） */
   wake?: string;
   from?: "user" | "wake" | "worker" | "bot";
+  /**
+   * 内部输入的来源标签（不含统一前后缀），用于模型上下文开头的 `[系统事件 · …，不是用户消息]` 标记。
+   * 不提供时按来源回退：visible:false 的 worker 输入记为 Worker 通知，from:"bot" 记为来自另一个 Bot 的消息；
+   * 真实用户消息与唤醒输入不加标记。
+   */
+  internalLabel?: string;
   requestId?: string;
 }
 

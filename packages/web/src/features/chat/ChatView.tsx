@@ -17,8 +17,9 @@ export function ChatView() {
     bot.status === "running" &&
     !messages.some((m) => m.streaming) &&
     !(lastMessage && lastMessage.role === "bot");
-  const { logRef, onScroll, follow, atBottom, hasNew, scrollToBottom } =
+  const { logRef, onScroll, follow, atBottom, hasNew, scrollToBottom, loadHistory } =
     useChatScroll(bot, messages, lastMessage);
+  const loadMoreMessages = useAppStore((s) => s.loadMoreMessages);
   const dragActive = useFileIntake(bot);
 
   return (
@@ -31,6 +32,9 @@ export function ChatView() {
         waiting={waiting}
         logRef={logRef}
         onScroll={onScroll}
+        onLoadMore={() => {
+          if (bot) loadHistory(() => loadMoreMessages(bot.id));
+        }}
       />
       {bot && !atBottom && messages.length > 0 && (
         <div className="jumpWrap">

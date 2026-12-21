@@ -222,6 +222,8 @@ function setModelNote(bot: StoredBot, spec: string): string {
         visible: true,
         from: "bot",
         wake: `来自 ${sender.name} 的消息`,
+        // 其他 Bot 的消息在模型上下文里带来源标记；展示文本与投影仍为原始正文。
+        internalLabel: `来自另一个 Bot 的消息 · 发送者 ${sender.name}`,
         requestId: `bot-msg:${fromBotId}:${toBotId}:${Date.now()}`,
       });
     },

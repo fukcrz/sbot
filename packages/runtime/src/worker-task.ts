@@ -15,6 +15,7 @@ import type {
 import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
 import { obj, str } from "@earendil-works/pi-schema";
 import { InternalInputEntry, extractText, firstModelMessage } from "./entries.ts";
+import { withInternalEventMarker } from "./internal-input.ts";
 import { ENTRY_KIND } from "./kinds.ts";
 
 export const WORKER_ANCHOR_NAME = "sbot.worker.anchor";
@@ -265,7 +266,12 @@ export function createWorkerAnchorTask(host: WorkerAnchorHost) {
         }
         const answer = await host.lastAssistantText(workerId).catch(() => undefined);
         const effectiveStatus = status === "done" && answer?.truncated ? "truncated" : status;
-        const text = buildReportText({ title: task.input.title, workerId, status: effectiveStatus, reason, detail, answer });
+        const report = buildReportText({ title: task.input.title, workerId, status: effectiveStatus, reason, detail, answer });
+        // 直接 submit 路径不走 submitInput：在这里统一加内部输入来源标记，仅影响模型内容。
+        const text = withInternalEventMarker(
+          `Worker 完成通知 · status=${effectiveStatus} · 标题 ${task.input.title}`,
+          report,
+        );
         const bot = await runtime.conversation(runtime.conversationId, ctx);
         if (bot) {
           await bot.submit(

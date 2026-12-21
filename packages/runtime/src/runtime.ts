@@ -74,6 +74,7 @@ import {
 import { PendingDeleteStore } from "./pending-deletes.ts";
 import { WorkerDirectory } from "./worker-directory.ts";
 import { StreamProjector } from "./stream-projector.ts";
+import { withInternalEventMarker } from "./internal-input.ts";
 import { createLogger, redact, type Logger } from "./log.ts";
 
 const DB_FILE = "runtime.sqlite";
@@ -499,7 +500,12 @@ export class Runtime implements BotRuntime {
   async submitInput(input: BotInputDraft): Promise<{ submissionId: string; messageId?: string }> {
     const root = this.requireRoot();
     const attachments = input.attachments ?? [];
-    const content = buildUserContent(input.text ?? "", attachments, input.quote);
+    // 内部输入进入模型上下文的文本开头带来源标记；用户消息与唤醒输入不标记。
+    // 标记只进 model content，entry kind/data 与投影（用户可见文本）保持不变。
+    const rawText = input.text ?? "";
+    const label = internalLabelOf(input);
+    const modelText = label ? withInternalEventMarker(label, rawText) : rawText;
+    const content = buildUserContent(modelText, attachments, input.quote);
     const kind = input.visible ? UserMessageEntry.kind : InternalInputEntry.kind;
     const messageId = input.visible ? messageIdFor(input.requestId) : undefined;
     const data = input.visible
@@ -1228,6 +1234,14 @@ export function buildUserContent(
   const fullText = refs.length ? `${quoteText ? `${quoteText}\n` : ""}${refs.join("\n")}` : quoteText;
   blocks.unshift({ type: "text", text: fullText });
   return blocks;
+}
+
+/** 内部输入的来源标记标签：显式标签优先，否则按来源回退；用户消息与唤醒输入返回 undefined。 */
+function internalLabelOf(input: BotInputDraft): string | undefined {
+  if (input.internalLabel) return input.internalLabel;
+  if (!input.visible) return input.from === "worker" ? "Worker 通知" : "内部输入";
+  if (input.from === "bot") return "来自另一个 Bot 的消息";
+  return undefined;
 }
 
 /** 引用回复的模型可见文本：标明作者，原文逐行加 `> `；引用自己的话时第二人称。 */

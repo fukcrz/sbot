@@ -14,6 +14,7 @@ export function MessageLog({
   waiting,
   logRef,
   onScroll,
+  onLoadMore,
 }: {
   bot: Bot | null;
   servers: Server[];
@@ -21,11 +22,12 @@ export function MessageLog({
   waiting: boolean;
   logRef: RefObject<HTMLDivElement | null>;
   onScroll: (e: UIEvent<HTMLDivElement>) => void;
+  /** 加载更早消息（由外层把 store 动作包上滚动位置补偿） */
+  onLoadMore: () => void;
 }) {
   const openModal = useAppStore((s) => s.openModal);
   const openViewer = useAppStore((s) => s.openViewer);
   const chooseAnswer = useAppStore((s) => s.chooseAnswer);
-  const loadMoreMessages = useAppStore((s) => s.loadMoreMessages);
   const {
     openToolsId,
     copyMessage,
@@ -43,7 +45,7 @@ export function MessageLog({
             type="button"
             className="secondary full loadMoreRow"
             disabled={bot.loadingMore}
-            onClick={() => void loadMoreMessages(bot.id)}
+            onClick={onLoadMore}
           >
             {bot.loadingMore ? "加载中" : "加载更早消息"}
           </button>

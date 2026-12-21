@@ -180,9 +180,8 @@ export function createWatchEventHandler(set: StoreSet, get: StoreGet) {
       const state = get();
       const srv = state.servers.find((server) => server.id === serverId);
       const bot = srv?.bots.find((item) => item.id === event.botId);
-      const isCurrent =
-        state.currentServerId === serverId && srv?.active === event.botId;
-      if (bot && (!isCurrent || !document.hasFocus())) {
+      // 窗口有焦点时不论消息来自哪个 Bot 都不发系统通知；失焦时照常通知。
+      if (bot && !document.hasFocus()) {
         notifyBotMessage({
           serverId,
           botId: event.botId,

@@ -135,6 +135,7 @@ function askBot(host: CoreHost, botId: string): ToolRegistration {
           text,
           visible: false,
           from: "worker",
+          internalLabel: "Worker 请求协助",
           requestId: `worker-ask:${api.callId}`,
         });
         if (args.wait === false) {
