@@ -1,5 +1,5 @@
 import type { AppState, StoreGet, StoreSet } from "./types";
-import type { BotSummary, Server, WatchEvent } from "../types";
+import type { BotSummary, MessageView, Server, WatchEvent } from "../types";
 import {
   applyProviderLogin,
   locateBot,
@@ -30,6 +30,11 @@ function upsertBotSummary(srv: Server, summary: BotSummary): void {
 
 function findInServer(srv: Server, botId: string) {
   return srv.bots.find((b) => b.id === botId);
+}
+
+/** 其他 Bot 发来的消息：照常投影展示在聊天界面，但不触发桌面通知与提示音 */
+function isPeerBotMessage(message: MessageView): boolean {
+  return message.role === "bot" && !!message.wake;
 }
 
 /** 每个 watch 事件对 store 的就地修改（immer draft 上执行） */
@@ -163,7 +168,11 @@ export function createWatchEventHandler(set: StoreSet, get: StoreGet) {
     if (event.type === "definition.changed") {
       void reloadScope(serverId, event.botId, event.scope);
     }
-    if (event.type === "message.append" && event.message.role === "bot") {
+    if (
+      event.type === "message.append" &&
+      event.message.role === "bot" &&
+      !isPeerBotMessage(event.message)
+    ) {
       const state = get();
       const srv = state.servers.find((server) => server.id === serverId);
       const bot = srv?.bots.find((item) => item.id === event.botId);
