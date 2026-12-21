@@ -127,7 +127,11 @@ function AttachmentTray({
                   {body}
                 </span>
               )}
-              <button type="button" onClick={() => removeBotFile(bot.id, i)}>
+              <button
+                type="button"
+                data-remove-attachment
+                onClick={() => removeBotFile(bot.id, i)}
+              >
                 <Icon name="x" />
               </button>
             </span>
