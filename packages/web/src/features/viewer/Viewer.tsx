@@ -67,7 +67,11 @@ function ViewerDialog() {
         >
           <Icon name="download" />
         </a>
-        <span className="grow" />
+        {kind === "text" && item.name ? (
+          <span className="viewerName grow">{item.name}</span>
+        ) : (
+          <span className="grow" />
+        )}
         <span id="counter">
           {viewer.items.length > 1
             ? `${viewer.index + 1} / ${viewer.items.length}`

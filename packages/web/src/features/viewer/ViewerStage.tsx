@@ -31,8 +31,8 @@ export function ViewerStage({
   return (
     <div
       className={`viewerStage${kind !== "image" ? " media" : ""}${
-        dragging ? " dragging" : ""
-      }`}
+        kind === "text" ? " text" : ""
+      }${dragging ? " dragging" : ""}`}
       ref={stageRef}
       {...handlers}
     >

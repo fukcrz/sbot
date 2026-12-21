@@ -37,9 +37,9 @@ export function ViewerText({ item }: { item: PreviewItem }) {
   return (
     <div className="viewerText">
       {MARKDOWN_RE.test(item.name || "") ? (
-        <Markdown text={state.text} />
+        <Markdown text={state.text} className="viewerMd" />
       ) : (
-        <pre>{state.text}</pre>
+        <pre className="viewerRaw">{state.text}</pre>
       )}
     </div>
   );
