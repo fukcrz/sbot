@@ -1,6 +1,6 @@
-import { app, BrowserWindow, Menu, shell, ipcMain, nativeTheme } from "electron";
+import { app, BrowserWindow, Menu, Notification, Tray, dialog, ipcMain, nativeImage, nativeTheme, session, shell } from "electron";
 import { spawn } from "node:child_process";
-import { appendFileSync, mkdirSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import electronUpdater from "electron-updater";
@@ -24,9 +24,13 @@ const testMode = process.env.SBOT_DESKTOP_TEST === "1";
 let backendChild = null;
 let mainWindow = null;
 let updateWindow = null;
+let tray = null;
+let isQuitting = false;
+let trayHintShown = false;
 let updateState = { state: "idle", progress: 0, version: "" };
 let updateFlowStarted = false;
 let updaterConfigured = false;
+let downloadPrefs = { path: "下载", ask: true };
 
 function logDesktop(msg, extra = {}) {
   const entry = { ts: new Date().toISOString(), scope: "desktop", msg, ...extra };
@@ -113,6 +117,71 @@ function stopBackend() {
   }
 }
 
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function restartBackend() {
+  logDesktop("backend.restart_request");
+  stopBackend();
+  const deadline = Date.now() + 10_000;
+  while (Date.now() < deadline) {
+    if (!backendChild && !(await isHealthy())) break;
+    await sleep(200);
+  }
+  try {
+    await startBackend();
+    logDesktop("backend.restarted");
+  } catch (error) {
+    logDesktop("backend.restart_failed", { error: String(error?.stack || error) });
+  }
+}
+
+function showMainWindow() {
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    createWindow();
+    return;
+  }
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
+}
+
+function toggleMainWindow() {
+  if (mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible() && !mainWindow.isMinimized()) {
+    mainWindow.hide();
+  } else {
+    showMainWindow();
+  }
+}
+
+function createTray() {
+  const iconPath = app.isPackaged
+    ? path.join(process.resourcesPath, "tray.ico")
+    : path.join(__dirname, "build", "icon.ico");
+  const icon = nativeImage.createFromPath(iconPath);
+  if (icon.isEmpty()) {
+    logDesktop("tray.icon_missing", { iconPath });
+    return;
+  }
+  tray = new Tray(icon);
+  tray.setToolTip("Sbot");
+  tray.setContextMenu(
+    Menu.buildFromTemplate([
+      { label: "显示主窗口", click: () => showMainWindow() },
+      { label: "重启本地后端", click: () => void restartBackend() },
+      { type: "separator" },
+      {
+        label: "退出",
+        click: () => {
+          isQuitting = true;
+          app.quit();
+        },
+      },
+    ]),
+  );
+  tray.on("click", () => toggleMainWindow());
+  logDesktop("tray.created", { iconPath });
+}
+
 function createWindow() {
   mainWindow = new BrowserWindow({
     width: 1280,
@@ -122,6 +191,7 @@ function createWindow() {
     backgroundColor: "#111214",
     autoHideMenuBar: true,
     title: "Sbot",
+    titleBarStyle: "hidden",
     webPreferences: {
       preload: path.join(appDir, "preload.cjs"),
       contextIsolation: true,
@@ -130,6 +200,25 @@ function createWindow() {
     },
   });
   Menu.setApplicationMenu(null);
+  mainWindow.on("close", (event) => {
+    if (isQuitting) return;
+    event.preventDefault();
+    mainWindow.hide();
+    logDesktop("window.hide_to_tray");
+    if (!trayHintShown && tray) {
+      trayHintShown = true;
+      tray.displayBalloon({ title: "Sbot", content: "仍在后台运行，右键托盘图标可退出" });
+    }
+  });
+  mainWindow.on("closed", () => {
+    mainWindow = null;
+  });
+  mainWindow.on("maximize", () => {
+    if (!mainWindow.isDestroyed()) mainWindow.webContents.send("window:maximized-change", true);
+  });
+  mainWindow.on("unmaximize", () => {
+    if (!mainWindow.isDestroyed()) mainWindow.webContents.send("window:maximized-change", false);
+  });
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     if (url.startsWith("http://") || url.startsWith("https://")) {
       void shell.openExternal(url);
@@ -259,6 +348,94 @@ function setupUpdater() {
   }, 3000).unref?.();
 }
 
+ipcMain.on("notification:show", (event, payload) => {
+  if (!Notification.isSupported()) return;
+  const { title, body, botId } = payload ?? {};
+  if (typeof title !== "string" || typeof body !== "string") return;
+  const icon = app.isPackaged
+    ? path.join(process.resourcesPath, "tray.ico")
+    : path.join(__dirname, "build", "icon.ico");
+  const notice = new Notification({ title, body, icon });
+  notice.on("click", () => {
+    showMainWindow();
+    logDesktop("notification.click", { botId });
+    if (typeof botId === "string" && mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send("notification:click", botId);
+    }
+  });
+  notice.on("failed", (_event, error) => logDesktop("notification.failed", { error: String(error) }));
+  notice.show();
+});
+
+function resolveDownloadDir() {
+  const raw = typeof downloadPrefs.path === "string" ? downloadPrefs.path.trim() : "";
+  if (raw && raw !== "下载" && path.isAbsolute(raw)) return raw;
+  return app.getPath("downloads");
+}
+
+function uniqueSavePath(dir, filename) {
+  const parsed = path.parse(filename);
+  let target = path.join(dir, filename);
+  for (let i = 1; existsSync(target); i += 1) {
+    target = path.join(dir, `${parsed.name} (${i})${parsed.ext}`);
+  }
+  return target;
+}
+
+function setupDownloads() {
+  session.defaultSession.on("will-download", (_event, item) => {
+    const dir = resolveDownloadDir();
+    const filename = item.getFilename();
+    try {
+      mkdirSync(dir, { recursive: true });
+    } catch (error) {
+      logDesktop("download.dir_failed", { dir, error: String(error?.stack || error) });
+    }
+    if (downloadPrefs.ask !== false) {
+      item.setSaveDialogOptions({ defaultPath: path.join(dir, filename) });
+      logDesktop("download.ask", { filename, dir });
+    } else {
+      const target = uniqueSavePath(dir, filename);
+      item.setSavePath(target);
+      logDesktop("download.silent", { filename, dir, target });
+    }
+    item.once("done", (_doneEvent, state) => {
+      logDesktop("download.done", { filename, state, savePath: item.getSavePath() });
+    });
+  });
+}
+
+ipcMain.on("download:set-prefs", (_event, payload) => {
+  const pathValue = typeof payload?.path === "string" && payload.path.trim() ? payload.path.trim() : "下载";
+  downloadPrefs = { path: pathValue, ask: payload?.ask !== false };
+  logDesktop("download.prefs", downloadPrefs);
+});
+
+ipcMain.handle("download:choose-dir", async (event) => {
+  const win = BrowserWindow.fromWebContents(event.sender) ?? mainWindow;
+  const result = await dialog.showOpenDialog(win, {
+    properties: ["openDirectory", "createDirectory"],
+    defaultPath: resolveDownloadDir(),
+  });
+  return result.canceled ? "" : (result.filePaths[0] ?? "");
+});
+
+ipcMain.on("window:minimize", (event) => {
+  BrowserWindow.fromWebContents(event.sender)?.minimize();
+});
+ipcMain.on("window:toggle-maximize", (event) => {
+  const win = BrowserWindow.fromWebContents(event.sender);
+  if (!win) return;
+  if (win.isMaximized()) win.unmaximize();
+  else win.maximize();
+});
+ipcMain.on("window:close", (event) => {
+  BrowserWindow.fromWebContents(event.sender)?.close();
+});
+ipcMain.handle("window:is-maximized", (event) => {
+  return BrowserWindow.fromWebContents(event.sender)?.isMaximized() ?? false;
+});
+
 ipcMain.handle("update:get-state", () => updateState);
 ipcMain.handle("update:action", async () => {
   if (updateState.state === "ready") {
@@ -283,14 +460,12 @@ ipcMain.handle("update:open-latest", async () => {
 });
 
 const gotLock = app.requestSingleInstanceLock();
+if (process.platform === "win32") app.setAppUserModelId("com.fukcrz.sbot");
 if (!gotLock) {
   app.quit();
 } else {
   app.on("second-instance", () => {
-    if (mainWindow) {
-      if (mainWindow.isMinimized()) mainWindow.restore();
-      mainWindow.focus();
-    }
+    showMainWindow();
   });
 
   app.whenReady().then(async () => {
@@ -298,6 +473,7 @@ if (!gotLock) {
     logDesktop("app.ready", { version: app.getVersion(), packaged: app.isPackaged, dataDir });
     try {
       await startBackend();
+      setupDownloads();
       const win = createWindow();
       if (testMode) {
         // 自检截图模式：按需加载，正常启动不加载这段代码
@@ -308,6 +484,7 @@ if (!gotLock) {
         app.exit(0);
         return;
       }
+      createTray();
       setupUpdater();
     } catch (error) {
       logDesktop("startup.failed", { error: String(error?.stack || error) });
@@ -316,11 +493,11 @@ if (!gotLock) {
     }
   });
 
-  app.on("window-all-closed", () => {
-    app.quit();
-  });
+  // 托盘常驻：关闭主窗口只隐藏，退出统一走托盘菜单
+  app.on("window-all-closed", () => {});
 
   app.on("before-quit", () => {
+    isQuitting = true;
     stopBackend();
   });
 }

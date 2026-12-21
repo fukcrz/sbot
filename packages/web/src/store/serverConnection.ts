@@ -7,6 +7,7 @@ import { mergeServerBots, pickStartupBot, toServer } from "./serverState";
 import * as api from "../api/client";
 import { openWatch, type WatchHandle, type WatchHandlers } from "../api/watch";
 import { DEFAULT_THEME, loadUi, prefsPayload, saveUi, uiStateOf } from "../lib/persist";
+import { syncDownloadPrefs } from "../lib/downloadPrefs";
 
 export type WatchEventHandler = (serverId: string, event: WatchEvent) => void;
 
@@ -165,6 +166,7 @@ export function createServerConnection(
     } catch {
       // 偏好读取失败时沿用默认值
     }
+    syncDownloadPrefs(get().settings);
   };
 
   const bootstrap = async () => {

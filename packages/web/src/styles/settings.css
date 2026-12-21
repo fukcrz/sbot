@@ -443,3 +443,10 @@ body {
     font-size: 10px;
   }
 }
+.downloadPathField .line input {
+  flex: 1;
+  min-width: 0;
+}
+.downloadPathField .line button {
+  flex: none;
+}

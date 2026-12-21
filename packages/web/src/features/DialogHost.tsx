@@ -110,6 +110,7 @@ function DownloadPathDialog() {
   const path = useAppStore((s) => s.settings.path);
   const updatePrefs = useAppStore((s) => s.updatePrefs);
   const [value, setValue] = useState(path);
+  const chooseDir = window.sbotDesktop?.chooseDownloadDir;
   return (
     <DialogShell
       title="下载位置"
@@ -117,16 +118,31 @@ function DownloadPathDialog() {
         updatePrefs({ path: value });
       }}
     >
-      <label className="field">
+      <div className="field downloadPathField">
         <span>文件夹</span>
-        <input
-          name="path"
-          type="text"
-          required
-          value={value}
-          onChange={(e) => setValue(e.target.value)}
-        />
-      </label>
+        <div className="line">
+          <input
+            name="path"
+            type="text"
+            required
+            value={value}
+            onChange={(e) => setValue(e.target.value)}
+          />
+          {chooseDir ? (
+            <button
+              className="secondary"
+              type="button"
+              onClick={() => {
+                void chooseDir().then((dir) => {
+                  if (dir) setValue(dir);
+                });
+              }}
+            >
+              选择文件夹
+            </button>
+          ) : null}
+        </div>
+      </div>
     </DialogShell>
   );
 }

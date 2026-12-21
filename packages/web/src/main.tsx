@@ -6,5 +6,10 @@ import "./styles/transfer.css";
 import "./styles/usage.css";
 import "./styles/avatar.css";
 import "./styles/selection.css";
+import "./styles/desktop.css";
+
+if (window.sbotDesktop?.customTitlebar) {
+  document.documentElement.classList.add("desktopTitlebar");
+}
 
 createRoot(document.body).render(<App />);

@@ -1,7 +1,9 @@
 import { useAppStore } from "../../store/appStore";
 import { allBots } from "../../lib/inherit";
+import { requestDesktopPermission } from "../../lib/notify";
 import type { SelectOption, ThemeMode } from "../../types";
 import { Icon, type IconName } from "../../components/Icon";
+import { desktopHandlesDownloads } from "../../lib/downloadPrefs";
 import { Avatar } from "../../components/Avatar";
 import {
   ChoiceRow,
@@ -175,7 +177,14 @@ export function NoticePage() {
   const prefs = useAppStore((s) => s.settings);
   return (
     <SettingGroup>
-      <SwitchRow label="桌面通知" prefKey="desktop" checked={prefs.desktop} />
+      <SwitchRow
+        label="桌面通知"
+        prefKey="desktop"
+        checked={prefs.desktop}
+        onChange={(checked) => {
+          if (checked) requestDesktopPermission();
+        }}
+      />
       <SwitchRow label="消息提示音" prefKey="sound" checked={!!prefs.sound} />
       <SwitchRow
         label="显示消息预览"
@@ -306,18 +315,20 @@ export function StoragePage() {
           checked={prefs.copyFiles}
         />
       </SettingGroup>
-      <SettingGroup>
-        <SettingRow label="下载位置">
-          <button
-            className="secondary cut"
-            type="button"
-            onClick={() => store.openModal({ kind: "download-path" })}
-          >
-            {prefs.path}
-          </button>
-        </SettingRow>
-        <SwitchRow label="下载前询问保存位置" prefKey="ask" checked={prefs.ask} />
-      </SettingGroup>
+      {desktopHandlesDownloads() ? (
+        <SettingGroup>
+          <SettingRow label="下载位置">
+            <button
+              className="secondary cut"
+              type="button"
+              onClick={() => store.openModal({ kind: "download-path" })}
+            >
+              {prefs.path}
+            </button>
+          </SettingRow>
+          <SwitchRow label="下载前询问保存位置" prefKey="ask" checked={prefs.ask} />
+        </SettingGroup>
+      ) : null}
     </>
   );
 }

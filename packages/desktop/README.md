@@ -1,6 +1,6 @@
 # Sbot 桌面客户端
 
-Windows Electron 客户端：启动本地后端并把 Web UI 作为窗口加载，提供同机文件路径桥（`window.sbotDesktop.getPathForFile`）与自动更新。
+Windows Electron 客户端：启动本地后端并把 Web UI 作为窗口加载，提供自绘窗口标题栏、同机文件路径桥（`window.sbotDesktop.getPathForFile`）与自动更新。
 
 ## 运行
 
@@ -26,10 +26,17 @@ npm run desktop:build
 - 打包态以 Electron 自带 Node（`ELECTRON_RUN_AS_NODE=1`）启动 `resources/backend.mjs`，传入 `SBOT_STATIC_DIR=resources/web`、`SBOT_KNOWLEDGE_DIR=resources/knowledge`、`SBOT_VERSION=app.getVersion()` 和数据目录 `userData/sbot-data`。
 - 安装包目标为 Windows x64 NSIS，oneClick、per-user、免管理员；未配置代码签名证书。
 
+## 托盘与后台运行
+
+- 启动后创建系统托盘图标（源码态用 `build/icon.ico`，打包态用 `resources/tray.ico`）；左键单击切换主窗口显示/隐藏。
+- 关闭主窗口（`close` 事件）改为隐藏窗口并写 `window.hide_to_tray` 日志，首次隐藏弹出气泡提示；进程与本地后端继续运行。
+- 托盘右键菜单：显示主窗口 / 重启本地后端 / 退出；只有“退出”走 `app.quit()` 并结束本地后端子进程。
+- 再次启动客户端触发 `second-instance` 时显示并聚焦已有主窗口。
+
 ## 文件
 
-- `main.js`：窗口、后端子进程、自动更新状态机、`SBOT_DESKTOP_TEST=1` 自检截图（输出到 `.tmp/desktop/shot.png`；打包态可用 `SBOT_CAPTURE_ROOT` 指定根目录）、日志写入数据目录 `desktop.log`。
-- `preload.cjs`：暴露 `window.sbotDesktop.platform` 与 `getPathForFile(file)`。
+- `main.js`：窗口、后端子进程、托盘与后台运行、自动更新状态机、`SBOT_DESKTOP_TEST=1` 自检截图（输出到 `.tmp/desktop/shot.png`；打包态可用 `SBOT_CAPTURE_ROOT` 指定根目录）、日志写入数据目录 `desktop.log`。
+- `preload.cjs`：暴露 `window.sbotDesktop`：`platform`、`customTitlebar`、窗口控制（`minimize` / `toggleMaximize` / `close` / `isMaximized` / `onMaximizedChange`）与 `getPathForFile(file)`。
 - `preload-update.cjs`：向更新窗口暴露 `window.sbotUpdate`（`getState` / `onStatus` / `action` / `openLatest`）。
 - `update.html` / `update.css` / `update.js`：更新窗口三态版式，由主进程 IPC 驱动；截图预览 `npx electron packages/desktop/capture-update.js` 输出到 `.tmp/desktop/update-<state>-<theme>.png`。
 - `scripts/prepare.mjs`：打包前 esbuild 产物准备。
@@ -45,4 +52,5 @@ npm run desktop:build
 
 ## 界面桥接
 
-Web 端在发送附件时检测 `window.sbotDesktop.getPathForFile`：存在时以 `{ type: "local-path", path, copy }` 发送（`copy` 取设置项 `copyFiles`），否则上传文件内容。其余界面与 Web 版一致。
+- 自绘标题栏：`BrowserWindow` 使用 `titleBarStyle: "hidden"`；Web 端通过 `window.sbotDesktop.customTitlebar` 启用 `packages/web/src/styles/desktop.css` 与 `WindowControls` 组件。顶部三栏标题区域可拖动，右上角最小化/最大化/关闭按钮通过 IPC 控制窗口，与顶栏其它图标共用 `.ib` 悬停样式。
+- 附件：Web 端在发送附件时检测 `window.sbotDesktop.getPathForFile`：存在时以 `{ type: "local-path", path, copy }` 发送（`copy` 取设置项 `copyFiles`），否则上传文件内容。其余界面与 Web 版一致。

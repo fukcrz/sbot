@@ -1,12 +1,28 @@
-const { contextBridge, webUtils } = require("electron");
+const { contextBridge, ipcRenderer, webUtils } = require("electron");
 
 contextBridge.exposeInMainWorld("sbotDesktop", {
   platform: process.platform,
+  customTitlebar: process.platform === "win32",
+  minimize: () => ipcRenderer.send("window:minimize"),
+  toggleMaximize: () => ipcRenderer.send("window:toggle-maximize"),
+  close: () => ipcRenderer.send("window:close"),
+  isMaximized: () => ipcRenderer.invoke("window:is-maximized"),
+  onMaximizedChange: (callback) => {
+    ipcRenderer.on("window:maximized-change", (_event, maximized) =>
+      callback(!!maximized),
+    );
+  },
   getPathForFile: (file) => {
     try {
       return webUtils.getPathForFile(file);
     } catch {
       return "";
     }
+  },
+  setDownloadPrefs: (prefs) => ipcRenderer.send("download:set-prefs", prefs),
+  chooseDownloadDir: () => ipcRenderer.invoke("download:choose-dir"),
+  notify: (payload) => ipcRenderer.send("notification:show", payload),
+  onNotificationClick: (callback) => {
+    ipcRenderer.on("notification:click", (_event, botId) => callback(botId));
   },
 });

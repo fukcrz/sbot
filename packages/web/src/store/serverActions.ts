@@ -4,6 +4,7 @@ import { toastError } from "./helpers";
 import { createServerConnection } from "./serverConnection";
 import { createWatchEventHandler } from "./watchHandler";
 import { prefsPayload } from "../lib/persist";
+import { syncDownloadPrefs } from "../lib/downloadPrefs";
 import * as api from "../api/client";
 
 /**
@@ -66,6 +67,7 @@ export function createServerActions(set: StoreSet, get: StoreGet) {
       set((s) => {
         Object.assign(s.settings, patch);
       });
+      syncDownloadPrefs(get().settings);
       void api
         .savePrefs(prefsPayload(get().theme, get().settings))
         .catch((error: unknown) => console.warn("保存偏好失败", error));

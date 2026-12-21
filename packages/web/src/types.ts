@@ -184,8 +184,25 @@ export interface ContextMenuState {
   y: number;
 }
 
+export interface DesktopNotification {
+  serverId: string;
+  botId: string;
+  title: string;
+  body: string;
+}
+
 export interface DesktopBridge {
+  customTitlebar?: boolean;
+  minimize?: () => void;
+  toggleMaximize?: () => void;
+  close?: () => void;
+  isMaximized?: () => Promise<boolean>;
+  onMaximizedChange?: (callback: (maximized: boolean) => void) => void;
+  notify?: (payload: DesktopNotification) => void;
+  onNotificationClick?: (callback: (botId: string) => void) => void;
   getPathForFile?: (file: File) => string | undefined;
+  setDownloadPrefs?: (prefs: { path: string; ask: boolean }) => void;
+  chooseDownloadDir?: () => Promise<string>;
 }
 
 declare global {

@@ -1,0 +1,35 @@
+/* Electron 自定义标题栏：顶部三栏标题区域可拖动，右侧为自绘窗口控制按钮 */
+html.desktopTitlebar #sidebar > header,
+html.desktopTitlebar main > header,
+html.desktopTitlebar #panel > header {
+  -webkit-app-region: drag;
+}
+html.desktopTitlebar #sidebar > header :is(button, a, input),
+html.desktopTitlebar main > header :is(button, a, input),
+html.desktopTitlebar #panel > header :is(button, a, input) {
+  -webkit-app-region: no-drag;
+}
+html.desktopTitlebar main > header {
+  padding-right: 126px;
+}
+html.desktopTitlebar body:has(#panel:not([hidden])) main > header {
+  padding-right: 14px;
+}
+html.desktopTitlebar #panel > header {
+  padding-right: 126px;
+}
+html.desktopTitlebar #windowControls {
+  position: fixed;
+  top: 0;
+  right: 8px;
+  z-index: 130;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 50px;
+  -webkit-app-region: no-drag;
+}
+html.desktopTitlebar #windowControls svg {
+  width: 16px;
+  height: 16px;
+}

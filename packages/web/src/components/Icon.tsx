@@ -33,6 +33,7 @@ import {
   Loader,
   Maximize,
   MessagesSquare,
+  Minus,
   Monitor,
   Music,
   Palette,
@@ -52,6 +53,7 @@ import {
   Server,
   Settings,
   SlidersHorizontal,
+  Square,
   Trash2,
   Upload,
   UserRound,
@@ -67,10 +69,10 @@ export type IconName =
   | "circle-x" | "contact" | "copy" | "cpu" | "download" | "eye" | "file"
   | "file-json" | "file-text" | "git-branch" | "hard-drive" | "history"
   | "info" | "keyboard" | "layers" | "list-checks" | "loader" | "maximize"
-  | "messages-square" | "monitor" | "music" | "palette" | "panel-left"
+  | "messages-square" | "minus" | "monitor" | "music" | "palette" | "panel-left"
   | "panel-right" | "pencil" | "play" | "plug" | "plus" | "puzzle"
   | "refresh-cw" | "reply" | "rotate-ccw" | "rotate-cw" | "scroll-text" | "search"
-  | "server" | "settings" | "sliders-horizontal" | "trash-2"
+  | "server" | "settings" | "sliders-horizontal" | "square" | "trash-2"
   | "upload" | "user-round" | "x" | "zoom-in" | "zoom-out";
 
 const map = {
@@ -107,6 +109,7 @@ const map = {
   loader: Loader,
   maximize: Maximize,
   "messages-square": MessagesSquare,
+  minus: Minus,
   monitor: Monitor,
   music: Music,
   palette: Palette,
@@ -126,6 +129,7 @@ const map = {
   server: Server,
   settings: Settings,
   "sliders-horizontal": SlidersHorizontal,
+  square: Square,
   "trash-2": Trash2,
   upload: Upload,
   "user-round": UserRound,

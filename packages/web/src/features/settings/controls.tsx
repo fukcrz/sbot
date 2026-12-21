@@ -43,10 +43,12 @@ export function SwitchRow({
   label,
   prefKey,
   checked,
+  onChange,
 }: {
   label: string;
   prefKey: keyof SettingsPrefs;
   checked: boolean;
+  onChange?: (checked: boolean) => void;
 }) {
   const updatePrefs = useAppStore((s) => s.updatePrefs);
   return (
@@ -57,9 +59,10 @@ export function SwitchRow({
         type="checkbox"
         name={prefKey}
         checked={checked}
-        onChange={(e) =>
-          updatePrefs({ [prefKey]: e.target.checked } as Partial<SettingsPrefs>)
-        }
+        onChange={(e) => {
+          updatePrefs({ [prefKey]: e.target.checked } as Partial<SettingsPrefs>);
+          onChange?.(e.target.checked);
+        }}
       />
     </label>
   );

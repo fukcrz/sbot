@@ -12,6 +12,7 @@ import {
   upsertMessage,
 } from "./helpers";
 import { removeBotFromServer } from "./serverState";
+import { notifyBotMessage } from "../lib/notify";
 
 interface EventCtx {
   s: AppState;
@@ -161,6 +162,23 @@ export function createWatchEventHandler(set: StoreSet, get: StoreGet) {
     });
     if (event.type === "definition.changed") {
       void reloadScope(serverId, event.botId, event.scope);
+    }
+    if (event.type === "message.append" && event.message.role === "bot") {
+      const state = get();
+      const srv = state.servers.find((server) => server.id === serverId);
+      const bot = srv?.bots.find((item) => item.id === event.botId);
+      const isCurrent =
+        state.currentServerId === serverId && srv?.active === event.botId;
+      if (bot && (!isCurrent || !document.hasFocus())) {
+        notifyBotMessage({
+          serverId,
+          botId: event.botId,
+          botName: bot.name,
+          text: event.message.text,
+          prefs: state.settings,
+          open: () => get().selectBot(event.botId),
+        });
+      }
     }
   };
 }

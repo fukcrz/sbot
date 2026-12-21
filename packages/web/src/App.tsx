@@ -9,6 +9,7 @@ import { SettingsModal } from "./features/settings/SettingsModal";
 import { Viewer } from "./features/viewer/Viewer";
 import { Toast } from "./components/Toast";
 import { ContextMenu } from "./features/sidebar/ContextMenu";
+import { WindowControls } from "./components/WindowControls";
 
 export default function App() {
   const theme = useAppStore((s) => s.theme);
@@ -19,6 +20,12 @@ export default function App() {
 
   useEffect(() => {
     void useAppStore.getState().bootstrap();
+  }, []);
+
+  useEffect(() => {
+    window.sbotDesktop?.onNotificationClick?.((botId) => {
+      useAppStore.getState().selectBot(botId);
+    });
   }, []);
 
   useEffect(() => {
@@ -131,6 +138,7 @@ export default function App() {
       <SettingsModal />
       <Viewer />
       <ContextMenu />
+      <WindowControls />
       <Toast />
     </>
   );
