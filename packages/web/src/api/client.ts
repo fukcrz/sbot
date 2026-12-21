@@ -410,7 +410,7 @@ export async function exportBot(
   options: { includeKey?: boolean; keys?: string[] },
 ): Promise<BotDefinitionExport> {
   const params = new URLSearchParams();
-  if (options.includeKey) params.set("includeKey", "1");
+  params.set("includeKey", options.includeKey === false ? "0" : "1");
   if (options.keys) params.set("keys", options.keys.join(","));
   const query = params.toString();
   return apiFetch(

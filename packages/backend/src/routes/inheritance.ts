@@ -28,7 +28,7 @@ export function registerInheritanceRoutes(app: FastifyInstance, service: SbotSer
     "/api/bots/:botId/export",
     async (req) => {
       return service.exportBot(req.params.botId, {
-        includeKey: parseQueryFlag(req.query.includeKey),
+        includeKey: req.query.includeKey === undefined ? undefined : parseQueryFlag(req.query.includeKey),
         keys: parseKeys(req.query.keys),
       });
     },

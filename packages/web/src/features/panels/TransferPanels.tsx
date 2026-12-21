@@ -158,7 +158,7 @@ export function TransferPanel() {
   const items = store.definitionItems[`${serverId}:${current.id}`];
   const draft = store.exportDrafts[current.id] || {
     deselected: [],
-    includeKey: false,
+    includeKey: true,
   };
   const allKeys = (items || []).map((item) => item.key);
   const deselected = new Set(draft.deselected);

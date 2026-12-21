@@ -45,7 +45,7 @@ export function createBots(core: Core) {
         }
         initBotFiles(dir);
         if (mode === "copy" || mode === "inherit") {
-          core.copySelectedDefinition(source!.id, source!, botId, bot, selectedKeys, mode === "inherit");
+          core.copySelectedDefinition(source!.id, source!, botId, bot, selectedKeys);
           bot.thinking = source!.thinking;
           bot.modelRef = source!.modelRef && core.findModel(bot, source!.modelRef) ? source!.modelRef : "";
           if (mode === "inherit") {

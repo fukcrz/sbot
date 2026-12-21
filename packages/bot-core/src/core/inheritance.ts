@@ -294,7 +294,6 @@ export function createInheritance(core: Core) {
       destId: string,
       dest: StoredBot,
       keys: string[],
-      keepApiKey: boolean,
     ): void {
       const destDir = core.botDirOf(destId);
       const sourceDir = core.botDirOf(sourceId);
@@ -308,7 +307,6 @@ export function createInheritance(core: Core) {
           const provider = source.providers.find((item) => item.id === providerId);
           if (!provider) continue;
           const clone = cloneProvider(provider);
-          if (!keepApiKey) clone.apiKey = "";
           dest.providers = dest.providers.filter((item) => item.id !== clone.id);
           dest.providers.push(clone);
         } else if (key.startsWith("skills:")) {
@@ -343,7 +341,7 @@ export function createInheritance(core: Core) {
       const bot = core.readBot(botId);
       const allKeys = core.inheritKeysOf(bot);
       const keys = options.keys && options.keys.length > 0 ? options.keys.filter((key) => allKeys.includes(key)) : allKeys;
-      const def = await core.definitionItemsOf(botId, keys, options.includeKey === true);
+      const def = await core.definitionItemsOf(botId, keys, options.includeKey !== false);
       return {
         format: "sbot-bot-definition",
         version: 1,

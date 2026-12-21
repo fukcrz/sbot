@@ -167,7 +167,6 @@ export interface Core {
     destId: string,
     dest: StoredBot,
     keys: string[],
-    keepApiKey: boolean,
   ): void;
   applyImportDefinition(destId: string, dest: StoredBot, definition: BotDefinitionExport): void;
   createBot(req: CreateBotRequest): Promise<BotSummary>;

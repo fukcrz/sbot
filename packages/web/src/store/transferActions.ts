@@ -6,7 +6,7 @@ import * as api from "../api/client";
 export function createTransferActions(env: BotEnv) {
   const { set, get, fail, ctx, itemKey, refreshSummary } = env;
 
-  const emptyExportDraft = () => ({ deselected: [] as string[], includeKey: false });
+  const emptyExportDraft = () => ({ deselected: [] as string[], includeKey: true });
 
   return {
     setInheritDraftParent: async (parentId: string) => {
