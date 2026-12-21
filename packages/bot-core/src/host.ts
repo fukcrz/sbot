@@ -35,6 +35,7 @@ export interface ConfigUpdatePatch {
     name: string;
     model: string;
     contextWindow: number;
+    maxTokens?: number;
     image?: boolean;
   };
   deleteProvider?: string;

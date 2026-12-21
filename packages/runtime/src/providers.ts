@@ -379,19 +379,23 @@ export class ProviderManager {
       }
     }
     const baseUrl = input.baseUrl ?? builtin?.baseUrl ?? "";
-    const models = (input.models ?? []).map((m) => ({
-      id: m.model,
-      name: m.name || m.model,
-      provider: pid,
-      api: input.api as never,
-      baseUrl,
-      reasoning: m.reasoning ?? true,
-      input: (m.inputModalities && m.inputModalities.length > 0 ? m.inputModalities : ["text"]) as never,
-      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-      contextWindow: Number(m.contextWindow) > 0 ? Number(m.contextWindow) : 128000,
-      maxTokens: Math.min(8192, Number(m.contextWindow) > 0 ? Number(m.contextWindow) : 8192),
-      ...(Object.keys(headers).length ? { headers } : {}),
-    }));
+    const models = (input.models ?? []).map((m) => {
+      const contextWindow = Number(m.contextWindow) > 0 ? Number(m.contextWindow) : 128000;
+      const requestedMaxTokens = Number(m.maxTokens) > 0 ? Number(m.maxTokens) : 32768;
+      return {
+        id: m.model,
+        name: m.name || m.model,
+        provider: pid,
+        api: input.api as never,
+        baseUrl,
+        reasoning: m.reasoning ?? true,
+        input: (m.inputModalities && m.inputModalities.length > 0 ? m.inputModalities : ["text"]) as never,
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+        contextWindow,
+        maxTokens: Math.min(requestedMaxTokens, contextWindow),
+        ...(Object.keys(headers).length ? { headers } : {}),
+      };
+    });
     try {
       return createProvider({
         id: pid,

@@ -423,6 +423,11 @@ main:has(> #composer.chatOnly) #messages {
   color: var(--muted);
   margin-bottom: 6px;
 }
+.truncatedNote {
+  font-size: 12px;
+  color: var(--muted);
+  margin: 4px 0 0 12px;
+}
 article {
   width: fit-content;
   max-width: 84%;

@@ -152,6 +152,7 @@ export function EditModelDialog({
     name: item?.name || "",
     model: item?.model || "",
     contextWindow: item?.contextWindow ? String(item.contextWindow) : "",
+    maxTokens: item?.maxTokens ? String(item.maxTokens) : "",
     image: !!item?.inputModalities?.includes("image"),
   });
   if (!bot || !provider) return null;
@@ -175,12 +176,19 @@ export function EditModelDialog({
           state.showToast("请填写上下文窗口");
           return false;
         }
+        const maxTokensText = fields.maxTokens.trim();
+        const maxTokens = maxTokensText === "" ? undefined : Number(maxTokensText);
+        if (maxTokens !== undefined && (!Number.isInteger(maxTokens) || maxTokens <= 0)) {
+          state.showToast("单次输出上限必须是正整数");
+          return false;
+        }
         const ok = await state.saveProviderModel(provider.id, modelId, {
           name: fields.name.trim(),
           model: fields.model.trim(),
           contextWindow: fixed
             ? item!.contextWindow
             : Math.round(contextWindow),
+          ...(maxTokens !== undefined ? { maxTokens } : {}),
           inputModalities: fixed
             ? item!.inputModalities
             : fields.image
@@ -249,6 +257,18 @@ export function EditModelDialog({
           </label>
         </>
       )}
+      <label className="field">
+        <span>单次输出上限</span>
+        <input
+          name="maxTokens"
+          type="number"
+          min="1"
+          step="1"
+          placeholder="32768"
+          value={fields.maxTokens}
+          onChange={(e) => set({ maxTokens: e.target.value })}
+        />
+      </label>
       {item && (
         <button
           type="button"

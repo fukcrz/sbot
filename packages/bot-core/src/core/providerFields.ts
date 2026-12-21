@@ -69,6 +69,7 @@ function normalizeModel(model: ProviderModel): ProviderModel {
     name: String(model.name ?? model.model ?? ""),
     model: String(model.model ?? ""),
     contextWindow: Number.isInteger(model.contextWindow) && model.contextWindow > 0 ? model.contextWindow : DEFAULT_CONTEXT_WINDOW,
+    ...(Number.isInteger(model.maxTokens) && Number(model.maxTokens) > 0 ? { maxTokens: Number(model.maxTokens) } : {}),
     inputModalities: Array.isArray(model.inputModalities)
       ? model.inputModalities.filter((item): item is "text" | "image" => item === "text" || item === "image")
       : ["text"],

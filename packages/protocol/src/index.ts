@@ -41,6 +41,8 @@ export interface ProviderModel {
   name: string;
   model: string;
   contextWindow: number;
+  /** 单次输出 token 上限；缺省由运行时取默认值 */
+  maxTokens?: number;
   inputModalities: InputModality[];
 }
 
@@ -223,6 +225,8 @@ export interface MessageView {
   wake?: string;
   quote?: MessageQuote;
   streaming?: boolean;
+  /** 模型输出达到单次输出上限被截断 */
+  truncated?: boolean;
   attachments?: Attachment[];
   question?: {
     choices: string[];
@@ -281,6 +285,7 @@ export interface ProviderModelInput {
   name: string;
   model: string;
   contextWindow: number;
+  maxTokens?: number;
   inputModalities: InputModality[];
 }
 

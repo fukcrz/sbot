@@ -300,6 +300,9 @@ export function MessageItem({
                 {chat && tools}
               </div>
             </div>
+            {m.truncated && (
+              <div className="truncatedNote">输出被截断，内容不完整</div>
+            )}
           </>
         ))
       )}

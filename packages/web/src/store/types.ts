@@ -112,6 +112,7 @@ export interface ModelFields {
   name: string;
   model: string;
   contextWindow: number;
+  maxTokens?: number;
   inputModalities: ProviderModel["inputModalities"];
 }
 

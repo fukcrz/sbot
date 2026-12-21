@@ -40,6 +40,7 @@ const MODEL_BODY = objectBody({
   name: { type: "string" },
   model: { type: "string" },
   contextWindow: { type: ["number", "string"] },
+  maxTokens: { type: "number" },
   inputModalities: { type: "array" },
 });
 

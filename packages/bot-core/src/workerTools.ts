@@ -58,6 +58,7 @@ function configTools(host: CoreHost, botId: string): ToolRegistration[] {
             name: str(),
             model: str(),
             contextWindow: num(),
+            maxTokens: opt(num()),
             image: opt(bool()),
           }),
         ),

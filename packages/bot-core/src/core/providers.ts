@@ -62,6 +62,7 @@ export function createProviders(core: Core) {
       if (typeof input.name !== "string" || input.name.trim() === "") throw badRequest("模型名称不能为空");
       if (typeof input.model !== "string" || input.model.trim() === "") throw badRequest("模型 ID 不能为空");
       if (!Number.isInteger(input.contextWindow) || input.contextWindow <= 0) throw badRequest("上下文窗口必须是正整数");
+      if (input.maxTokens !== undefined && (!Number.isInteger(input.maxTokens) || input.maxTokens <= 0)) throw badRequest("单次输出上限必须是正整数");
       if (!Array.isArray(input.inputModalities) || input.inputModalities.length === 0) throw badRequest("inputModalities 不能为空");
       for (const modality of input.inputModalities) {
         if (modality !== "text" && modality !== "image") throw badRequest(`不支持的输入模态：${modality}`);
@@ -235,6 +236,7 @@ export function createProviders(core: Core) {
           name: input.name.trim(),
           model: input.model.trim(),
           contextWindow: input.contextWindow,
+          ...(input.maxTokens !== undefined ? { maxTokens: input.maxTokens } : {}),
           inputModalities: [...input.inputModalities],
         };
         if (provider.models.some((item) => item.id === model.id)) throw conflict(`模型已存在：${model.id}`);
@@ -258,6 +260,8 @@ export function createProviders(core: Core) {
         model.name = input.name.trim();
         model.model = input.model.trim();
         model.contextWindow = input.contextWindow;
+        if (input.maxTokens !== undefined) model.maxTokens = input.maxTokens;
+        else delete model.maxTokens;
         model.inputModalities = [...input.inputModalities];
         core.markOverride(bot, providerKey(providerId));
         writeBotJson(core.botDirOf(botId), bot);

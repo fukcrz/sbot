@@ -160,7 +160,14 @@ export function projectEntry(entry: EntryRecord, answers: Map<string, string>): 
       if (stopReason === "error" || stopReason === "aborted") return null;
       const text = extractText(msg.content);
       if (!text.trim()) return null;
-      return { id, time: isoFrom(msg.timestamp), role: "bot", kind: "message", text };
+      return {
+        id,
+        time: isoFrom(msg.timestamp),
+        role: "bot",
+        kind: "message",
+        text,
+        ...(stopReason === "length" ? { truncated: true } : {}),
+      };
     }
     case InternalInputEntry.kind:
       return null;

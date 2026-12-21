@@ -50,6 +50,7 @@ function upsertModel(bot: StoredBot, input: NonNullable<ConfigUpdatePatch["provi
   const provider = core.findProvider(bot, input.providerId);
   if (input.name.trim() === "" || input.model.trim() === "") throw badRequest("模型名称与 ID 不能为空");
   if (!Number.isInteger(input.contextWindow) || input.contextWindow <= 0) throw badRequest("上下文窗口必须是正整数");
+  if (input.maxTokens !== undefined && (!Number.isInteger(input.maxTokens) || input.maxTokens <= 0)) throw badRequest("单次输出上限必须是正整数");
   const modalities = input.image ? (["text", "image"] as const) : (["text"] as const);
   if (input.id) {
     const model = provider.models.find((item) => item.id === input.id);
@@ -57,6 +58,8 @@ function upsertModel(bot: StoredBot, input: NonNullable<ConfigUpdatePatch["provi
     model.name = input.name.trim();
     model.model = input.model.trim();
     model.contextWindow = input.contextWindow;
+    if (input.maxTokens !== undefined) model.maxTokens = input.maxTokens;
+    else delete model.maxTokens;
     model.inputModalities = [...modalities];
     core.markOverride(bot, providerKey(provider.id));
     return `已更新模型 ${model.name}（model:${model.id}）`;
@@ -66,6 +69,7 @@ function upsertModel(bot: StoredBot, input: NonNullable<ConfigUpdatePatch["provi
     name: input.name.trim(),
     model: input.model.trim(),
     contextWindow: input.contextWindow,
+    ...(input.maxTokens !== undefined ? { maxTokens: input.maxTokens } : {}),
     inputModalities: [...modalities],
   };
   provider.models.push(model);

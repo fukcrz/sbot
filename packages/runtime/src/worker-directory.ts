@@ -19,6 +19,7 @@ import {
   WorkerIndexDoc,
   readLastAssistantText,
   workerMetaMap,
+  type LastAssistantAnswer,
   type WorkerMeta,
 } from "./worker-task.ts";
 
@@ -87,7 +88,7 @@ export class WorkerDirectory {
   }
 
   /** 读取 Worker 会话最后一条 assistant 文本（供 Worker anchor 任务汇总结果） */
-  async lastAnswer(workerId: string): Promise<string | undefined> {
+  async lastAnswer(workerId: string): Promise<LastAssistantAnswer | undefined> {
     const harness = this.host.requireHarness();
     const conv = await harness.conversation(Number(workerId) as unknown as ConversationId, ROOT);
     return readLastAssistantText(conv, ROOT);

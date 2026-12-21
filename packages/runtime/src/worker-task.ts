@@ -111,8 +111,8 @@ export interface AgentSelection {
 export interface WorkerAnchorHost {
   /** 从 registry 按名字解析出扩展与工具对象（Bot 与 Worker 都显式选择，不默认全选） */
   resolveSelection(registry: RegistrySnapshot, extensionNames: string[], toolNames: string[]): AgentSelection;
-  /** 读取 Worker 会话最后一条 assistant 文本（用于通知 Bot 的结果摘要） */
-  lastAssistantText(workerId: string): Promise<string | undefined>;
+  /** 读取 Worker 会话最后一条 assistant 文本与截断标记（用于通知 Bot 的结果摘要） */
+  lastAssistantText(workerId: string): Promise<LastAssistantAnswer | undefined>;
 }
 
 export async function registerWorkerMeta(
@@ -156,20 +156,22 @@ function buildReportText(input: {
   status: string;
   reason?: string;
   detail?: string;
-  answer?: string;
+  answer?: LastAssistantAnswer;
 }): string {
   const lines: string[] = [];
   const head = `Worker「${input.title}」(会话 ${input.workerId})`;
-  if (input.status === "done") {
+  if (input.status === "truncated") {
+    lines.push(`${head} 的输出达到单次输出上限被截断，本次执行未完成。`);
+  } else if (input.status === "done") {
     lines.push(`${head} 已完成本次执行。`);
   } else if (input.status === "missing") {
     lines.push(`${head} 的执行结果不可用（未收到结算信号）。`);
   } else {
     lines.push(`${head} 的执行未得到结果：${input.reason ?? "unanswered"}${input.detail ? `（${input.detail}）` : ""}。`);
   }
-  if (input.answer && input.answer.trim()) {
-    lines.push("最后的回复内容：");
-    lines.push(input.answer.trim());
+  if (input.answer?.text) {
+    lines.push(input.answer.truncated ? "截断前的内容：" : "最后的回复内容：");
+    lines.push(input.answer.text);
   }
   lines.push("如需继续该 Worker，可给它发送新消息；它保留原会话上下文。");
   return lines.join("\n");
@@ -263,7 +265,8 @@ export function createWorkerAnchorTask(host: WorkerAnchorHost) {
           }
         }
         const answer = await host.lastAssistantText(workerId).catch(() => undefined);
-        const text = buildReportText({ title: task.input.title, workerId, status, reason, detail, answer });
+        const effectiveStatus = status === "done" && answer?.truncated ? "truncated" : status;
+        const text = buildReportText({ title: task.input.title, workerId, status: effectiveStatus, reason, detail, answer });
         const bot = await runtime.conversation(runtime.conversationId, ctx);
         if (bot) {
           await bot.submit(
@@ -278,7 +281,7 @@ export function createWorkerAnchorTask(host: WorkerAnchorHost) {
                   from: "worker",
                   workerId,
                   title: task.input.title,
-                  status: reason ? `${status}:${reason}` : status,
+                  status: reason ? `${effectiveStatus}:${reason}` : effectiveStatus,
                   time: Date.now(),
                 },
               },
@@ -287,10 +290,10 @@ export function createWorkerAnchorTask(host: WorkerAnchorHost) {
           );
         }
         await runtime.commit(async (tx) => {
-          await updateWorkerMetaStatus(tx, workerId, status === "done" ? "completed" : "failed");
+          await updateWorkerMetaStatus(tx, workerId, effectiveStatus === "done" ? "completed" : "failed");
           return {
             status: "terminal",
-            outcome: { status: "completed", result: { workerId, status: reason ? `${status}:${reason}` : status } },
+            outcome: { status: "completed", result: { workerId, status: reason ? `${effectiveStatus}:${reason}` : effectiveStatus } },
           };
         }, ctx);
       },
@@ -312,8 +315,13 @@ export function createWorkerAnchorTask(host: WorkerAnchorHost) {
   });
 }
 
+export interface LastAssistantAnswer {
+  text: string;
+  truncated: boolean;
+}
+
 /** 读取 Worker 最后一条 assistant 文本（供 host 实现参考）。 */
-export async function readLastAssistantText(conv: Conversation | undefined, ctx: import("@earendil-works/chord/context").Context): Promise<string | undefined> {
+export async function readLastAssistantText(conv: Conversation | undefined, ctx: import("@earendil-works/chord/context").Context): Promise<LastAssistantAnswer | undefined> {
   if (!conv) return undefined;
   try {
     const page = await conv.entries({ order: "descending" }, 60, undefined, ctx);
@@ -324,7 +332,7 @@ export async function readLastAssistantText(conv: Conversation | undefined, ctx:
       const stopReason = msg.stopReason ?? "stop";
       if (stopReason !== "stop" && stopReason !== "length") continue;
       const text = extractText(msg.content).trim();
-      if (text) return text.length > 4000 ? `${text.slice(0, 4000)}…` : text;
+      if (text) return { text: text.length > 4000 ? `${text.slice(0, 4000)}…` : text, truncated: stopReason === "length" };
     }
   } catch {
     /* ignore */
