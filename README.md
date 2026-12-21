@@ -16,7 +16,7 @@ packages/
 └── desktop/     Windows/Electron 客户端壳（见 packages/desktop/README.md）
 ```
 
-`packages/desktop` 启动本地后端（`node --import tsx packages/backend/src/index.ts`）并把 Web UI 作为窗口加载，同时通过预加载桥提供同机文件路径（`window.sbotDesktop.getPathForFile`）。
+`packages/desktop` 是 Windows Electron 客户端：源码态启动本地 `tsx` 后端，打包态用 Electron 内置 Node 启动随包分发的 `backend.mjs` 与 `web` 静态资源；同时通过预加载桥提供同机文件路径（`window.sbotDesktop.getPathForFile`）和自动更新（`electron-updater`）。客户端打包态数据目录为 Electron `userData/sbot-data`（可用 `SBOT_DATA_DIR` 覆盖）。
 
 数据目录（`SBOT_DATA_DIR`，默认仓库根下的 `sbot-data`）：
 
@@ -44,7 +44,9 @@ sbot-data/
 npm install --include=dev
 npm run dev:backend     # http://127.0.0.1:37459，同时托管 packages/web/dist
 npm run dev:web         # Vite 开发服务 http://127.0.0.1:37458
-npm run desktop         # Electron 客户端（自动启动或复用本地后端）
+npm run desktop         # Electron 客户端（源码态，自动启动或复用本地后端）
+npm run desktop:build   # Windows NSIS 安装包与 latest.yml，输出到 dist/desktop
+npm run release:prepare -- 0.1.1 [--push]  # 更新版本号、提交 chore(release)、打 v<x.y.z> 标签并可选推送
 ```
 
 环境变量：
@@ -55,13 +57,22 @@ npm run desktop         # Electron 客户端（自动启动或复用本地后端
 | `SBOT_HOST` | `127.0.0.1` | 监听地址 |
 | `SBOT_DATA_DIR` | `<仓库根>/sbot-data` | 数据目录（以源码位置锚定，不随 cwd 变化） |
 | `SBOT_SECRET` | 空 | 设置后 `/api/*`（`/api/health` 除外）需要 `Authorization: Bearer <secret>`；WebSocket 与文件 URL 可用 `?secret=` |
-| `SBOT_STATIC_DIR` | `packages/web/dist` | 前端构建产物目录，不存在时不托管静态页 |
+| `SBOT_STATIC_DIR` | `packages/web/dist` | 前端构建产物目录，不存在时不托管静态页；打包态由桌面端指向随包 `web` |
 | `SBOT_LOG_LEVEL` | `info` | 后端日志级别（Fastify/pino） |
+| `SBOT_VERSION` | `0.1.0` | 后端健康检查与日志使用的版本号；桌面端传入 `app.getVersion()` |
+| `SBOT_KNOWLEDGE_DIR` | `packages/bot-core/knowledge` | 内置说明文档目录；打包态由桌面端指向随包 `knowledge` |
 
 ```bash
 npm run typecheck       # 全部包类型检查（typecheck 脚本存在则执行）
 npm run build           # 构建前端（packages/web/dist）
 ```
+
+## 客户端发布与自动更新
+
+- 触发：推送 `v<x.y.z>` 标签后，`.github/workflows/release-desktop.yml` 在 `windows-latest` 上执行 `npm ci --include=dev`、`npm run typecheck`、`npm run build`、`npm run desktop:build`，并把 `Sbot-Setup-<version>.exe`、`latest.yml`、`*.blockmap` 发布到公开 GitHub Release。
+- 版本号：根目录与各 workspace 的 `package.json` 及后端默认版本由 `npm run release:prepare -- <version> [--push]` 同步更新；标签版本必须与 `packages/desktop/package.json` 一致。
+- 客户端：打包态启动 3 秒后静默检查 GitHub 最新 Release，有新版本在后台下载并显示更新窗口；下载完成显示“更新并重启”，调用 `electron-updater` 的 `quitAndInstall`；失败可在更新页重试或打开最新 Release 下载。
+- 详细方案见 [docs/客户端自动更新方案.md](docs/客户端自动更新方案.md)，验证记录见 [docs/运行验证记录.md](docs/运行验证记录.md)。
 
 改动验证靠实际运行后端/前端或直接调用真实接口，不写自动化测试代码。
 

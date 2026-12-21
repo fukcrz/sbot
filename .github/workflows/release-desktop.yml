@@ -1,0 +1,50 @@
+name: Desktop Release
+
+on:
+  push:
+    tags:
+      - "v[0-9]+.[0-9]+.[0-9]+"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: desktop-release
+  cancel-in-progress: false
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --include=dev
+      - name: Check tag version
+        shell: bash
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          pkg="$(node -p "require('./packages/desktop/package.json').version")"
+          if [ "$tag" != "$pkg" ]; then
+            echo "tag $GITHUB_REF_NAME does not match desktop version $pkg"
+            exit 1
+          fi
+      - run: npm run typecheck
+      - run: npm run build
+      - name: Build installer
+        run: npm run desktop:build
+      - name: Write release notes
+        run: node scripts/release-notes.mjs --out release-notes.txt
+      - name: Upload release assets
+        uses: softprops/action-gh-release@v2
+        with:
+          body_path: release-notes.txt
+          files: |
+            dist/desktop/Sbot-Setup-*.exe
+            dist/desktop/latest.yml
+            dist/desktop/*.blockmap
+          fail_on_unmatched_files: true

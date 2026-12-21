@@ -1,8 +1,10 @@
 # Sbot 桌面客户端
 
-Windows 客户端（Electron 壳）：启动本地后端并把 Web UI 作为窗口加载，同时提供同机文件路径桥（`window.sbotDesktop.getPathForFile`），供聊天附件在 `copyFiles` 关闭时只登记原始路径。
+Windows Electron 客户端：启动本地后端并把 Web UI 作为窗口加载，提供同机文件路径桥（`window.sbotDesktop.getPathForFile`）与自动更新。
 
 ## 运行
+
+源码态：
 
 ```bash
 npm run desktop
@@ -12,17 +14,34 @@ npm run desktop
 - 若本机 `127.0.0.1:37459` 已有后端在运行则直接复用，否则以 `node --import tsx packages/backend/src/index.ts` 启动子进程，退出时一并结束。
 - 远程后端仍在 Web UI 设置中的服务器列表里添加和切换。
 
+打包安装包：
+
+```bash
+npm run desktop:build
+```
+
+- 产物在 `dist/desktop/`：`Sbot-Setup-<version>.exe`、`latest.yml`、`*.blockmap`。
+- 先由 `packages/desktop/scripts/prepare.mjs` 用 esbuild 把 `main.js` 打成 `dist/main.mjs`、把 `packages/backend` 打成单文件 ESM `dist/backend.mjs`，并复制 `packages/bot-core/knowledge`；`packages/web/dist` 一起作为 `extraResources` 随包分发。
+- 打包态以 Electron 自带 Node（`ELECTRON_RUN_AS_NODE=1`）启动 `resources/backend.mjs`，传入 `SBOT_STATIC_DIR=resources/web`、`SBOT_KNOWLEDGE_DIR=resources/knowledge`、`SBOT_VERSION=app.getVersion()` 和数据目录 `userData/sbot-data`。
+- 安装包目标为 Windows x64 NSIS，oneClick、per-user、免管理员；未配置代码签名证书。
+
 ## 文件
 
-- `main.js`：窗口、后端子进程与 `SBOT_DESKTOP_TEST=1` 自检截图（输出到 `.tmp/desktop/shot.png`）。
-- `preload.cjs`：通过 `contextBridge` 暴露 `window.sbotDesktop.platform` 与 `getPathForFile(file)`。
+- `main.js`：窗口、后端子进程、自动更新状态机、`SBOT_DESKTOP_TEST=1` 自检截图（输出到 `.tmp/desktop/shot.png`；打包态可用 `SBOT_CAPTURE_ROOT` 指定根目录）、日志写入数据目录 `desktop.log`。
+- `preload.cjs`：暴露 `window.sbotDesktop.platform` 与 `getPathForFile(file)`。
+- `preload-update.cjs`：向更新窗口暴露 `window.sbotUpdate`（`getState` / `onStatus` / `action` / `openLatest`）。
+- `update.html` / `update.css` / `update.js`：更新窗口三态版式，由主进程 IPC 驱动；截图预览 `npx electron packages/desktop/capture-update.js` 输出到 `.tmp/desktop/update-<state>-<theme>.png`。
+- `scripts/prepare.mjs`：打包前 esbuild 产物准备。
+- `build/icon.ico`、`build/icon.png`、`icon.webp`：安装包/窗口图标。
+
+## 自动更新
+
+- 仅打包态启用（`app.isPackaged`）；启动后 3 秒静默 `checkForUpdates()`，有新版本自动后台下载。
+- `update-available` / `download-progress` 显示更新窗口并推进进度；`update-downloaded` 显示版本号与“更新并重启”；更新流程中的错误显示失败状态，可“重试下载”或打开最新 Release。
+- 按钮“更新并重启”调用 `autoUpdater.quitAndInstall(false, true)`；应用退出时结束本地后端，重启后新版本继续使用原数据目录。
+- 更新源为公开的 `github.com/fukcrz/sbot` Release（`publish` 配置在 `package.json` 的 `build` 字段）。
+- 应用版本取 `packages/desktop/package.json` 的 `version`；发版时用 `npm run release:prepare -- <x.y.z> [--push]` 同步版本并打 `v<x.y.z>` 标签，GitHub Actions 自动构建并上传安装包与 `latest.yml`。
 
 ## 界面桥接
 
 Web 端在发送附件时检测 `window.sbotDesktop.getPathForFile`：存在时以 `{ type: "local-path", path, copy }` 发送（`copy` 取设置项 `copyFiles`），否则上传文件内容。其余界面与 Web 版一致。
-
-## 更新页
-
-- `update.html` / `update.css` / `update.js`：更新窗口版式（下载中、已就绪、失败三态，亮/暗两套配色）。状态由宿主调用 `window.updateView({ state, progress, version })` 驱动。
-- 目前只完成版式，未接入 `electron-updater` 与更新窗口创建。
-- 截图预览：`npx electron packages/desktop/capture-update.js`，输出到 `.tmp/desktop/update-<state>-<theme>.png`。

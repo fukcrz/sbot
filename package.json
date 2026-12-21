@@ -10,6 +10,10 @@
     "dev:web": "npm run dev -w @sbot/web",
     "dev:backend": "npm run dev -w @sbot/backend",
     "desktop": "electron packages/desktop/main.js",
+    "desktop:prepare": "npm run build -w @sbot/web && node packages/desktop/scripts/prepare.mjs",
+    "desktop:build": "npm run desktop:prepare && electron-builder --projectDir packages/desktop --win nsis --publish never",
+    "release:prepare": "node scripts/release.mjs",
+    "release:notes": "node scripts/release-notes.mjs",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "build": "npm run build --workspaces --if-present"
   },
@@ -27,7 +31,10 @@
   "devDependencies": {
     "@types/node": "^24.19.5",
     "@types/ws": "^8.18.2",
-    "electron": "^45.8.1",
+    "electron": "45.8.1",
+    "electron-builder": "^26.18.0",
+    "electron-updater": "^6.8.11",
+    "esbuild": "^0.28.2",
     "tsx": "^4.23.16",
     "typescript": "^5.9.3"
   },

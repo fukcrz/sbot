@@ -1,10 +1,15 @@
-import { app, BrowserWindow, Menu, shell } from "electron";
+import { app, BrowserWindow, Menu, shell, ipcMain, nativeTheme } from "electron";
 import { spawn } from "node:child_process";
+import { appendFileSync, mkdirSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import electronUpdater from "electron-updater";
 
+const { autoUpdater } = electronUpdater;
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, "../..");
+const appDir = app.isPackaged ? app.getAppPath() : __dirname;
+const RELEASES_URL = "https://github.com/fukcrz/sbot/releases/latest";
 
 const port = Number(process.env.SBOT_PORT || 37459);
 const host = "127.0.0.1";
@@ -18,9 +23,21 @@ const testMode = process.env.SBOT_DESKTOP_TEST === "1";
 
 let backendChild = null;
 let mainWindow = null;
+let updateWindow = null;
+let updateState = { state: "idle", progress: 0, version: "" };
+let updateFlowStarted = false;
+let updaterConfigured = false;
 
 function logDesktop(msg, extra = {}) {
-  console.log(JSON.stringify({ ts: new Date().toISOString(), scope: "desktop", msg, ...extra }));
+  const entry = { ts: new Date().toISOString(), scope: "desktop", msg, ...extra };
+  const line = JSON.stringify(entry);
+  console.log(line);
+  try {
+    mkdirSync(dataDir, { recursive: true });
+    appendFileSync(path.join(dataDir, "desktop.log"), `${line}\n`);
+  } catch {
+    // 日志写入失败不影响启动
+  }
 }
 
 async function isHealthy() {
@@ -37,17 +54,28 @@ async function startBackend() {
     logDesktop("backend.already_running", { baseUrl });
     return;
   }
-  const backendEntry = path.join(repoRoot, "packages", "backend", "src", "index.ts");
-  const nodeBin = process.env.SBOT_NODE_BIN || "node";
-  logDesktop("backend.spawn", { nodeBin, backendEntry, port, dataDir });
-  const child = spawn(nodeBin, ["--import", "tsx", backendEntry], {
-    cwd: repoRoot,
-    env: {
-      ...process.env,
-      SBOT_PORT: String(port),
-      SBOT_HOST: backendHost,
-      SBOT_DATA_DIR: dataDir,
-    },
+  const packaged = app.isPackaged;
+  const backendEntry = packaged
+    ? path.join(process.resourcesPath, "backend.mjs")
+    : path.join(repoRoot, "packages", "backend", "src", "index.ts");
+  const nodeBin = packaged ? process.execPath : process.env.SBOT_NODE_BIN || "node";
+  const args = packaged ? [backendEntry] : ["--import", "tsx", backendEntry];
+  const backendEnv = {
+    ...process.env,
+    SBOT_PORT: String(port),
+    SBOT_HOST: backendHost,
+    SBOT_DATA_DIR: dataDir,
+    SBOT_VERSION: app.getVersion(),
+  };
+  if (packaged) {
+    backendEnv.ELECTRON_RUN_AS_NODE = "1";
+    backendEnv.SBOT_STATIC_DIR = path.join(process.resourcesPath, "web");
+    backendEnv.SBOT_KNOWLEDGE_DIR = path.join(process.resourcesPath, "knowledge");
+  }
+  logDesktop("backend.spawn", { nodeBin, backendEntry, port, dataDir, packaged });
+  const child = spawn(nodeBin, args, {
+    cwd: packaged ? process.resourcesPath : repoRoot,
+    env: backendEnv,
     stdio: ["ignore", "pipe", "pipe"],
     windowsHide: true,
   });
@@ -95,7 +123,7 @@ function createWindow() {
     autoHideMenuBar: true,
     title: "Sbot",
     webPreferences: {
-      preload: path.join(__dirname, "preload.cjs"),
+      preload: path.join(appDir, "preload.cjs"),
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: false,
@@ -128,6 +156,131 @@ function createWindow() {
   return mainWindow;
 }
 
+function pushUpdateState() {
+  if (updateWindow && !updateWindow.isDestroyed()) {
+    updateWindow.webContents.send("update:status", updateState);
+  }
+}
+
+function ensureUpdateWindow() {
+  if (updateWindow && !updateWindow.isDestroyed()) {
+    return updateWindow;
+  }
+  updateWindow = new BrowserWindow({
+    width: 400,
+    height: 440,
+    frame: false,
+    resizable: false,
+    maximizable: false,
+    show: false,
+    title: "Sbot",
+    autoHideMenuBar: true,
+    backgroundColor: nativeTheme.shouldUseDarkColors ? "#222222" : "#ffffff",
+    webPreferences: {
+      preload: path.join(appDir, "preload-update.cjs"),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: false,
+    },
+  });
+  updateWindow.on("closed", () => {
+    updateWindow = null;
+  });
+  updateWindow.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//i.test(url)) void shell.openExternal(url);
+    return { action: "deny" };
+  });
+  updateWindow.webContents.on("did-finish-load", () => pushUpdateState());
+  updateWindow.once("ready-to-show", () => {
+    if (updateWindow && !updateWindow.isDestroyed()) updateWindow.show();
+    pushUpdateState();
+  });
+  void updateWindow.loadFile(path.join(appDir, "update.html"));
+  return updateWindow;
+}
+
+function showUpdateWindow() {
+  const win = ensureUpdateWindow();
+  if (win.isMinimized()) win.restore();
+  if (!win.isVisible()) {
+    if (win.webContents.isLoading()) {
+      win.once("ready-to-show", () => win.show());
+    } else {
+      win.show();
+    }
+  }
+  pushUpdateState();
+}
+
+function setupUpdater() {
+  if (!app.isPackaged) {
+    logDesktop("update.disabled", { reason: "not_packaged" });
+    return;
+  }
+  if (updaterConfigured) return;
+  updaterConfigured = true;
+  autoUpdater.autoDownload = true;
+  autoUpdater.autoInstallOnAppQuit = true;
+  autoUpdater.logger = {
+    info: (message) => logDesktop("update.log", { level: "info", message: String(message) }),
+    warn: (message) => logDesktop("update.log", { level: "warn", message: String(message) }),
+    error: (message) => logDesktop("update.log", { level: "error", message: String(message) }),
+    debug: (message) => logDesktop("update.log", { level: "debug", message: String(message) }),
+  };
+  autoUpdater.on("checking-for-update", () => logDesktop("update.checking"));
+  autoUpdater.on("update-not-available", () => logDesktop("update.not_available", { current: app.getVersion() }));
+  autoUpdater.on("update-available", (info) => {
+    updateFlowStarted = true;
+    updateState = { state: "downloading", progress: 0, version: info.version };
+    logDesktop("update.available", { version: info.version });
+    showUpdateWindow();
+  });
+  autoUpdater.on("download-progress", (progress) => {
+    if (updateState.state !== "downloading") return;
+    updateState = { ...updateState, progress: progress.percent };
+    pushUpdateState();
+  });
+  autoUpdater.on("update-downloaded", (info) => {
+    updateState = { state: "ready", progress: 100, version: info.version };
+    logDesktop("update.downloaded", { version: info.version });
+    showUpdateWindow();
+  });
+  autoUpdater.on("error", (err) => {
+    logDesktop("update.error", { error: String(err?.stack || err) });
+    if (!updateFlowStarted) return;
+    updateState = { state: "error", progress: updateState.progress, version: updateState.version };
+    showUpdateWindow();
+  });
+  setTimeout(() => {
+    logDesktop("update.check_start", { current: app.getVersion() });
+    autoUpdater.checkForUpdates().catch((err) => {
+      logDesktop("update.check_failed", { error: String(err?.stack || err) });
+    });
+  }, 3000).unref?.();
+}
+
+ipcMain.handle("update:get-state", () => updateState);
+ipcMain.handle("update:action", async () => {
+  if (updateState.state === "ready") {
+    logDesktop("update.install", { version: updateState.version });
+    autoUpdater.quitAndInstall(false, true);
+    return;
+  }
+  if (updateState.state === "error") {
+    logDesktop("update.retry");
+    updateFlowStarted = false;
+    updateState = { state: "idle", progress: 0, version: "" };
+    try {
+      await autoUpdater.checkForUpdates();
+    } catch (err) {
+      logDesktop("update.retry_failed", { error: String(err?.stack || err) });
+    }
+  }
+});
+ipcMain.handle("update:open-latest", async () => {
+  await shell.openExternal(RELEASES_URL);
+});
+
 const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) {
   app.quit();
@@ -140,16 +293,21 @@ if (!gotLock) {
   });
 
   app.whenReady().then(async () => {
+    mkdirSync(dataDir, { recursive: true });
+    logDesktop("app.ready", { version: app.getVersion(), packaged: app.isPackaged, dataDir });
     try {
       await startBackend();
       const win = createWindow();
       if (testMode) {
         // 自检截图模式：按需加载，正常启动不加载这段代码
         const { runTestCapture } = await import("./capture.js");
-        await runTestCapture(win, { repoRoot, logDesktop });
+        const captureRoot = process.env.SBOT_CAPTURE_ROOT || (app.isPackaged ? app.getPath("userData") : repoRoot);
+        await runTestCapture(win, { repoRoot: captureRoot, logDesktop });
         stopBackend();
         app.exit(0);
+        return;
       }
+      setupUpdater();
     } catch (error) {
       logDesktop("startup.failed", { error: String(error?.stack || error) });
       stopBackend();

@@ -5,3 +5,4 @@ dist/
 .workbuddy-ai/
 .tmp/
 /sbot-data/
+/release-notes.txt

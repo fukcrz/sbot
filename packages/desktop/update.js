@@ -1,8 +1,10 @@
-// 更新页版式：状态由宿主通过 window.updateView(...) 驱动；预览时用 URL 参数 ?state=&progress=&version=&theme=
+// 更新页状态由宿主通过 IPC 驱动；预览时用 URL 参数 ?state=&progress=&version=&theme=
 const root = document.querySelector(".update");
 const el = (selector) => root.querySelector(selector);
+let currentState = "downloading";
 
 window.updateView = ({ state = "downloading", progress = 0, version = "" } = {}) => {
+  currentState = state;
   root.dataset.state = state;
   const fill = el(".fill");
   if (state === "downloading") {
@@ -30,3 +32,18 @@ window.updateView({
   progress: Number(params.get("progress") || 0),
   version: params.get("version") || "",
 });
+
+const desktopUpdate = window.sbotUpdate;
+if (desktopUpdate) {
+  desktopUpdate.onStatus((state) => window.updateView(state));
+  void desktopUpdate.getState().then((state) => {
+    if (state && state.state && state.state !== "idle") window.updateView(state);
+  });
+  el(".action").addEventListener("click", () => {
+    if (currentState === "ready" || currentState === "error") void desktopUpdate.action();
+  });
+  el(".link").addEventListener("click", (event) => {
+    event.preventDefault();
+    void desktopUpdate.openLatest();
+  });
+}

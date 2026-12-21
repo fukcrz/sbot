@@ -3,9 +3,64 @@
   "private": true,
   "version": "0.1.0",
   "description": "Sbot Windows 客户端（Electron 壳）",
+  "author": "fukcrz",
   "type": "module",
-  "main": "main.js",
+  "main": "dist/main.mjs",
   "scripts": {
     "start": "electron main.js"
+  },
+  "build": {
+    "appId": "com.fukcrz.sbot",
+    "productName": "Sbot",
+    "directories": {
+      "output": "../../dist/desktop",
+      "buildResources": "build"
+    },
+    "files": [
+      "dist/main.mjs",
+      "preload.cjs",
+      "preload-update.cjs",
+      "update.html",
+      "update.css",
+      "update.js",
+      "icon.webp"
+    ],
+    "extraResources": [
+      {
+        "from": "dist/backend.mjs",
+        "to": "backend.mjs"
+      },
+      {
+        "from": "dist/knowledge",
+        "to": "knowledge"
+      },
+      {
+        "from": "../web/dist",
+        "to": "web"
+      }
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "allowElevation": false,
+      "artifactName": "Sbot-Setup-${version}.exe",
+      "deleteAppDataOnUninstall": false
+    },
+    "publish": {
+      "provider": "github",
+      "owner": "fukcrz",
+      "repo": "sbot"
+    }
   }
 }

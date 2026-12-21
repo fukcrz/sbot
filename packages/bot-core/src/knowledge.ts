@@ -4,8 +4,10 @@ import { fileURLToPath } from "node:url";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
-/** packages/bot-core/knowledge 目录（tsx 直接运行时 here 为 src/） */
-export const KNOWLEDGE_DIR = path.resolve(here, "..", "knowledge");
+/** 打包态由宿主通过 SBOT_KNOWLEDGE_DIR 指定；源码态位于 packages/bot-core/knowledge */
+export const KNOWLEDGE_DIR = process.env.SBOT_KNOWLEDGE_DIR
+  ? path.resolve(process.env.SBOT_KNOWLEDGE_DIR)
+  : path.resolve(here, "..", "knowledge");
 
 let cache: Array<{ name: string; content: string; summary: string }> | null = null;
 
