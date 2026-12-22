@@ -1,6 +1,7 @@
 /**
  * Worker 会话扩展：执行任务、修改 Bot 的定义与配置、管理 Routine 与 Bot 间消息、向 Bot 提问。
  * Bot 不做这些事，只有 Worker 有执行面，因此这些能力都在这里。
+ * 新增、改名或删除这里的工具时，同步更新 prompts.ts 里 BOT_BASE_PROMPT 的「Worker 能做什么」清单。
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -184,12 +185,6 @@ function askBot(host: CoreHost, botId: string): ToolRegistration {
 
 export function workerToolNames(): string[] {
   return [...extensionToolNames(workerCodingTools()), ...extensionToolNames(createWorkerExtension(TOOL_NAME_PROBE, ""))];
-}
-
-/** Worker 实际注册的工具（名称与描述），供 Bot 提示词按真实工具列表动态展示 */
-export function workerToolEntries(): Array<{ name: string; description: string }> {
-  const tools = [...(workerCodingTools().tools ?? []), ...(createWorkerExtension(TOOL_NAME_PROBE, "").tools ?? [])];
-  return tools.map((tool) => ({ name: tool.name, description: tool.description }));
 }
 
 function listTool(host: CoreHost, botId: string): ToolRegistration {
