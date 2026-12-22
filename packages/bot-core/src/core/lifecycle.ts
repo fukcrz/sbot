@@ -2,12 +2,11 @@
 import fs from "node:fs";
 import path from "node:path";
 import { createRegistry, defineExtension, type AnyTask } from "@earendil-works/pi-durable";
-import { CodingTools } from "@earendil-works/pi-durable/tools";
 import { openBotRuntime, type RuntimeEvent } from "@sbot/runtime";
 import type { WatchEventPayload } from "@sbot/protocol";
 import { botJsonPath, initBotFiles, readBotJson } from "../botData.ts";
 import { createBotExtension, BOT_EXTENSION_NAME, botToolNames } from "../botTools.ts";
-import { createWorkerExtension, WORKER_EXTENSION_NAME, workerToolNames } from "../workerTools.ts";
+import { createWorkerExtension, WORKER_EXTENSION_NAME, workerCodingTools, workerToolNames } from "../workerTools.ts";
 import { createHeartbeatTask, createRoutineTask, HEARTBEAT_TASK_NAME, ROUTINE_TASK_NAME } from "../tasks.ts";
 import { ensureDir, errMessage, logJson, newId, notFound, nowIso, readJsonFile, writeJsonFile } from "../util.ts";
 import { acquireDataDirLock } from "../lock.ts";
@@ -98,7 +97,7 @@ export function createLifecycle(core: Core) {
       const registry = createRegistry();
       registry.install(createBotExtension(core, botId));
       registry.install(createWorkerExtension(core, botId));
-      registry.install(CodingTools);
+      registry.install(workerCodingTools());
       const taskDefs: Record<string, AnyTask> = {
         [ROUTINE_TASK_NAME]: createRoutineTask(core, botId),
         [HEARTBEAT_TASK_NAME]: createHeartbeatTask(core, botId),
@@ -116,7 +115,7 @@ export function createLifecycle(core: Core) {
         registry,
         botExtensions: [BOT_EXTENSION_NAME],
         botTools: botToolNames(),
-        workerExtensions: [CodingTools.name, WORKER_EXTENSION_NAME],
+        workerExtensions: ["coding-tools", WORKER_EXTENSION_NAME],
         workerTools: workerToolNames(),
         onEvent: (event) => core.handleRuntimeEvent(botId, event),
         onProviderLogin: (providerId, loginState, extra) => {

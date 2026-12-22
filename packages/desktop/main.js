@@ -74,7 +74,6 @@ async function startBackend() {
   if (packaged) {
     backendEnv.ELECTRON_RUN_AS_NODE = "1";
     backendEnv.SBOT_STATIC_DIR = path.join(process.resourcesPath, "web");
-    backendEnv.SBOT_KNOWLEDGE_DIR = path.join(process.resourcesPath, "knowledge");
   }
   logDesktop("backend.spawn", { nodeBin, backendEntry, port, dataDir, packaged });
   const child = spawn(nodeBin, args, {

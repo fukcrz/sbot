@@ -90,10 +90,7 @@ export const DEFAULT_HEARTBEAT_MINUTES = 30;
 
 export const MEMORY_CORE = ["USER.md", "MEMORY.md"] as const;
 
-export const DEFAULT_SOUL = `# 身份
-
-你是一个长期存在的 Bot。
-`;
+export const DEFAULT_SOUL = "";
 
 export const DEFAULT_RULES = "";
 

@@ -1,5 +1,5 @@
-// 桌面打包前准备：把主进程和后端分别打成单文件 ESM，并收集内置知识文档。
-import { cpSync, existsSync, mkdirSync, rmSync } from "node:fs";
+// 桌面打包前准备：把主进程和后端分别打成单文件 ESM。
+import { existsSync, mkdirSync, rmSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
@@ -41,10 +41,6 @@ await build({
     js: 'import { createRequire as __sbotCreateRequire } from "node:module"; const require = __sbotCreateRequire(import.meta.url);',
   },
   logLevel: "warning",
-});
-
-cpSync(path.join(repoRoot, "packages", "bot-core", "knowledge"), path.join(outDir, "knowledge"), {
-  recursive: true,
 });
 
 console.log(JSON.stringify({ scope: "desktop-prepare", outDir }));

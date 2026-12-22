@@ -5,10 +5,11 @@
 import fs from "node:fs";
 import path from "node:path";
 import { defineExtension, defineTool, section, type Extension, type ToolRegistration } from "@earendil-works/pi-durable";
-import { CodingTools } from "@earendil-works/pi-durable/tools";
+import { CodingTools, createPowerShellTool } from "@earendil-works/pi-durable/tools";
 import { arr, bool, num, obj, opt, oneOf, str } from "@earendil-works/pi-schema";
 import { WorkerBotReplySignal } from "@sbot/runtime";
 import type { CoreHost } from "./host.ts";
+import { workerBasePrompt } from "./prompts.ts";
 import { sharedBotPromptSections } from "./sharedPrompts.ts";
 import { fail, ok } from "./toolResult.ts";
 import { TOOL_NAME_PROBE, extensionToolNames } from "./toolNames.ts";
@@ -16,6 +17,15 @@ import { badRequest, isDirectory } from "./util.ts";
 
 export const WORKER_EXTENSION_NAME = "sbot-worker";
 const REPLY_KEY = "bot_reply";
+
+/** Worker 的通用文件/命令工具：Windows 另加 powershell，其余平台直接用 Pi 的 CodingTools */
+export function workerCodingTools(): Extension {
+  if (process.platform !== "win32") return CodingTools;
+  return defineExtension({
+    name: CodingTools.name,
+    tools: [...(CodingTools.tools ?? []), createPowerShellTool()],
+  });
+}
 
 function configTools(host: CoreHost, botId: string): ToolRegistration[] {
   return [
@@ -154,7 +164,7 @@ function askBot(host: CoreHost, botId: string): ToolRegistration {
 }
 
 export function workerToolNames(): string[] {
-  return [...extensionToolNames(CodingTools), ...extensionToolNames(createWorkerExtension(TOOL_NAME_PROBE, ""))];
+  return [...extensionToolNames(workerCodingTools()), ...extensionToolNames(createWorkerExtension(TOOL_NAME_PROBE, ""))];
 }
 
 function listTool(host: CoreHost, botId: string): ToolRegistration {
@@ -189,7 +199,9 @@ function sessionTools(host: CoreHost, botId: string): ToolRegistration[] {
 
 function routineManage(host: CoreHost, botId: string): ToolRegistration {
   return defineTool({
-    name: "routine_manage", description: "创建、修改、启停、删除或立即运行 Routine。",
+    name: "routine_manage",
+    description:
+      "创建、修改、启停、删除或立即运行 Routine。create 需要 name、schedule、prompt。schedule 写法：每天 HH:MM、每周X HH:MM、每小时、每 N 分钟、每 N 小时、每 N 天 HH:MM、N 分钟后、YYYY-MM-DD HH:MM（一次性）。prompt 为到期时提交给 Bot 的消息。",
     parameters: obj({ action: oneOf(["create", "update", "toggle", "delete", "run_now"] as const), id: opt(str()), name: opt(str()), schedule: opt(str()), prompt: opt(str()), enabled: opt(bool()) }),
     execute: async (args) => {
       try {
@@ -212,7 +224,11 @@ function routineManage(host: CoreHost, botId: string): ToolRegistration {
 }
 
 function botReload(host: CoreHost): ToolRegistration {
-  return defineTool({ name: "bot_reload", description: "修改文件完成后，触发 Sbot 重新加载指定 Bot 的配置或定义。", parameters: obj({ botId: str(), scopes: opt(arr(str())) }), execute: async (args) => {
+  return defineTool({
+    name: "bot_reload",
+    description:
+      "修改 Bot 的定义文件或配置后，一组修改完成时调用一次，按范围重新加载。scopes 可选 identity、memory、skills、providers、models、config、routines、heartbeat 或 all（缺省 all）。",
+    parameters: obj({ botId: str(), scopes: opt(arr(str())) }), execute: async (args) => {
     try { return ok(await host.reloadBot(args.botId, args.scopes)); } catch (error) { return fail(error); }
   } });
 }
@@ -222,8 +238,12 @@ export function createWorkerExtension(host: CoreHost, botId: string): Extension 
   return defineExtension({
     name: WORKER_EXTENSION_NAME,
     sections: [
+      section("sbot-worker-runtime", async (input) => {
+        const botDir = host.botDirOf(botId);
+        const worker = await host.runtimeOf(botId).getWorker(String(input.conversationId)).catch(() => null);
+        return workerBasePrompt({ cwd: worker?.cwd ?? botDir, botDir, powershell: process.platform === "win32" });
+      }),
       ...sharedBotPromptSections(host, botId),
-      section("sbot-worker-runtime", () => "你是 Sbot Bot 创建的 Worker，运行在独立会话中，拥有独立工作目录；Bot 可在任务完成后继续向你发送消息。"),
     ],
     tools: [
       listTool(host, botId),

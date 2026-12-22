@@ -5,7 +5,7 @@ import { defineExtension, defineTool, section, type Extension, type ToolRegistra
 import { arr, num, obj, opt, str } from "@earendil-works/pi-schema";
 import { THINKING_LEVELS, type StoredBot } from "./botData.ts";
 import type { CoreHost } from "./host.ts";
-import { knowledgeText } from "./knowledge.ts";
+import { BOT_BASE_PROMPT, localTimeText, platformText } from "./prompts.ts";
 import { sharedBotPromptSections } from "./sharedPrompts.ts";
 import { fail, ok } from "./toolResult.ts";
 import { TOOL_NAME_PROBE, extensionToolNames } from "./toolNames.ts";
@@ -154,7 +154,7 @@ function workerTools(host: CoreHost, botId: string): ToolRegistration[] {
     }),
     defineTool({
       name: "worker_send",
-      description: "给已有 Worker 发消息：分配任务、补充信息、调整要求或让它继续执行。",
+      description: "给已有 Worker 发消息：分配任务、补充信息、调整要求或让它继续执行。Worker 正在执行时会在当前工具轮结束后收到并加入当前执行，原任务与已完成的进度保留，消息里写清补充或改动的内容。",
       parameters: obj({ workerId: str(), message: str() }),
       execute: async (args) => {
         try {
@@ -208,8 +208,7 @@ export function createBotExtension(host: CoreHost, botId: string): Extension {
     name: BOT_EXTENSION_NAME,
     tools,
     sections: [
-      section("sbot-runtime", () => "你运行在 Sbot 中，拥有一个持续主会话。用户、Worker、其他 Bot 与定时唤醒的消息都会进入该会话。"),
-      section("sbot-knowledge", () => knowledgeText()),
+      section("sbot-runtime", () => BOT_BASE_PROMPT),
       section("sbot-soul", () => readIfPresent(path.join(host.botDirOf(botId), "SOUL.md"))),
       ...sharedBotPromptSections(host, botId),
       section("sbot-memory", () => {
@@ -223,7 +222,15 @@ export function createBotExtension(host: CoreHost, botId: string): Extension {
         return parts.length > 0 ? parts.join("\n\n") : undefined;
       }),
       section("sbot-env", async () => {
-        const lines: string[] = [await host.describeConfig(botId), "", "其他 Bot："];
+        const lines: string[] = [
+          `当前时间：${localTimeText()}`,
+          `系统：${platformText()}`,
+          `Bot 目录：${host.botDirOf(botId)}`,
+          "",
+          await host.describeConfig(botId),
+          "",
+          "其他 Bot：",
+        ];
         const others = host.listOtherBots(botId);
         if (others.length === 0) lines.push("- （无）");
         for (const bot of others) lines.push(`- ${bot.id}  ${bot.name}${bot.role ? `  ${bot.role}` : ""}`);
