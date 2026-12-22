@@ -10,7 +10,8 @@ const repoRoot = path.resolve(__dirname, "../..");
 const pageUrl = pathToFileURL(path.join(__dirname, "update.html")).href;
 const outDir = path.join(repoRoot, ".tmp", "desktop");
 
-const sampleNotes = "自绘标题栏、托盘常驻、下载位置设置与桌面通知\n修复文本预览滚动容器与固定顶栏";
+const sampleNotes =
+  '<p>· 自绘标题栏、托盘常驻、下载位置设置与桌面通知<br>· 修复文本预览滚动容器与固定顶栏</p><ul><li>更新说明改为富文本渲染</li><li>更新窗口新增关闭按钮</li></ul><p><code>update.html</code> <strong>样式</strong>调整，详见 <a href="https://github.com/fukcrz/sbot/releases/latest">Release</a></p><script>document.body.dataset.pwned = "1"</script><style>body{display:none}</style><p>结束</p>';
 
 const variants = [
   { state: "downloading", progress: 98, theme: "light", notes: sampleNotes },

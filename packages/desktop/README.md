@@ -37,7 +37,7 @@ npm run desktop:build
 
 - `main.js`：窗口、后端子进程、托盘与后台运行、自动更新状态机与缓存校验、`SBOT_DESKTOP_TEST=1` 自检截图（输出到 `.tmp/desktop/shot.png`；打包态可用 `SBOT_CAPTURE_ROOT` 指定根目录）、日志写入数据目录 `desktop.log`。
 - `preload.cjs`：暴露 `window.sbotDesktop`：`platform`、`customTitlebar`、窗口控制（`minimize` / `toggleMaximize` / `close` / `isMaximized` / `onMaximizedChange`）、`getPathForFile(file)`、更新桥（`updateGetState` / `updateShow` / `onUpdateStatus`）等。
-- `preload-update.cjs`：向更新窗口暴露 `window.sbotUpdate`（`getState` / `onStatus` / `action` / `openLatest`）。
+- `preload-update.cjs`：向更新窗口暴露 `window.sbotUpdate`（`getState` / `onStatus` / `action` / `openLatest` / `openExternal` / `close`）。
 - `update.html` / `update.css` / `update.js`：更新窗口三态版式与更新说明区域，由主进程 IPC 驱动；截图预览 `npx electron packages/desktop/capture-update.js` 输出到 `.tmp/desktop/update-<state>-<theme>.png`。
 - `scripts/prepare.mjs`：打包前 esbuild 产物准备。
 - `build/icon.ico`、`build/icon.png`、`icon.webp`：安装包/窗口图标。

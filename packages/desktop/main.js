@@ -335,6 +335,12 @@ function ensureUpdateWindow() {
     if (/^https?:\/\//i.test(url)) void shell.openExternal(url);
     return { action: "deny" };
   });
+  updateWindow.webContents.on("will-navigate", (event, url) => {
+    // 更新窗口是本地 update.html，只允许当前文档；外链一律交给系统浏览器
+    if (url === updateWindow?.webContents.getURL()) return;
+    event.preventDefault();
+    if (/^https?:\/\//i.test(url)) void shell.openExternal(url);
+  });
   updateWindow.webContents.on("did-finish-load", () => pushUpdateState());
   updateWindow.once("ready-to-show", () => {
     if (updateWindow && !updateWindow.isDestroyed()) updateWindow.show();
@@ -535,6 +541,17 @@ ipcMain.handle("update:action", async () => {
 });
 ipcMain.handle("update:open-latest", async () => {
   await shell.openExternal(RELEASES_URL);
+});
+ipcMain.handle("update:open-external", async (_event, url) => {
+  if (typeof url === "string" && /^https?:\/\//i.test(url)) await shell.openExternal(url);
+});
+ipcMain.on("update:close-window", (event) => {
+  // 只关闭更新窗口：下载/安装流程与状态保留在主进程，从更新入口可再次打开
+  const win = BrowserWindow.fromWebContents(event.sender);
+  if (win && win === updateWindow) {
+    logDesktop("update.window_close");
+    win.close();
+  }
 });
 
 const gotLock = app.requestSingleInstanceLock();
