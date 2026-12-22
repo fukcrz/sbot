@@ -10,6 +10,7 @@ import { sharedBotPromptSections } from "./sharedPrompts.ts";
 import { fail, ok } from "./toolResult.ts";
 import { TOOL_NAME_PROBE, extensionToolNames } from "./toolNames.ts";
 import { badRequest, isDirectory } from "./util.ts";
+import { workerToolEntries } from "./workerTools.ts";
 
 function readIfPresent(file: string): string | undefined {
   try {
@@ -209,6 +210,14 @@ export function createBotExtension(host: CoreHost, botId: string): Extension {
     tools,
     sections: [
       section("sbot-runtime", () => BOT_BASE_PROMPT),
+      section("sbot-worker-tools", () => {
+        const lines = workerToolEntries().map((tool) => `- ${tool.name}：${tool.description}`);
+        return [
+          "## Worker 能做什么",
+          "你自己的工具只有 ask_user、send_files 和 worker_*，下面这些工具由 Worker 执行，需要时派 Worker 去做，不要因为你的工具里没有就说做不到：",
+          ...lines,
+        ].join("\n");
+      }),
       ...sharedBotPromptSections(host, botId),
       section("sbot-memory", () => {
         const dir = path.join(host.botDirOf(botId), "memory");

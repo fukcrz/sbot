@@ -186,6 +186,12 @@ export function workerToolNames(): string[] {
   return [...extensionToolNames(workerCodingTools()), ...extensionToolNames(createWorkerExtension(TOOL_NAME_PROBE, ""))];
 }
 
+/** Worker 实际注册的工具（名称与描述），供 Bot 提示词按真实工具列表动态展示 */
+export function workerToolEntries(): Array<{ name: string; description: string }> {
+  const tools = [...(workerCodingTools().tools ?? []), ...(createWorkerExtension(TOOL_NAME_PROBE, "").tools ?? [])];
+  return tools.map((tool) => ({ name: tool.name, description: tool.description }));
+}
+
 function listTool(host: CoreHost, botId: string): ToolRegistration {
   return defineTool({
     name: "list",
