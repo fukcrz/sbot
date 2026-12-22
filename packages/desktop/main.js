@@ -240,8 +240,9 @@ function createWindow() {
   mainWindow.webContents.on("did-fail-load", (_event, code, description, url) => {
     logDesktop("window.load_failed", { code, description, url });
   });
-  void mainWindow.loadURL(baseUrl);
-  logDesktop("window.loading", { baseUrl });
+  const loadUrl = `${baseUrl}/?v=${encodeURIComponent(app.getVersion())}`;
+  void mainWindow.loadURL(loadUrl);
+  logDesktop("window.loading", { baseUrl, version: app.getVersion() });
   return mainWindow;
 }
 

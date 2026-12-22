@@ -238,6 +238,15 @@ export async function createApp(service: SbotService, options: BackendOptions = 
       wildcard: true,
       index: ["index.html"],
       cacheControl: false,
+      setHeaders: (res, filePath) => {
+        const normalized = filePath.replace(/\\/g, "/");
+        // index.html 每次更新都应重新校验；带哈希的构建产物可长期缓存。
+        if (normalized.endsWith("/index.html") || !normalized.includes("/assets/")) {
+          res.setHeader("Cache-Control", "no-cache");
+        } else {
+          res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+        }
+      },
     });
     app.setNotFoundHandler((req, reply) => {
       const pathname = req.url.split("?")[0] || "/";
