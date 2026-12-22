@@ -68,7 +68,9 @@ export function createDefinitions(core: Core) {
         }
         writeTextFileAtomic(target, input.content);
         core.emitDefinition(botId, "memory");
+        core.emitDefinition(botId, "inheritance");
         core.emitBotUpdated(botId);
+        await core.notifyInheritChangeUnlocked(botId);
         return core.memoryViews(botId);
       });
     },
@@ -82,7 +84,9 @@ export function createDefinitions(core: Core) {
         if (!isFile(abs)) throw notFound(`记忆文件不存在：${normalized}`);
         fs.unlinkSync(abs);
         core.emitDefinition(botId, "memory");
+        core.emitDefinition(botId, "inheritance");
         core.emitBotUpdated(botId);
+        await core.notifyInheritChangeUnlocked(botId);
         return core.memoryViews(botId);
       });
     },

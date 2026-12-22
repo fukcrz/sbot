@@ -115,7 +115,9 @@ export function createBots(core: Core) {
 
     async deleteBot(botId: string): Promise<void> {
       await core.withDefsLock(async () => {
-        core.readBot(botId);
+        const bot = core.readBot(botId);
+        const deletedName = bot.name;
+        const deletedId = bot.id;
         for (const otherId of core.allBotIds()) {
           if (otherId === botId) continue;
           const other = core.readBotOrNull(otherId);
@@ -125,6 +127,7 @@ export function createBots(core: Core) {
           writeBotJson(core.botDirOf(otherId), other);
           core.emitDefinition(otherId, "inheritance");
           core.emitBotUpdated(otherId);
+          await core.notifyInheritanceEndedUnlocked(otherId, deletedId, deletedName, "parent_deleted");
         }
         const handle = core.handles.get(botId);
         if (handle) {

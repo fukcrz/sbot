@@ -51,8 +51,6 @@ export interface CoreHost {
   emitDefinition(botId: string, scope: DefinitionScope): void;
   emitRoutines(botId: string): void;
 
-  /** Bot 文件工具写入后调用：重算定义指纹、通知子 Bot 自行同步、发事件 */
-  afterDefinitionFileChange(botId: string, relPath: string): Promise<void>;
   /** 供应商/模型变更后的同步（runtime providers、主模型配置、通知子 Bot、事件） */
   afterProvidersChanged(botId: string): Promise<void>;
 

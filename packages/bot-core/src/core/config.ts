@@ -137,7 +137,6 @@ function setModelNote(bot: StoredBot, spec: string): string {
           if (includes("identity")) core.emitDefinition(botId, "rules");
           if (includes("memory")) core.emitDefinition(botId, "memory");
           if (includes("skills")) core.emitDefinition(botId, "skills");
-          await core.notifyInheritChangeUnlocked(botId);
           refreshed.push("definitions");
         }
         if (includes("providers", "models", "config")) {
@@ -155,6 +154,8 @@ function setModelNote(bot: StoredBot, spec: string): string {
           core.emitDefinition(botId, "heartbeat");
           refreshed.push("heartbeat");
         }
+        // 任何范围的重载后都重算定义指纹：直接改文件/配置后调 bot_reload 也要通知子 Bot
+        await core.notifyInheritChangeUnlocked(botId);
         core.emitBotUpdated(botId);
         logJson("info", "core.bot_reloaded", { botId, scopes: [...selected], refreshed });
         return `已重载 Bot ${bot.name}：${refreshed.join("、") || "无变更范围"}`;

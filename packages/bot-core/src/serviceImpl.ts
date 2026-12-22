@@ -267,10 +267,6 @@ export class BotCoreService implements SbotService, CoreHost, TaskHost {
     this.core.emitRoutines(botId);
   }
 
-  afterDefinitionFileChange(botId: string, relPath: string): Promise<void> {
-    return this.core.afterDefinitionFileChange(botId, relPath);
-  }
-
   afterProvidersChanged(botId: string): Promise<void> {
     return this.core.afterProvidersChanged(botId);
   }

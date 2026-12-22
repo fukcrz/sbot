@@ -1,16 +1,17 @@
 /** 继承：定义指纹、向子 Bot 发同步通知、继承关系读写、导出与导入、并入定义 */
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import type { BotArchiveManifest, ImportArchiveOptions, ImportDefinitionResult, InheritanceView, ProviderDefinition, SaveInheritanceRequest } from "@sbot/protocol";
 import { compactionOf, readBotJson, writeBotJson, type StoredBot, type StoredProvider } from "../botData.ts";
-import type { DefinitionScope } from "../host.ts";
 import { inheritItemsOf, MEMORY_KEY, providerKey, RULES_KEY, skillKey, type InheritItem } from "../inherit.ts";
 import { badRequest, copyDirRecursive, ensureDir, isDirectory, isFile, listFilesRecursive, logJson, notFound, resolveInside, writeTextFileAtomic } from "../util.ts";
 import type { Core } from "./types.ts";
-import { normalizeRel } from "./shared.ts";
 import { cloneProvider, mergeProviderInto, providerFromDefinition, providerToDefinition } from "./providerFields.ts";
 import { decodeBotArchive, encodeBotArchive, type BotArchive, type BotArchiveSkill } from "./archive.ts";
+
+/** Bot 私有的继承约定文件：不参与继承复制/导出/指纹计算，由 Bot 自己在记忆里维护 */
+const INHERIT_MEMORY_FILE = "继承.md";
 
 function shortHash(input: string): string {
   return createHash("sha1").update(input).digest("hex").slice(0, 16);
@@ -26,9 +27,10 @@ function stableJson(value: unknown): string {
   return `{${entries.map(([key, item]) => `${JSON.stringify(key)}:${stableJson(item)}`).join(",")}}`;
 }
 
-function skillDirStamp(dir: string): string {
+function dirStamp(dir: string, excludeFile?: string): string {
   if (!isDirectory(dir)) return "absent";
   const parts = listFilesRecursive(dir)
+    .filter((rel) => rel !== excludeFile)
     .sort()
     .map((rel) => `${rel}:${createHash("sha1").update(fs.readFileSync(path.join(dir, ...rel.split("/")))).digest("hex")}`);
   return shortHash(parts.join("\n"));
@@ -52,18 +54,20 @@ function fallbackLabel(key: string): string {
 }
 
 /** 读取目录下全部文件为原始字节（压缩包按真实文件存放，不做文本/base64 区分） */
-function readDirFiles(dir: string): Record<string, Uint8Array> {
+function readDirFiles(dir: string, excludeFile?: string): Record<string, Uint8Array> {
   const files: Record<string, Uint8Array> = {};
   if (!isDirectory(dir)) return files;
   for (const rel of listFilesRecursive(dir)) {
+    if (rel === excludeFile) continue;
     files[rel] = new Uint8Array(fs.readFileSync(path.join(dir, ...rel.split("/"))));
   }
   return files;
 }
 
-/** 按相对路径把文件字节写入目录（校验路径后统一落盘） */
-function writeDirFiles(rootDir: string, files: Record<string, Uint8Array>): void {
+/** 按相对路径把文件字节写入目录（校验路径后统一落盘；跳过继承约定本地文件） */
+function writeDirFiles(rootDir: string, files: Record<string, Uint8Array>, keepLocal?: string): void {
   for (const [rel, data] of Object.entries(files)) {
+    if (rel === keepLocal) continue;
     const file = resolveInside(rootDir, rel);
     ensureDir(path.dirname(file));
     fs.writeFileSync(file, data);
@@ -81,18 +85,24 @@ export function createInheritance(core: Core) {
       core.skillDirsOf(bot.id).map(({ id, dir }) => ({ id, name: core.skillMeta(dir, id).name })),
     );
 
-  const labelsFor = (parent: StoredBot | null, keys: string[]): string[] => {
+  const labelsFor = (parent: StoredBot | null, keys: string[], fallbackBot?: StoredBot): string[] => {
     const items = parent ? itemsOf(parent) : [];
-    return keys.map((key) => items.find((item) => item.key === key)?.label ?? fallbackLabel(key));
+    const fallbackItems = fallbackBot ? itemsOf(fallbackBot) : [];
+    return keys.map(
+      (key) =>
+        items.find((item) => item.key === key)?.label ??
+        fallbackItems.find((item) => item.key === key)?.label ??
+        fallbackLabel(key),
+    );
   };
 
   const stampsOf = (bot: StoredBot, dir: string): Record<string, string> => {
     const out: Record<string, string> = {};
     out[RULES_KEY] = rulesStamp(dir);
-    out[MEMORY_KEY] = skillDirStamp(path.join(dir, "memory"));
+    out[MEMORY_KEY] = dirStamp(path.join(dir, "memory"), INHERIT_MEMORY_FILE);
     for (const provider of bot.providers) out[providerKey(provider.id)] = providerStamp(provider);
     for (const { id, dir: skillDir } of core.findSkillDirs(path.join(dir, "skills"))) {
-      out[skillKey(id)] = skillDirStamp(skillDir);
+      out[skillKey(id)] = dirStamp(skillDir);
     }
     return out;
   };
@@ -104,6 +114,7 @@ export function createInheritance(core: Core) {
     keys: string[],
     mode: "change" | "sync",
     requestId: string,
+    droppedKeys: string[] = [],
   ): Promise<void> => {
     const handle = core.handles.get(target.id);
     if (!handle) {
@@ -112,25 +123,48 @@ export function createInheritance(core: Core) {
     }
     const parentDir = core.botDirOf(parent.id);
     const childDir = core.botDirOf(target.id);
-    const keyLabels = labelsFor(parent, keys);
-    const linkLabels = labelsFor(parent, target.links);
+    const parentKeys = new Set(itemsOf(parent).map((item) => item.key));
+    const missingInParent = keys.filter((key) => !parentKeys.has(key));
+    const keyLabels = labelsFor(parent, keys, target);
     const keyList = keys.join("、");
     const intro =
       mode === "change"
         ? `父 Bot「${parent.name}」（id: ${parent.id}，目录：${parentDir}）的定义发生变更：${keyLabels.join("、")}（key：${keyList}）。`
-        : `需要从父 Bot「${parent.name}」（id: ${parent.id}，目录：${parentDir}）同步以下继承项：${keyLabels.join("、")}（key：${keyList}）。`;
-    const text = [
+        : keys.length > 0
+          ? `需要从父 Bot「${parent.name}」（id: ${parent.id}，目录：${parentDir}）同步以下继承项：${keyLabels.join("、")}（key：${keyList}）。`
+          : `与父 Bot「${parent.name}」（id: ${parent.id}，目录：${parentDir}）的继承关系发生变更。`;
+    const lines = [
       intro,
       "",
-      `你「${target.name}」（id: ${target.id}，目录：${childDir}）当前继承中的项：${linkLabels.length > 0 ? linkLabels.join("、") : "（无）"}。`,
-      "",
-      "处理方式：",
-      `1. 派一个 Worker 处理上述继承项。`,
-      `2. 以父级此刻的定义为准：AGENTS.md 整份、memory/ 整目录（MEMORY.md 与主题文件）、Skill 整目录、供应商整份（含 API Key 与模型清单）同步到自己；可直接读父目录的 AGENTS.md、memory/、skills/、bot.json（providers 含真实 API Key），写到自己的目录并通过 bot_config_update 更新自己的供应商与模型（供应商与模型保留原 id；自己还没有这个 id 时可带 id 新建）。父级已不存在的项，删除自己对应项。`,
-      `3. 改完调用 bot_reload({ botId: "${target.id}", scopes: ["identity", "memory", "skills", "providers", "models"] })。`,
-      `4. 默认整项照父级当前内容同步，不自行改写或发挥；只有用户曾明确要求本 Bot 某项不跟随父级、或保留自己的版本时，才按用户要求保留，并在完成时简短说明。`,
-      `5. 同步顺利时不要向用户输出任何消息；失败或与用户明确要求冲突时，用 ask_user 简短说明并询问。`,
-    ].join("\n");
+      `你「${target.name}」（id: ${target.id}，目录：${childDir}）当前继承中的项：${labelsFor(parent, target.links, target).join("、") || "（无）"}。`,
+    ];
+    if (missingInParent.length > 0) {
+      lines.push(`父级已不存在的项：${labelsFor(parent, missingInParent, target).join("、")}（key：${missingInParent.join("、")}）。`);
+    }
+    if (droppedKeys.length > 0) {
+      lines.push(`已不再继承的项：${labelsFor(parent, droppedKeys, target).join("、")}（key：${droppedKeys.join("、")}）。`);
+    }
+    lines.push("", "处理方式：");
+    const steps: string[] = [];
+    if (keys.length > 0) {
+      steps.push(`派一个 Worker 处理上述继承项，任务里说明先读父级目录 ${parentDir} 和你自己的 ${path.join(childDir, "memory", INHERIT_MEMORY_FILE)}。`);
+      steps.push(
+        `先读自己的 memory/${INHERIT_MEMORY_FILE}（不存在则视为无记录）：只有其中记录了用户明确要求某项保留自身版本、不跟随父级时，才按记录保留并在完成时简短说明；没有记录的项一律照父级当前内容整项同步，不自行改写或发挥。AGENTS.md 整份、memory/（父级文件覆盖同名文件；保留你自己的 memory/${INHERIT_MEMORY_FILE}，不复制父级的同名文件）、Skill 整目录、供应商整份（含 API Key 与模型清单）同步到自己；可直接读父目录的 AGENTS.md、memory/、skills/、bot.json（providers 含真实 API Key），写到自己的目录并通过 bot_config_update 更新供应商与模型（供应商与模型保留原 id；自己还没有这个 id 时可带 id 新建）。`,
+      );
+      if (missingInParent.length > 0) {
+        steps.push(`父级已不存在的项（${missingInParent.join("、")}）删除自己对应项；若 memory/${INHERIT_MEMORY_FILE} 记录了用户要求保留，则保留为本地项。`);
+      }
+    }
+    if (droppedKeys.length > 0) {
+      steps.push(`已不再继承的项（${droppedKeys.join("、")}）保留为你自己的本地项，或按用户要求处理；无需再与父级比较。`);
+    }
+    steps.push(`改完调用 bot_reload({ botId: "${target.id}", scopes: ["identity", "memory", "skills", "providers", "models"] })。`);
+    steps.push(
+      `用户明确要求保留某项差异、不跟随父级，或对继承关系有处理要求时，安排 Worker 把要求记入自己的 memory/${INHERIT_MEMORY_FILE}（本 Bot 私有，不参与继承同步与导出，之后以该记录为准）；用户取消要求时同步改回。`,
+    );
+    steps.push("处理顺利时不要向用户输出任何消息；失败或与用户明确要求冲突时，用 ask_user 简短说明并询问。");
+    for (let i = 0; i < steps.length; i += 1) lines.push(`${i + 1}. ${steps[i]}`);
+    const text = lines.join("\n");
     try {
       await handle.runtime.submitInput({
         text,
@@ -139,7 +173,7 @@ export function createInheritance(core: Core) {
         internalLabel: `继承更新 · 父 Bot「${parent.name}」`,
         requestId,
       });
-      logJson("info", "core.inherit_notified", { targetId: target.id, parentId: parent.id, keys, mode });
+      logJson("info", "core.inherit_notified", { targetId: target.id, parentId: parent.id, keys, droppedKeys, mode });
     } catch (error) {
       logJson("error", "core.inherit_notify_failed", { targetId: target.id, parentId: parent.id, keys, mode, error: String(error) });
     }
@@ -194,19 +228,76 @@ export function createInheritance(core: Core) {
         if (!child || child.parentId !== botId) continue;
         const related = changed.filter((key) => child.links.includes(key));
         if (related.length === 0) continue;
+        // 父级已消失的项从 links 移除（仍通过本次通知告知子 Bot 删除或按记忆保留）
+        const missing = related.filter((key) => !Object.hasOwn(next, key));
+        if (missing.length > 0) {
+          child.links = child.links.filter((key) => !missing.includes(key));
+          writeBotJson(core.botDirOf(otherId), child);
+          core.emitDefinition(otherId, "inheritance");
+        }
         const fingerprint = shortHash(related.map((key) => `${key}=${next[key] ?? ""}`).join("|"));
-        await submitNotice(child, bot, related, "change", `inherit:${botId}:${otherId}:${fingerprint}`);
+        await submitNotice(child, bot, related, "change", `inherit:${botId}:${otherId}:${fingerprint}:${randomUUID().slice(0, 8)}`);
       }
     },
 
-    /** 给目标 Bot 发一条「从父级同步这些项」的内部通知 */
-    async notifyInheritSyncUnlocked(targetId: string, parentId: string, keys: string[]): Promise<void> {
+    /** 给目标 Bot 发一条「从父级同步这些项」的内部通知；droppedKeys 为不再继承的旧项 */
+    async notifyInheritSyncUnlocked(targetId: string, parentId: string, keys: string[], droppedKeys: string[] = []): Promise<void> {
       const target = core.readBotOrNull(targetId);
       const parent = core.readBotOrNull(parentId);
       if (!target || !parent) return;
       const wanted = uniqueKeys(keys).filter((key) => target.links.includes(key));
-      if (wanted.length === 0) return;
-      await submitNotice(target, parent, wanted, "sync", `inherit-sync:${parentId}:${targetId}:${Date.now()}`);
+      const dropped = uniqueKeys(droppedKeys);
+      if (wanted.length === 0 && dropped.length === 0) return;
+      await submitNotice(
+        target,
+        parent,
+        wanted,
+        "sync",
+        `inherit-sync:${parentId}:${targetId}:${Date.now()}:${randomUUID().slice(0, 8)}`,
+        dropped,
+      );
+    },
+
+    /** 解除继承或删除父级后，告知直接继承者当前定义保留为本地 */
+    async notifyInheritanceEndedUnlocked(
+      targetId: string,
+      parentId: string,
+      parentName: string,
+      reason: "detached" | "parent_deleted",
+    ): Promise<void> {
+      const target = core.readBotOrNull(targetId);
+      if (!target) return;
+      const handle = core.handles.get(target.id);
+      if (!handle) {
+        logJson("warn", "core.inherit_notify_skipped", { targetId, parentId, reason: "bot_not_open" });
+        return;
+      }
+      const childDir = core.botDirOf(target.id);
+      const intro =
+        reason === "detached"
+          ? `你「${target.name}」（id: ${target.id}，目录：${childDir}）与父 Bot「${parentName}」（id: ${parentId}）的继承关系已解除。`
+          : `父 Bot「${parentName}」（id: ${parentId}）已被删除；你「${target.name}」（id: ${target.id}，目录：${childDir}）与它的继承关系也随之解除。`;
+      const text = [
+        intro,
+        "",
+        "当前继承中的项已清空；你现有的 AGENTS.md、memory/、skills/ 与供应商/模型定义保留为本地内容，不会自动删除。",
+        "",
+        "处理方式：",
+        `1. 若用户曾对旧继承内容的清理、保留或后续跟随方式有要求，安排 Worker 把要求记入自己的 memory/${INHERIT_MEMORY_FILE}（本 Bot 私有，不参与继承同步与导出）。`,
+        "2. 没有需要处理的事项时不要向用户输出；本地保留内容可能与用户预期不一致时，用 ask_user 简短确认。",
+      ].join("\n");
+      try {
+        await handle.runtime.submitInput({
+          text,
+          visible: false,
+          from: "bot",
+          internalLabel: "继承变化 · 继承关系已解除",
+          requestId: `inherit-ended:${parentId}:${targetId}:${reason}:${Date.now()}:${randomUUID().slice(0, 8)}`,
+        });
+        logJson("info", "core.inherit_notified", { targetId, parentId, reason });
+      } catch (error) {
+        logJson("error", "core.inherit_notify_failed", { targetId, parentId, reason, error: String(error) });
+      }
     },
 
     describeInheritance(botId: string): string {
@@ -256,6 +347,7 @@ export function createInheritance(core: Core) {
         const bot = core.readBot(botId);
         const previousParent = bot.parentId;
         const previousLinks = [...bot.links];
+        const previousParentBot = previousParent ? core.readBotOrNull(previousParent) : null;
         const parentId = (req.parentId ?? "").trim();
         if (parentId === botId) throw badRequest("不能继承自己", "cycle");
         if (parentId === "") {
@@ -264,6 +356,9 @@ export function createInheritance(core: Core) {
           writeBotJson(dir, bot);
           core.emitDefinition(botId, "inheritance");
           core.emitBotUpdated(botId);
+          if (previousParent) {
+            await core.notifyInheritanceEndedUnlocked(botId, previousParent, previousParentBot?.name ?? previousParent, "detached");
+          }
           return core.inheritanceViewOf(core.readBot(botId));
         }
         const parent = core.readBotOrNull(parentId);
@@ -277,9 +372,12 @@ export function createInheritance(core: Core) {
         writeBotJson(dir, bot);
         core.emitDefinition(botId, "inheritance");
         core.emitBotUpdated(botId);
-        // 换父或新增继承项：通知该 Bot 自己派 Worker 按父级当前内容同步
+        // 换父或新增继承项：通知该 Bot 自己派 Worker 按父级当前内容同步；不再继承的旧项只保留本地并告知
         const toSync = parentChanged ? links : links.filter((key) => !previousLinks.includes(key));
-        if (toSync.length > 0) await core.notifyInheritSyncUnlocked(botId, parentId, toSync);
+        const dropped = previousLinks.filter((key) => !links.includes(key));
+        if (toSync.length > 0 || dropped.length > 0) {
+          await core.notifyInheritSyncUnlocked(botId, parentId, toSync, dropped);
+        }
         return core.inheritanceViewOf(core.readBot(botId));
       });
     },
@@ -295,18 +393,6 @@ export function createInheritance(core: Core) {
         await core.notifyInheritSyncUnlocked(botId, bot.parentId, wanted);
         core.emitDefinition(botId, "inheritance");
         return core.inheritanceViewOf(core.readBot(botId));
-      });
-    },
-
-    async afterDefinitionFileChange(botId: string, relPath: string): Promise<void> {
-      await core.withDefsLock(async () => {
-        const normalized = normalizeRel(relPath);
-        let scope: DefinitionScope = "memory";
-        if (normalized === "AGENTS.md") scope = "rules";
-        else if (normalized.startsWith("skills/")) scope = "skills";
-        core.emitDefinition(botId, scope);
-        await core.notifyInheritChangeUnlocked(botId);
-        core.emitBotUpdated(botId);
       });
     },
 
@@ -329,6 +415,7 @@ export function createInheritance(core: Core) {
           fs.rmSync(destMemory, { recursive: true, force: true });
           ensureDir(destMemory);
           if (isDirectory(sourceMemory)) copyDirRecursive(sourceMemory, destMemory);
+          fs.rmSync(path.join(destMemory, INHERIT_MEMORY_FILE), { force: true });
         } else if (key.startsWith("providers:")) {
           const providerId = key.slice("providers:".length);
           const provider = source.providers.find((item) => item.id === providerId);
@@ -362,7 +449,7 @@ export function createInheritance(core: Core) {
         const memoryDir = path.join(destDir, "memory");
         fs.rmSync(memoryDir, { recursive: true, force: true });
         ensureDir(memoryDir);
-        writeDirFiles(memoryDir, archive.memory);
+        writeDirFiles(memoryDir, archive.memory, INHERIT_MEMORY_FILE);
       }
       dest.providers = providers;
       ensureDir(skillsRoot);
@@ -405,7 +492,7 @@ export function createInheritance(core: Core) {
       return encodeBotArchive({
         manifest,
         rules: includeRules && isFile(rulesFile) ? fs.readFileSync(rulesFile, "utf8") : "",
-        memory: includeMemory ? readDirFiles(path.join(dir, "memory")) : {},
+        memory: includeMemory ? readDirFiles(path.join(dir, "memory"), INHERIT_MEMORY_FILE) : {},
         skills,
       });
     },
@@ -429,7 +516,7 @@ export function createInheritance(core: Core) {
           // 记忆逐文件合并：同路径以来源覆盖，新文件追加，目标其它记忆文件保留
           const memoryDir = path.join(dir, "memory");
           ensureDir(memoryDir);
-          writeDirFiles(memoryDir, archive.memory);
+          writeDirFiles(memoryDir, archive.memory, INHERIT_MEMORY_FILE);
           imported.push(MEMORY_KEY);
         }
         for (const raw of manifest.providers) {

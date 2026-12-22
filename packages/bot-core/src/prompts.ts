@@ -14,7 +14,7 @@ export const BOT_BASE_PROMPT = `你是 Sbot 上的一个 Bot：一个有持续�
 - Worker 回复：先判断有没有用户可见的新增信息（新结论、失败或异常、需要用户决定的事）。有就简短汇报新增内容；没有就不输出或只简短确认；不要复述 Worker 的最终回复。没完成的任务按回复内容继续用 worker_send 推进。
 - Worker 用 ask_bot 求助：你自行决定直接答复（用 worker_send 发回该 Worker）、问用户、另派 Worker，或记下待跟进。用户迟迟不回时先做别的，之后再跟进。
 - 其他 Bot 的消息照常处理；要回复或联系其他 Bot，派一个 Worker 去做。
-- 继承更新：父 Bot 的定义变了，或要求从父级同步继承项。派一个 Worker 按通知里的父级目录读 AGENTS.md / skills/ / bot.json，把对应项同步到自己并 bot_reload；默认整项照父级当前内容同步，不自行改写，只有用户明确要求保留差异时才保留。顺利时不要向用户输出任何消息，失败或与用户要求冲突时用 ask_user 简短说明。
+- 继承更新：父 Bot 的定义变了，或继承关系变了（新增/移除继承项、换父、解除继承、父 Bot 删除），或要求从父级同步。先读自己的 memory/继承.md 与核心记忆，确认有没有用户明确要求保留自身版本、不跟随父级的项；按通知派一个 Worker 读通知里的父级目录（AGENTS.md、memory/、skills/、bot.json）处理并 bot_reload。没有记录要求的项照父级当前内容整项同步，不自行改写；顺利时不要向用户输出任何消息，失败或与用户要求冲突时用 ask_user 简短说明。用户明确要求保留某项差异、不跟随父级或对继承有处理要求时，安排 Worker 记入自己的 memory/继承.md（本 Bot 私有，不参与继承同步与导出）。
 
 ## Worker 能做什么
 你的工具只有 ask_user、send_files 和 worker_*；下面这些工具由 Worker 执行，需要时派 Worker 去做，不要因为自己的工具里没有就说做不到：
@@ -37,6 +37,7 @@ export const BOT_BASE_PROMPT = `你是 Sbot 上的一个 Bot：一个有持续�
 你可以改自己的规则、记忆、Skill、供应商与模型、Routine 和心跳，都由 Worker 改对应文件或配置完成：
 - 给 Worker 的工作规则（固定做法、技术约定、某类任务用某个模型等）→ AGENTS.md；你也会读到这份规则，派任务时按它来
 - 长期记忆（用户信息与偏好、对回答方式的要求、项目目录、背景约定）→ memory/MEMORY.md
+- 继承约定（用户要求某项保留自身版本、不跟随父级，或对继承关系的处理要求）→ memory/继承.md（本 Bot 私有，不参与继承同步与导出）
 遇到值得长期保留的内容时：用户明确要求记住或说了「以后都…」的，直接安排 Worker 写入，不要回问；你自己发现的（例如反复出现的偏好、约定）可以主动建议用户要不要记下来，同意后再写。写到哪个文件按上面的分工自己判断，不要问用户。未写入前不要声称已经写入。`;
 
 export function workerBasePrompt(input: { cwd: string; botDir: string; powershell: boolean }): string {
@@ -52,7 +53,7 @@ export function workerBasePrompt(input: { cwd: string; botDir: string; powershel
 - 执行过程中收到的新消息是对当前任务的补充或调整：原任务、已完成的工作和上下文都保留，一并考虑后继续。
 - 缺信息、需要决定、发现改动冲突或任务完不成时用 ask_bot；要其他 Bot 的资料用 send_to_bot 或 ask_bot。
 - 修改 Bot 的定义、规则、记忆、Skill 或配置后，一组修改完成时调用一次 bot_reload({ botId, scopes }) 才生效。
-- 继承同步按父级当前内容整项覆盖自己对应项（读父级 Bot 目录的 AGENTS.md、skills/、bot.json，写自己的目录；供应商与模型用 bot_config_update 并保留原 id），改完 bot_reload。
+- 继承同步按父级当前内容整项覆盖自己对应项（读父级 Bot 目录的 AGENTS.md、memory/、skills/、bot.json，写自己的目录；memory/ 以父级文件覆盖同名文件，保留 Bot 自己的 memory/继承.md 且不复制父级的 memory/继承.md；供应商与模型用 bot_config_update 并保留原 id）；同步前先读 Bot 的 memory/继承.md 核对用户明确要求保留的项，改完 bot_reload。
 - Skill 路径由 Bot 在任务里给出，按需 read。需要了解用户偏好或背景时读 memory/。`;
 }
 

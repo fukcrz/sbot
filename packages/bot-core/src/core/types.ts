@@ -97,13 +97,18 @@ export interface Core {
   canBeParent(botId: string, candidateId: string): boolean;
   applyRuntimeAfterDefinitionChange(botId: string, changed: ReadonlySet<string>): Promise<void>;
   notifyInheritChangeUnlocked(botId: string): Promise<void>;
-  notifyInheritSyncUnlocked(targetId: string, parentId: string, keys: string[]): Promise<void>;
+  notifyInheritSyncUnlocked(targetId: string, parentId: string, keys: string[], droppedKeys?: string[]): Promise<void>;
+  notifyInheritanceEndedUnlocked(
+    targetId: string,
+    parentId: string,
+    parentName: string,
+    reason: "detached" | "parent_deleted",
+  ): Promise<void>;
   describeInheritance(botId: string): string;
   inheritanceViewOf(bot: StoredBot): InheritanceView;
   getInheritance(botId: string): Promise<InheritanceView>;
   saveInheritance(botId: string, req: SaveInheritanceRequest): Promise<InheritanceView>;
   syncInheritance(botId: string, keys?: string[]): Promise<InheritanceView>;
-  afterDefinitionFileChange(botId: string, relPath: string): Promise<void>;
   getDefinition(botId: string, key: "rules"): Promise<{ key: "rules"; content: string }>;
   saveDefinition(botId: string, key: "rules", content: string): Promise<void>;
   listMemory(botId: string): Promise<MemoryFileView[]>;
