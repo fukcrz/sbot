@@ -112,8 +112,8 @@ export interface AgentSelection {
 export interface WorkerAnchorHost {
   /** 从 registry 按名字解析出扩展与工具对象（Bot 与 Worker 都显式选择，不默认全选） */
   resolveSelection(registry: RegistrySnapshot, extensionNames: string[], toolNames: string[]): AgentSelection;
-  /** 读取 Worker 会话最后一条 assistant 文本与截断标记（用于通知 Bot 的结果摘要） */
-  lastAssistantText(workerId: string): Promise<LastAssistantAnswer | undefined>;
+  /** 读取 Worker 会话最后一条 assistant 文本与截断标记（用于通知 Bot 的执行结果；默认取全文，可按需传 maxChars 截断） */
+  lastAssistantText(workerId: string, options?: { maxChars?: number }): Promise<LastAssistantAnswer | undefined>;
 }
 
 export async function registerWorkerMeta(
@@ -325,8 +325,17 @@ export interface LastAssistantAnswer {
   truncated: boolean;
 }
 
-/** 读取 Worker 最后一条 assistant 文本（供 host 实现参考）。 */
-export async function readLastAssistantText(conv: Conversation | undefined, ctx: import("@earendil-works/chord/context").Context): Promise<LastAssistantAnswer | undefined> {
+/**
+ * 读取 Worker 最后一条 assistant 文本（供 host 实现参考）。
+ * 默认返回全文，不按字符数截断（完成通知需要 Worker 最终回复全文）；
+ * 只需要摘要的调用方可传 `maxChars` 主动截断。
+ * `truncated` 只表示模型自身输出达到单次输出上限（stopReason=length），与字符截断无关。
+ */
+export async function readLastAssistantText(
+  conv: Conversation | undefined,
+  ctx: import("@earendil-works/chord/context").Context,
+  options?: { maxChars?: number },
+): Promise<LastAssistantAnswer | undefined> {
   if (!conv) return undefined;
   try {
     const page = await conv.entries({ order: "descending" }, 60, undefined, ctx);
@@ -337,7 +346,14 @@ export async function readLastAssistantText(conv: Conversation | undefined, ctx:
       const stopReason = msg.stopReason ?? "stop";
       if (stopReason !== "stop" && stopReason !== "length") continue;
       const text = extractText(msg.content).trim();
-      if (text) return { text: text.length > 4000 ? `${text.slice(0, 4000)}…` : text, truncated: stopReason === "length" };
+      if (text) {
+        const maxChars = options?.maxChars;
+        const clipped =
+          typeof maxChars === "number" && Number.isFinite(maxChars) && maxChars > 0 && text.length > maxChars
+            ? `${text.slice(0, maxChars)}…`
+            : text;
+        return { text: clipped, truncated: stopReason === "length" };
+      }
     }
   } catch {
     /* ignore */

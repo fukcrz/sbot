@@ -204,7 +204,7 @@ export class Runtime implements BotRuntime {
     });
     this.workerAnchorTask = createWorkerAnchorTask({
       resolveSelection: (registry, extNames, toolNames) => this.resolveSelection(registry, extNames, toolNames),
-      lastAssistantText: async (workerId) => this.directory.lastAnswer(workerId),
+      lastAssistantText: async (workerId, options) => this.directory.lastAnswer(workerId, options),
     });
   }
 
