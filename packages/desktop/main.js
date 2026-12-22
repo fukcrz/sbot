@@ -513,6 +513,27 @@ ipcMain.handle("download:choose-dir", async (event) => {
   return result.canceled ? "" : (result.filePaths[0] ?? "");
 });
 
+ipcMain.handle("file:show-in-folder", async (_event, filePath) => {
+  if (typeof filePath !== "string" || !path.isAbsolute(filePath)) return false;
+  const fileExists = existsSync(filePath);
+  const target = fileExists ? filePath : path.dirname(filePath);
+  if (!existsSync(target)) {
+    logDesktop("file.show_in_folder", { path: filePath, ok: false, reason: "missing" });
+    return false;
+  }
+  if (fileExists) {
+    shell.showItemInFolder(filePath);
+  } else {
+    const error = await shell.openPath(target);
+    if (error) {
+      logDesktop("file.show_in_folder", { path: filePath, ok: false, error });
+      return false;
+    }
+  }
+  logDesktop("file.show_in_folder", { path: filePath, ok: true, fileExists });
+  return true;
+});
+
 ipcMain.on("window:minimize", (event) => {
   BrowserWindow.fromWebContents(event.sender)?.minimize();
 });

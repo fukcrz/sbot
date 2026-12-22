@@ -45,12 +45,39 @@ function QuoteBlock({ quote }: { quote: MessageQuote }) {
   );
 }
 
+function FileFolderAction({
+  path,
+  canOpenFolder,
+  onOpenFolder,
+}: {
+  path: string;
+  canOpenFolder: boolean;
+  onOpenFolder: (path: string) => void;
+}) {
+  if (!canOpenFolder || !path) return null;
+  return (
+    <button
+      type="button"
+      className="ib fileAction"
+      title="打开所在目录"
+      aria-label="打开所在目录"
+      onClick={() => onOpenFolder(path)}
+    >
+      <Icon name="folder-open" />
+    </button>
+  );
+}
+
 function MessageAttachments({
   attachments,
   onOpen,
+  canOpenFolder,
+  onOpenFolder,
 }: {
   attachments: Attachment[];
   onOpen: (items: PreviewItem[], index: number) => void;
+  canOpenFolder: boolean;
+  onOpenFolder: (path: string) => void;
 }) {
   const images = attachments.filter((a) => a.kind === "image" && a.url);
   const files = attachments.filter((a) => a.kind !== "image" || !a.url);
@@ -94,45 +121,100 @@ function MessageAttachments({
             src={att.url}
           />
         ) : att.kind === "pdf" && att.url ? (
-          <button
-            key={att.id || index}
-            className="row file"
-            onClick={() =>
-              onOpen([{ url: att.url, kind: "pdf", name: att.name }], 0)
-            }
-          >
-            <Icon name="file-text" />
-            <span className="grow">{att.name}</span>
-            <Icon name="eye" />
-          </button>
+          <div key={att.id || index} className="row file">
+            <button
+              type="button"
+              className="fileOpen"
+              onClick={() =>
+                onOpen([{ url: att.url, kind: "pdf", name: att.name }], 0)
+              }
+            >
+              <Icon name="file-text" />
+              <span className="grow">{att.name}</span>
+            </button>
+            <FileFolderAction
+              path={att.path}
+              canOpenFolder={canOpenFolder}
+              onOpenFolder={onOpenFolder}
+            />
+            <button
+              type="button"
+              className="ib fileAction"
+              title="预览"
+              aria-label="预览"
+              onClick={() =>
+                onOpen([{ url: att.url!, kind: "pdf", name: att.name }], 0)
+              }
+            >
+              <Icon name="eye" />
+            </button>
+          </div>
         ) : att.url && (att.kind === "text" || isTextFileName(att.name || "")) ? (
-          <button
-            key={att.id || index}
-            className="row file"
-            onClick={() =>
-              onOpen([{ url: att.url!, kind: "text", name: att.name }], 0)
-            }
-          >
-            <Icon name="file-text" />
-            <span className="grow">{att.name}</span>
-            <Icon name="eye" />
-          </button>
+          <div key={att.id || index} className="row file">
+            <button
+              type="button"
+              className="fileOpen"
+              onClick={() =>
+                onOpen([{ url: att.url!, kind: "text", name: att.name }], 0)
+              }
+            >
+              <Icon name="file-text" />
+              <span className="grow">{att.name}</span>
+            </button>
+            <FileFolderAction
+              path={att.path}
+              canOpenFolder={canOpenFolder}
+              onOpenFolder={onOpenFolder}
+            />
+            <button
+              type="button"
+              className="ib fileAction"
+              title="预览"
+              aria-label="预览"
+              onClick={() =>
+                onOpen([{ url: att.url!, kind: "text", name: att.name }], 0)
+              }
+            >
+              <Icon name="eye" />
+            </button>
+          </div>
         ) : att.url ? (
-          <a
-            key={att.id || index}
-            className="row file"
-            href={att.url}
-            download={att.name}
-          >
-            <Icon name="file-text" />
-            <span className="grow">{att.name}</span>
-            <Icon name="download" />
-          </a>
+          <div key={att.id || index} className="row file">
+            <a
+              className="fileOpen"
+              href={att.url}
+              download={att.name}
+            >
+              <Icon name="file-text" />
+              <span className="grow">{att.name}</span>
+            </a>
+            <FileFolderAction
+              path={att.path}
+              canOpenFolder={canOpenFolder}
+              onOpenFolder={onOpenFolder}
+            />
+            <a
+              className="ib fileAction"
+              href={att.url}
+              download={att.name}
+              title="下载"
+              aria-label="下载"
+            >
+              <Icon name="download" />
+            </a>
+          </div>
         ) : (
-          <span key={att.id || index} className="row file">
-            <Icon name="file-text" />
-            <span className="grow">{att.name}</span>
-          </span>
+          <div key={att.id || index} className="row file">
+            <span className="fileOpen">
+              <Icon name="file-text" />
+              <span className="grow">{att.name}</span>
+            </span>
+            <FileFolderAction
+              path={att.path}
+              canOpenFolder={canOpenFolder}
+              onOpenFolder={onOpenFolder}
+            />
+          </div>
         ),
       )}
     </>
@@ -214,6 +296,8 @@ export interface MessageItemProps {
   onReply: (() => void) | null;
   onOpenViewer: (items: PreviewItem[], index: number) => void;
   onChooseAnswer: (messageId: string, choice: string) => void;
+  canOpenFolder: boolean;
+  onOpenFolder: (path: string) => void;
 }
 
 export function MessageItem({
@@ -231,6 +315,8 @@ export function MessageItem({
   onReply,
   onOpenViewer,
   onChooseAnswer,
+  canOpenFolder,
+  onOpenFolder,
 }: MessageItemProps) {
   const chat = m.role !== "system";
   const wake = m.wake || "";
@@ -311,7 +397,12 @@ export function MessageItem({
         ))
       )}
       {m.attachments && m.attachments.length > 0 && (
-        <MessageAttachments attachments={m.attachments} onOpen={onOpenViewer} />
+        <MessageAttachments
+          attachments={m.attachments}
+          onOpen={onOpenViewer}
+          canOpenFolder={canOpenFolder}
+          onOpenFolder={onOpenFolder}
+        />
       )}
       {m.question && !m.question.answered && (
         <div className="question">

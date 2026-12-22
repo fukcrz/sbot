@@ -36,7 +36,7 @@ npm run desktop:build
 ## 文件
 
 - `main.js`：窗口、后端子进程、托盘与后台运行、自动更新状态机与缓存校验、`SBOT_DESKTOP_TEST=1` 自检截图（输出到 `.tmp/desktop/shot.png`；打包态可用 `SBOT_CAPTURE_ROOT` 指定根目录）、日志写入数据目录 `desktop.log`。
-- `preload.cjs`：暴露 `window.sbotDesktop`：`platform`、`customTitlebar`、窗口控制（`minimize` / `toggleMaximize` / `close` / `isMaximized` / `onMaximizedChange`）、`getPathForFile(file)`、更新桥（`updateGetState` / `updateShow` / `onUpdateStatus`）等。
+- `preload.cjs`：暴露 `window.sbotDesktop`：`platform`、`customTitlebar`、窗口控制（`minimize` / `toggleMaximize` / `close` / `isMaximized` / `onMaximizedChange`）、`getPathForFile(file)`、`showItemInFolder(path)`、下载偏好与目录选择、通知、更新桥（`updateGetState` / `updateShow` / `onUpdateStatus`）等。
 - `preload-update.cjs`：向更新窗口暴露 `window.sbotUpdate`（`getState` / `onStatus` / `action` / `openLatest` / `openExternal` / `close`）。
 - `update.html` / `update.css` / `update.js`：更新窗口三态版式与更新说明区域，由主进程 IPC 驱动；截图预览 `npx electron packages/desktop/capture-update.js` 输出到 `.tmp/desktop/update-<state>-<theme>.png`。
 - `scripts/prepare.mjs`：打包前 esbuild 产物准备。
@@ -58,3 +58,4 @@ npm run desktop:build
 
 - 自绘标题栏：`BrowserWindow` 使用 `titleBarStyle: "hidden"`；Web 端通过 `window.sbotDesktop.customTitlebar` 启用 `packages/web/src/styles/desktop.css` 与 `WindowControls` 组件。顶部三栏标题区域可拖动，右上角最小化/最大化/关闭按钮通过 IPC 控制窗口，与顶栏其它图标共用 `.ib` 悬停样式。
 - 附件：Web 端在发送附件时检测 `window.sbotDesktop.getPathForFile`：存在时以 `{ type: "local-path", path, copy }` 发送（`copy` 取设置项 `copyFiles`），否则上传文件内容。其余界面与 Web 版一致。
+- 附件卡片：桌面壳且当前服务器为本机（`server.local`）时，非媒体类文件卡片显示「打开所在目录」按钮，经 `file:show-in-folder` IPC 调 `shell.showItemInFolder` 并在资源管理器中选中文件；原文件已移走但所在目录仍在时打开该目录，文件与目录都不存在时返回失败并提示「文件不存在」；Web 端与远程服务器不显示该按钮。

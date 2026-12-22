@@ -1,5 +1,5 @@
 import { useEffect, useState, type RefObject, UIEvent } from "react";
-import { useAppStore } from "../../store/appStore";
+import { currentServer, useAppStore } from "../../store/appStore";
 import { dayStamp } from "../../lib/utils";
 import { Avatar } from "../../components/Avatar";
 import { Icon } from "../../components/Icon";
@@ -28,6 +28,14 @@ export function MessageLog({
   const openModal = useAppStore((s) => s.openModal);
   const openViewer = useAppStore((s) => s.openViewer);
   const chooseAnswer = useAppStore((s) => s.chooseAnswer);
+  const showToast = useAppStore((s) => s.showToast);
+  const server = useAppStore(currentServer);
+  const canOpenFolder =
+    !!server?.local && !!window.sbotDesktop?.showItemInFolder;
+  const openFolder = async (path: string) => {
+    const ok = await window.sbotDesktop?.showItemInFolder?.(path);
+    if (!ok) showToast("文件不存在");
+  };
   const {
     openToolsId,
     copyMessage,
@@ -88,6 +96,8 @@ export function MessageLog({
             onChooseAnswer={(messageId, choice) =>
               void chooseAnswer(bot.id, messageId, choice)
             }
+            canOpenFolder={canOpenFolder}
+            onOpenFolder={(path) => void openFolder(path)}
           />
         ) : !bot.messagesLoaded ? (
           <div className="empty">加载中</div>
@@ -110,6 +120,8 @@ function MessageList({
   quoteMessage,
   openViewerItems,
   onChooseAnswer,
+  canOpenFolder,
+  onOpenFolder,
 }: {
   bot: Bot;
   messages: MessageView[];
@@ -121,6 +133,8 @@ function MessageList({
   quoteMessage: (message: MessageView) => void;
   openViewerItems: (items: PreviewItem[], index: number) => void;
   onChooseAnswer: (messageId: string, choice: string) => void;
+  canOpenFolder: boolean;
+  onOpenFolder: (path: string) => void;
 }) {
   return (
     <>
@@ -150,6 +164,8 @@ function MessageList({
             onReply={replyable ? () => quoteMessage(m) : null}
             onOpenViewer={openViewerItems}
             onChooseAnswer={onChooseAnswer}
+            canOpenFolder={canOpenFolder}
+            onOpenFolder={onOpenFolder}
           />
         );
       })}

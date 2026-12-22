@@ -864,6 +864,30 @@ article:has(.gallery:not(.single)) {
   border-radius: 14px;
   margin-top: 8px;
 }
+.fileOpen {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+}
+.fileOpen > svg {
+  color: var(--muted);
+  width: 18px;
+  height: 18px;
+}
+.row.file .fileAction {
+  width: 22px;
+  height: 22px;
+  min-height: 22px;
+  border-radius: 6px;
+}
+.row.file .fileAction svg {
+  width: 16px;
+  height: 16px;
+  stroke-width: 1.6;
+}
 /* 同一条消息里正文气泡与文件卡片之间，和消息之间保持相同间距 */
 .msgRow + .file {
   margin-top: 16px;

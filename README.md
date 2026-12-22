@@ -16,7 +16,7 @@ packages/
 └── desktop/     Windows/Electron 客户端壳（见 packages/desktop/README.md）
 ```
 
-`packages/desktop` 是 Windows Electron 客户端：源码态启动本地 `tsx` 后端，打包态用 Electron 内置 Node 启动随包分发的 `backend.mjs` 与 `web` 静态资源；自绘窗口标题栏（右上角窗口控制与顶栏图标统一悬停样式）；同时通过预加载桥提供同机文件路径（`window.sbotDesktop.getPathForFile`）和自动更新（`electron-updater`）。客户端打包态数据目录为 Electron `userData/sbot-data`（可用 `SBOT_DATA_DIR` 覆盖）。
+`packages/desktop` 是 Windows Electron 客户端：源码态启动本地 `tsx` 后端，打包态用 Electron 内置 Node 启动随包分发的 `backend.mjs` 与 `web` 静态资源；自绘窗口标题栏（右上角窗口控制与顶栏图标统一悬停样式）；同时通过预加载桥提供同机文件路径（`window.sbotDesktop.getPathForFile`）、打开附件所在目录（`showItemInFolder`）和自动更新（`electron-updater`）。客户端打包态数据目录为 Electron `userData/sbot-data`（可用 `SBOT_DATA_DIR` 覆盖）。
 
 数据目录（`SBOT_DATA_DIR`，默认仓库根下的 `sbot-data`）：
 

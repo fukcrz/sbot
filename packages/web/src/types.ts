@@ -217,6 +217,7 @@ export interface DesktopBridge {
   getPathForFile?: (file: File) => string | undefined;
   setDownloadPrefs?: (prefs: { path: string; ask: boolean }) => void;
   chooseDownloadDir?: () => Promise<string>;
+  showItemInFolder?: (path: string) => Promise<boolean>;
   updateGetState?: () => Promise<DesktopUpdateState>;
   updateShow?: () => Promise<void>;
   onUpdateStatus?: (callback: (state: DesktopUpdateState) => void) => void;
