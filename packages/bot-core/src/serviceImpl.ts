@@ -315,8 +315,8 @@ export class BotCoreService implements SbotService, CoreHost, TaskHost {
     return this.core.listOtherBots(botId);
   }
 
-  sendBotMessage(fromBotId: string, toBotId: string, message: string): Promise<void> {
-    return this.core.sendBotMessage(fromBotId, toBotId, message);
+  sendBotMessage(fromBotId: string, toBotId: string, message: string, requestId?: string): Promise<void> {
+    return this.core.sendBotMessage(fromBotId, toBotId, message, requestId);
   }
 
   sendFilesToUser(botId: string, input: { paths: string[]; text?: string }): Promise<Attachment[]> {

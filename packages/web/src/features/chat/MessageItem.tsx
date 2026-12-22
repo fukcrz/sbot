@@ -396,7 +396,9 @@ export function MessageItem({
   const chat = m.role !== "system";
   const wake = m.wake || "";
   const wakeInput = m.role === "system" && !!wake;
-  const peerMessage = m.role === "bot" && !!wake;
+  const peerWake =
+    wake || (m.peer ? (m.peer.direction === "in" ? `来自 ${m.peer.name} 的消息` : `回复 ${m.peer.name}`) : "");
+  const peerMessage = m.role === "bot" && !!peerWake;
   const pendingQuestion =
     m.role === "bot" && live && !!m.question && !m.question.answered;
   const tools: ReactNode = chat ? (
@@ -453,7 +455,7 @@ export function MessageItem({
             <div className="msgRow">
               <div className="bubbleRow">
                 {peerMessage ? (
-                  <PeerMessage wake={wake} text={m.text} />
+                  <PeerMessage wake={peerWake} text={m.text} />
                 ) : (
                   <div className="bubble">
                     {m.quote && <QuoteBlock quote={m.quote} />}

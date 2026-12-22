@@ -217,6 +217,13 @@ export interface MessageQuote {
   text: string;
 }
 
+/** Bot 间消息：方向与对端 Bot，用于单行协作展示及未读/通知排除 */
+export interface MessagePeer {
+  direction: "in" | "out";
+  botId: string;
+  name: string;
+}
+
 export interface MessageView {
   id: string;
   time: string;
@@ -224,6 +231,7 @@ export interface MessageView {
   kind: MessageKind;
   text: string;
   wake?: string;
+  peer?: MessagePeer;
   quote?: MessageQuote;
   streaming?: boolean;
   /** 模型输出达到单次输出上限被截断 */

@@ -75,7 +75,7 @@ export interface CoreHost {
 
   /** 同一后端上的其他 Bot（公开身份） */
   listOtherBots(botId: string): Array<{ id: string; name: string; role: string }>;
-  sendBotMessage(fromBotId: string, toBotId: string, message: string): Promise<void>;
+  sendBotMessage(fromBotId: string, toBotId: string, message: string, requestId?: string): Promise<void>;
   /** 把 Bot 目录内的多个文件登记为附件并发给用户（单个文件不存在时整次失败） */
   sendFilesToUser(botId: string, input: { paths: string[]; text?: string }): Promise<Attachment[]>;
 

@@ -94,6 +94,8 @@ export interface WorkerAnchorInput {
   workerExtensions?: string[];
   workerTools?: string[];
   requestId?: string;
+  /** 本次任务原请求来自其他 Bot（完成汇报仍回主会话，但该轮默认不向用户投影） */
+  peerOrigin?: { botId: string; name: string };
 }
 
 export type WorkerAnchorState =
@@ -118,6 +120,8 @@ export interface WorkerAnchorHost {
   lastAssistantText(workerId: string, options?: { maxChars?: number }): Promise<LastAssistantAnswer | undefined>;
   /** Worker 会话的上下文压缩设置（创建会话时写入 Agent 配置） */
   compaction(): CompactionSettings | undefined;
+  /** 记录刚提交的输入的来源（供当前轮次判断是否来自其他 Bot） */
+  trackSubmissionOrigin(submissionId: string, peerOrigin?: { botId: string; name: string }): void;
   logger: Logger;
 }
 
@@ -291,11 +295,13 @@ export function createWorkerAnchorTask(host: WorkerAnchorHost) {
           });
         }
         // 直接 submit 路径不走 submitInput：在这里统一加内部输入来源标记，仅影响模型内容。
-        const label = effectiveStatus === "done" ? `Worker 回复 · 标题 ${task.input.title}` : `Worker 执行结果 · status=${effectiveStatus} · 标题 ${task.input.title}`;
+        const origin = task.input.peerOrigin;
+        const baseLabel = effectiveStatus === "done" ? `Worker 回复 · 标题 ${task.input.title}` : `Worker 执行结果 · status=${effectiveStatus} · 标题 ${task.input.title}`;
+        const label = origin ? `${baseLabel} · 原请求来自 ${origin.name}` : baseLabel;
         const text = withInternalEventMarker(label, report);
         const bot = await runtime.conversation(runtime.conversationId, ctx);
         if (bot) {
-          await bot.submit(
+          const submission = await bot.submit(
             {
               type: "input",
               content: text,
@@ -308,12 +314,14 @@ export function createWorkerAnchorTask(host: WorkerAnchorHost) {
                   workerId,
                   title: task.input.title,
                   status: reason ? `${effectiveStatus}:${reason}` : effectiveStatus,
+                  ...(origin ? { peerOrigin: origin } : {}),
                   time: Date.now(),
                 },
               },
             },
             ctx,
           );
+          host.trackSubmissionOrigin(String(submission.id), origin);
         }
         await runtime.commit(async (tx) => {
           await updateWorkerMetaStatus(tx, workerId, effectiveStatus === "done" ? "completed" : "failed");

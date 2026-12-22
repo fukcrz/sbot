@@ -70,6 +70,8 @@ export interface BotInputDraft {
   /** 唤醒标记文本（定时唤醒、心跳、启动检查、其他 Bot 消息） */
   wake?: string;
   from?: "user" | "wake" | "worker" | "bot";
+  /** 来源是其他 Bot 时的发送者（仅由 Bot 消息触发的轮次不把 assistant 文本投影给用户） */
+  peer?: { botId: string; name: string };
   /**
    * 内部输入的来源标签（不含统一前后缀），用于模型上下文开头的 `[系统事件 · …，不是用户消息]` 标记。
    * 不提供时按来源回退：visible:false 的 worker 输入记为 Worker 通知，from:"bot" 记为来自另一个 Bot 的消息；
@@ -152,8 +154,14 @@ export interface BotRuntime {
   appendQuestion(input: { question: string; choices: string[] }): Promise<{ messageId: string }>;
   /** 追加一条无 model 的系统状态消息（run 失败、恢复提示等），不进入模型上下文 */
   appendSystemStatus(text: string): Promise<{ messageId: string }>;
-  /** 追加一条 Bot 主动发给用户的可见消息（可带多个附件），不进入模型上下文 */
-  appendBotMessage(input: { text?: string; attachments?: Attachment[] }): Promise<{ messageId: string }>;
+  /** 追加一条 Bot 主动消息（给用户的可见消息或 Bot 间回信记录，可带多个附件），不进入模型上下文 */
+  appendBotMessage(input: {
+    text?: string;
+    attachments?: Attachment[];
+    wake?: string;
+    peer?: { botId: string; name: string };
+    requestId?: string;
+  }): Promise<{ messageId: string }>;
   /** 标记提问已答并向 Bot 提交所选文本 */
   answerQuestion(messageId: string, choice: string, requestId?: string): Promise<void>;
   abortRoot(): Promise<void>;
@@ -170,12 +178,20 @@ export interface BotRuntime {
     title: string;
     message: string;
     requestId?: string;
+    peerOrigin?: { botId: string; name: string };
   }): Promise<{ conversationId: string; taskId: string }>;
   /**
    * 给 Worker 发消息：若该 Worker 会话当前有等待 `WorkerBotReplySignal`（key `bot_reply`）的挂起工具任务，
    * 则通过 `harness.signal(...)` 投递 `{ text }`（不额外 submit）；否则走正常 submit（新建后台 followup 任务以便完成后回报 Bot）。
    */
-  sendWorkerMessage(conversationId: string, text: string, requestId?: string): Promise<void>;
+  sendWorkerMessage(
+    conversationId: string,
+    text: string,
+    requestId?: string,
+    peerOrigin?: { botId: string; name: string },
+  ): Promise<void>;
+  /** 当前 Bot 主会话轮次的输入是否全部来自同一个其他 Bot；是则返回该发送者 */
+  currentPeerOrigin(): Promise<{ botId: string; name: string } | null>;
   abortWorker(conversationId: string): Promise<void>;
   deleteWorker(conversationId: string): Promise<void>;
   listWorkers(): Promise<WorkerInfo[]>;

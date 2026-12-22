@@ -141,7 +141,11 @@ export function createLifecycle(core: Core) {
           const page = await runtime.listMessages({ limit: 30 });
           const last = [...page.items]
             .reverse()
-            .find((item) => (item.role === "user" || item.role === "bot") && (item.text.trim() !== "" || (item.attachments ?? []).length > 0));
+            .find(
+              (item) =>
+                (item.role === "user" || (item.role === "bot" && !item.wake && !item.peer)) &&
+                (item.text.trim() !== "" || (item.attachments ?? []).length > 0),
+            );
           if (last) {
             const preview = messagePreview(last.text, last.attachments);
             core.setLastMessage(botId, { text: preview, time: last.time, out: last.role === "user" });
@@ -166,9 +170,10 @@ export function createLifecycle(core: Core) {
       if (event.type === "provider.login") return; // 由 onProviderLogin 统一发出
       if (event.type === "message.append" || event.type === "message.done") {
         const message = event.message;
-        // 只带附件的消息也更新侧栏预览，用文件名代替正文
+        // 只带附件的消息也更新侧栏预览，用文件名代替正文；Bot 间协作记录不更新侧栏
         const preview = messagePreview(message.text, message.attachments);
-        if (message.role !== "system" && preview !== "") {
+        const peer = message.role === "bot" && (!!message.wake || !!message.peer);
+        if (message.role !== "system" && !peer && preview !== "") {
           core.setLastMessage(botId, {
             text: preview,
             time: message.time,

@@ -32,9 +32,9 @@ function findInServer(srv: Server, botId: string) {
   return srv.bots.find((b) => b.id === botId);
 }
 
-/** 其他 Bot 发来的消息：照常投影展示在聊天界面，但不触发桌面通知与提示音 */
+/** Bot 间协作记录（收信或回信）：照常单行展示，但不计未读、不触发通知、不更新侧栏预览 */
 function isPeerBotMessage(message: MessageView): boolean {
-  return message.role === "bot" && !!message.wake;
+  return message.role === "bot" && (!!message.peer || !!message.wake);
 }
 
 /** 每个 watch 事件对 store 的就地修改（immer draft 上执行） */
@@ -57,9 +57,10 @@ const EVENT_APPLIERS: {
     if (!bot) return;
     const message = normalizeMessage(srv, event.message);
     if (bot.messagesLoaded) upsertMessage(bot, message);
-    updateLastMessage(bot, message);
+    const peer = isPeerBotMessage(message);
+    if (!peer) updateLastMessage(bot, message);
     const isCurrent = s.currentServerId === serverId && srv.active === event.botId;
-    if (!isCurrent && message.role === "bot") bot.unread = true;
+    if (!isCurrent && message.role === "bot" && !peer) bot.unread = true;
   },
   "message.delta": ({ srv }, event) => {
     const bot = findInServer(srv, event.botId);
@@ -77,7 +78,7 @@ const EVENT_APPLIERS: {
       bot.messages = bot.messages.filter((m) => m.id !== event.messageId);
     }
     if (bot.messagesLoaded) upsertMessage(bot, message);
-    updateLastMessage(bot, message);
+    if (!isPeerBotMessage(message)) updateLastMessage(bot, message);
   },
   "message.answered": ({ srv }, event) => {
     const bot = findInServer(srv, event.botId);

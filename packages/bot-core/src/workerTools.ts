@@ -120,13 +120,16 @@ function botToBotTools(host: CoreHost, botId: string): ToolRegistration[] {
   return [
     defineTool({
       name: "send_to_bot",
-      description: "向同一后端上的另一个 Bot 发送消息。",
+      description: "向同一后端上的另一个 Bot 发送消息（Bot 间消息）。",
       parameters: obj({ botId: str(), message: str() }),
-      execute: async (args) => {
+      execute: async (args, api) => {
         try {
-          if (args.message.trim() === "") throw badRequest("消息内容为空");
-          await host.sendBotMessage(botId, args.botId.trim(), args.message);
-          return ok(`已发送给 Bot ${args.botId}`);
+          const target = args.botId.trim();
+          const message = args.message.trim();
+          if (target === "") throw badRequest("botId 不能为空");
+          if (message === "") throw badRequest("消息内容为空");
+          await host.sendBotMessage(botId, target, message, `bot-msg:${botId}:${target}:${api.callId}`);
+          return ok(`已发送给 Bot ${target}`);
         } catch (error) {
           return fail(error);
         }

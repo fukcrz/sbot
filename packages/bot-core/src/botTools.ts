@@ -59,6 +59,45 @@ function sendFilesTool(host: CoreHost, botId: string): ToolRegistration {
   });
 }
 
+function notifyUserTool(host: CoreHost, botId: string): ToolRegistration {
+  return defineTool({
+    name: "notify_user",
+    description: "给用户发一条简短可见消息（不进入模型上下文）。只在其他 Bot 触发的轮次里需要告知用户时使用；用户主动对话时直接回复即可。",
+    parameters: obj({ text: str() }),
+    execute: async (args) => {
+      try {
+        const text = args.text.trim();
+        if (text === "") throw badRequest("消息内容为空");
+        await host.runtimeOf(botId).appendBotMessage({ text });
+        return ok("已通知用户。");
+      } catch (error) {
+        return fail(error);
+      }
+    },
+  });
+}
+
+function sendToBotTool(host: CoreHost, botId: string): ToolRegistration {
+  return defineTool({
+    name: "send_to_bot",
+    description:
+      "给同一后端上的另一个 Bot 发消息（Bot 间消息）。回复其他 Bot 的消息或主动联系其他 Bot 时使用；发送后会在当前 Bot 的聊天记录里留一条单行回信记录。聊天里直接输出的文字不会发给对方。",
+    parameters: obj({ botId: str(), message: str() }),
+    execute: async (args, api) => {
+      try {
+        const target = args.botId.trim();
+        const message = args.message.trim();
+        if (target === "") throw badRequest("botId 不能为空");
+        if (message === "") throw badRequest("消息内容为空");
+        await host.sendBotMessage(botId, target, message, `bot-msg:${botId}:${target}:${api.callId}`);
+        return ok(`已发送给 Bot ${target}`);
+      } catch (error) {
+        return fail(error);
+      }
+    },
+  });
+}
+
 function workerCreate(host: CoreHost, botId: string): ToolRegistration {
   return defineTool({
     name: "worker_create",
@@ -86,7 +125,15 @@ function workerCreate(host: CoreHost, botId: string): ToolRegistration {
         let cwd = (args.cwd ?? "").trim();
         if (cwd === "") cwd = host.botDirOf(botId);
         else if (!path.isAbsolute(cwd) || !isDirectory(cwd)) throw badRequest(`cwd 必须是已存在的绝对目录：${cwd}`);
-        const { conversationId } = await host.runtimeOf(botId).createWorker({ modelRef, thinking, cwd, title, message: task });
+        const peerOrigin = await host.runtimeOf(botId).currentPeerOrigin();
+        const { conversationId } = await host.runtimeOf(botId).createWorker({
+          modelRef,
+          thinking,
+          cwd,
+          title,
+          message: task,
+          ...(peerOrigin ? { peerOrigin } : {}),
+        });
         return ok(`已创建 Worker ${conversationId}（${title}），执行完成后会通知你。`);
       } catch (error) {
         return fail(error);
@@ -161,7 +208,8 @@ function workerTools(host: CoreHost, botId: string): ToolRegistration[] {
           const message = args.message.trim();
           if (message === "") throw badRequest("消息内容为空");
           const { runtime, worker } = await requireWorker(args.workerId);
-          await runtime.sendWorkerMessage(worker.conversationId, message);
+          const peerOrigin = await runtime.currentPeerOrigin();
+          await runtime.sendWorkerMessage(worker.conversationId, message, undefined, peerOrigin ?? undefined);
           return ok(`已发送给 Worker ${worker.conversationId}`);
         } catch (error) {
           return fail(error);
@@ -203,7 +251,13 @@ export const BOT_EXTENSION_NAME = "sbot-bot";
 
 /** Bot 主会话扩展：提问、发文件、Worker 管理与动态 system sections */
 export function createBotExtension(host: CoreHost, botId: string): Extension {
-  const tools: ToolRegistration[] = [askUserTool(host, botId), sendFilesTool(host, botId), ...workerTools(host, botId)];
+  const tools: ToolRegistration[] = [
+    askUserTool(host, botId),
+    sendFilesTool(host, botId),
+    notifyUserTool(host, botId),
+    sendToBotTool(host, botId),
+    ...workerTools(host, botId),
+  ];
   return defineExtension({
     name: BOT_EXTENSION_NAME,
     tools,

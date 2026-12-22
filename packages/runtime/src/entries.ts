@@ -5,12 +5,20 @@ import type { EntryRecord } from "@earendil-works/pi-durable";
 import type { Attachment, MessageQuote, MessageView } from "@sbot/protocol";
 import { ENTRY_KIND } from "./kinds.ts";
 
+/** 对端 Bot 引用（Bot 间消息来源/去向） */
+export interface PeerRef {
+  botId: string;
+  name: string;
+}
+
 /** 用户可见输入（真实用户消息、唤醒标记消息、其他 Bot 消息） */
 export type UserMessageData = {
   text: string;
   time: number;
   from?: string;
   wake?: string;
+  /** 来自其他 Bot 时的发送者（Bot 间消息按 peer 来源处理） */
+  peer?: JsonValue;
   attachments?: JsonValue;
   /** 引用回复：被引用消息的 id、作者与摘要（已落库，展示时不再回查） */
   quote?: JsonValue;
@@ -26,11 +34,21 @@ export type InternalInputData = {
   workerId?: string;
   title?: string;
   status?: string;
+  /** Worker 汇报所属的原请求 Bot；存在时该轮按 peer 来源处理 */
+  peerOrigin?: JsonValue;
 };
 export const InternalInputEntry = defineEntry<JsonValue>("sbot.internal_input");
 
-/** Bot 主动发给用户的可见消息（send_files），不进入模型上下文 */
-export type BotMessageData = { text: string; time: number; wake?: string; attachments?: JsonValue };
+/** Bot 主动消息（send_files 给用户，或 Bot 间回信的单行记录），不进入模型上下文 */
+export type BotMessageData = {
+  text: string;
+  time: number;
+  wake?: string;
+  /** Bot 间回信的对端与方向（out） */
+  peer?: JsonValue;
+  messageId?: string;
+  attachments?: JsonValue;
+};
 export const BotMessageEntry = defineEntry<JsonValue>("sbot.bot_message");
 
 /** 结构化提问 */
@@ -91,11 +109,81 @@ function attachmentsFrom(value: JsonValue | undefined): Attachment[] | undefined
   return value as unknown as Attachment[];
 }
 
+/** 解析持久化的对端 Bot 引用；形状不符返回 null */
+export function peerRefFrom(value: JsonValue | undefined): PeerRef | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const raw = value as Record<string, JsonValue>;
+  if (typeof raw.botId !== "string" || raw.botId === "") return null;
+  const name = typeof raw.name === "string" && raw.name !== "" ? raw.name : raw.botId;
+  return { botId: raw.botId, name };
+}
+
+/** 输入类 entry 携带的其他 Bot 来源（有则为 peer 来源，无则为用户/普通内部通道） */
+export function inputPeerOriginOf(entry: EntryRecord): PeerRef | null {
+  if (entry.kind === UserMessageEntry.kind) {
+    const data = entryData<UserMessageData>(entry);
+    return data?.from === "bot" ? peerRefFrom(data?.peer) : null;
+  }
+  if (entry.kind === InternalInputEntry.kind) {
+    const data = entryData<InternalInputData>(entry);
+    return peerRefFrom(data?.peerOrigin);
+  }
+  return null;
+}
+
+function isInputEntry(entry: EntryRecord): boolean {
+  return (
+    entry.kind === UserMessageEntry.kind ||
+    entry.kind === InternalInputEntry.kind ||
+    entry.kind === ENTRY_KIND.user
+  );
+}
+
+/** 一轮输入是否全部来自其他 Bot（含原请求来自其他 Bot 的 Worker 汇报） */
+export class RunSourceTracker {
+  private peer = 0;
+  private user = 0;
+
+  reset(): void {
+    this.peer = 0;
+    this.user = 0;
+  }
+
+  peerOnly(): boolean {
+    return this.peer > 0 && this.user === 0;
+  }
+
+  /** 观察一条 entry；assistant 返回该轮是否仅由 peer 来源输入触发 */
+  observe(entry: EntryRecord): boolean {
+    if (isInputEntry(entry)) {
+      if (inputPeerOriginOf(entry)) this.peer += 1;
+      else this.user += 1;
+      return false;
+    }
+    if (entry.kind === SystemStatusEntry.kind) {
+      this.reset();
+      return false;
+    }
+    if (entry.kind === ENTRY_KIND.assistant) {
+      const peerOnly = this.peerOnly();
+      const stopReason = firstModelMessage(entry)?.stopReason ?? "stop";
+      if (stopReason !== "toolUse") this.reset();
+      return peerOnly;
+    }
+    return false;
+  }
+}
+
 /**
  * 把一条 transcript entry 投影为用户可见消息；不产生消息时返回 null。
  * answers 用于把提问条目的 answered 标志与回答 entry 合并起来。
+ * suppressAssistant 为 true 时该轮 assistant 文本不投影（仅由 Bot 间消息触发的轮次）。
  */
-export function projectEntry(entry: EntryRecord, answers: Map<string, string>): MessageView | null {
+export function projectEntry(
+  entry: EntryRecord,
+  answers: Map<string, string>,
+  options?: { suppressAssistant?: boolean },
+): MessageView | null {
   const id = String(entry.id);
   switch (entry.kind) {
     case UserMessageEntry.kind: {
@@ -104,6 +192,7 @@ export function projectEntry(entry: EntryRecord, answers: Map<string, string>): 
       const role = from === "wake" ? "system" : from === "bot" ? "bot" : "user";
       const text = data?.text ?? extractText(firstModelMessage(entry)?.content);
       const attachments = attachmentsFrom(data?.attachments);
+      const peer = from === "bot" ? peerRefFrom(data?.peer) : null;
       const viewId = typeof data?.messageId === "string" && data.messageId !== "" ? data.messageId : String(entry.id);
       return {
         id: viewId,
@@ -112,6 +201,7 @@ export function projectEntry(entry: EntryRecord, answers: Map<string, string>): 
         kind: "message",
         text,
         ...(data?.wake ? { wake: data.wake } : {}),
+        ...(peer ? { peer: { direction: "in" as const, botId: peer.botId, name: peer.name } } : {}),
         ...(attachments ? { attachments } : {}),
         ...(data?.quote && !Array.isArray(data.quote) ? { quote: data.quote as unknown as MessageQuote } : {}),
       };
@@ -124,13 +214,16 @@ export function projectEntry(entry: EntryRecord, answers: Map<string, string>): 
     case BotMessageEntry.kind: {
       const data = entryData<BotMessageData>(entry);
       const attachments = attachmentsFrom(data?.attachments);
+      const peer = peerRefFrom(data?.peer);
+      const viewId = typeof data?.messageId === "string" && data.messageId !== "" ? data.messageId : id;
       return {
-        id,
+        id: viewId,
         time: isoFrom(data?.time),
         role: "bot",
         kind: "message",
         text: data?.text ?? "",
         ...(data?.wake ? { wake: data.wake } : {}),
+        ...(peer ? { peer: { direction: "out" as const, botId: peer.botId, name: peer.name } } : {}),
         ...(attachments ? { attachments } : {}),
       };
     }
@@ -153,10 +246,11 @@ export function projectEntry(entry: EntryRecord, answers: Map<string, string>): 
       return { id, time: isoFrom(data?.time), role: "system", kind: "message", text: data?.text ?? "" };
     }
     case ENTRY_KIND.assistant: {
+      if (options?.suppressAssistant) return null;
       const msg = firstModelMessage(entry);
       if (!msg) return null;
       const stopReason = msg.stopReason ?? "stop";
-      // Bot 的文字输出在任意一步都直接面向用户：不仅最终回复，工具调用前的进度说明也投影为 Bot 消息；失败/中止的输出不投影。
+      // Bot 的文字输出在用户轮次面向用户：不仅最终回复，工具调用前的进度说明也投影为 Bot 消息；失败/中止的输出不投影。
       if (stopReason === "error" || stopReason === "aborted") return null;
       const text = extractText(msg.content);
       if (!text.trim()) return null;
@@ -191,9 +285,11 @@ export function answerMapOf(entries: readonly EntryRecord[]): Map<string, string
 /** 从完整 transcript 投影全部用户可见消息（升序）。 */
 export function projectAll(entries: readonly EntryRecord[]): MessageView[] {
   const answers = answerMapOf(entries);
+  const tracker = new RunSourceTracker();
   const out: MessageView[] = [];
   for (const entry of entries) {
-    const view = projectEntry(entry, answers);
+    const peerOnly = tracker.observe(entry);
+    const view = projectEntry(entry, answers, { suppressAssistant: peerOnly });
     if (view) out.push(view);
   }
   return out;

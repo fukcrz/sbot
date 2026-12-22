@@ -60,7 +60,9 @@ import {
   SystemStatusEntry,
   UserMessageEntry,
   entryData,
+  inputPeerOriginOf,
   projectAll,
+  type PeerRef,
 } from "./entries.ts";
 import { TASK_KIND } from "./kinds.ts";
 import { UsageStore, wrapModelsWithUsage } from "./usage.ts";
@@ -145,6 +147,8 @@ export class Runtime implements BotRuntime {
   private trackedTaskDefs = new Map<string, Task<never, never, never, never>>();
   /** 活跃 anchor 任务 id → Worker 会话 id */
   private anchorWorkers = new Map<string, string>();
+  /** 已提交输入（submission id）→ 来源：对端 Bot 或普通用户/内部通道 */
+  private submissionOrigins = new Map<string, PeerRef | "user">();
   private compactionThresholds: { botTokens: number; workerTokens: number };
 
   private busy = false;
@@ -211,6 +215,7 @@ export class Runtime implements BotRuntime {
       onViewHandled: (initial, busy) => {
         if (!initial && !busy && this.pendingStore.size > 0) this.pendingStore.schedule();
       },
+      runInputsPeerOnly: (inputs) => this.runInputsPeerOnly(inputs),
       appendSystemStatus: (text) => this.appendSystemStatus(text),
       onRunFailure: options.onRunFailure,
     });
@@ -218,6 +223,9 @@ export class Runtime implements BotRuntime {
       resolveSelection: (registry, extNames, toolNames) => this.resolveSelection(registry, extNames, toolNames),
       lastAssistantText: async (workerId, options) => this.directory.lastAnswer(workerId, options),
       compaction: () => this.compactionSettingsFor(this.compactionThresholds.workerTokens),
+      trackSubmissionOrigin: (submissionId, peerOrigin) => {
+        this.submissionOrigins.set(submissionId, peerOrigin ? { ...peerOrigin } : "user");
+      },
       logger: this.logger,
     });
   }
@@ -295,6 +303,7 @@ export class Runtime implements BotRuntime {
     this.busy = false;
     this.anchorWorkers.clear();
     this.sessionResolved.clear();
+    this.submissionOrigins.clear();
     await this.attachWatchers();
     await this.rememberSessionId(this.root.id);
   }
@@ -575,6 +584,7 @@ export class Runtime implements BotRuntime {
           ...(messageId ? { messageId } : {}),
           ...(input.from ? { from: input.from } : {}),
           ...(input.wake ? { wake: input.wake } : {}),
+          ...(input.peer ? { peer: input.peer as unknown as JsonValue } : {}),
           ...(input.quote ? { quote: input.quote as unknown as JsonValue } : {}),
           ...(attachments.length ? { attachments: attachments as unknown as JsonValue } : {}),
         }
@@ -591,7 +601,9 @@ export class Runtime implements BotRuntime {
       },
       ROOT,
     );
-    return { submissionId: String(submission.id), ...(messageId ? { messageId } : {}) };
+    const submissionId = String(submission.id);
+    this.submissionOrigins.set(submissionId, input.peer ? { ...input.peer } : "user");
+    return { submissionId, ...(messageId ? { messageId } : {}) };
   }
 
   async appendQuestion(input: { question: string; choices: string[] }): Promise<{ messageId: string }> {
@@ -615,21 +627,37 @@ export class Runtime implements BotRuntime {
     return { messageId: String(entry.id) };
   }
 
-  async appendBotMessage(input: { text?: string; attachments?: Attachment[] }): Promise<{ messageId: string }> {
+  async appendBotMessage(input: {
+    text?: string;
+    attachments?: Attachment[];
+    wake?: string;
+    peer?: { botId: string; name: string };
+    requestId?: string;
+  }): Promise<{ messageId: string }> {
     const root = this.requireRoot();
     const attachments = input.attachments ?? [];
+    const messageId = input.requestId ? messageIdFor(`bot-msg-out:${input.requestId}`) : undefined;
+    if (messageId) {
+      const existing = (await this.allRootEntries()).find(
+        (item) => item.kind === BotMessageEntry.kind && entryData<{ messageId?: string }>(item)?.messageId === messageId,
+      );
+      if (existing) return { messageId };
+    }
     const entry = await root.commit(
       (tx) =>
         tx.appendEntry(BotMessageEntry, root.id, {
           data: {
             text: input.text ?? "",
             time: Date.now(),
+            ...(input.wake ? { wake: input.wake } : {}),
+            ...(input.peer ? { peer: input.peer as unknown as JsonValue } : {}),
+            ...(messageId ? { messageId } : {}),
             ...(attachments.length ? { attachments: attachments as unknown as JsonValue } : {}),
           },
         }),
       ROOT,
     );
-    return { messageId: String(entry.id) };
+    return { messageId: messageId ?? String(entry.id) };
   }
 
   async answerQuestion(messageId: string, choice: string, requestId?: string): Promise<void> {
@@ -866,6 +894,42 @@ export class Runtime implements BotRuntime {
     return String(taskId);
   }
 
+  /** 当前 root 轮次输入是否全部来自其他 Bot（用于 stream 投影抑制） */
+  private runInputsPeerOnly(inputs: readonly string[]): boolean {
+    if (inputs.length === 0) return false;
+    return inputs.every((id) => {
+      const origin = this.submissionOrigins.get(id);
+      return typeof origin === "object" && origin !== null;
+    });
+  }
+
+  async currentPeerOrigin(): Promise<PeerRef | null> {
+    const harness = this.harness;
+    const root = this.root;
+    if (!harness || !root) return null;
+    const live = await harness.snapshot(LiveDoc, root.id, ROOT).catch(() => undefined);
+    const inputs = live?.run?.inputs ?? [];
+    if (inputs.length === 0) return null;
+    const resolved: Array<PeerRef | "user" | undefined> = inputs.map((id) => this.submissionOrigins.get(String(id)));
+    if (resolved.some((value) => value === undefined)) {
+      const inspection = await harness.inspect(ROOT).catch(() => undefined);
+      const entries = await this.allRootEntries().catch(() => [] as EntryRecord[]);
+      const byId = new Map(entries.map((entry) => [String(entry.id), entry]));
+      for (let i = 0; i < inputs.length; i++) {
+        if (resolved[i] !== undefined) continue;
+        const sub = inspection?.submissions.find((item) => String(item.id) === String(inputs[i]));
+        const entryId = sub && "entry" in sub ? sub.entry : undefined;
+        const entry = entryId ? byId.get(String(entryId)) : undefined;
+        resolved[i] = entry ? (inputPeerOriginOf(entry) ?? "user") : "user";
+      }
+    }
+    const peers = resolved.filter((value): value is PeerRef => typeof value === "object" && value !== null);
+    if (peers.length !== resolved.length || peers.length === 0) return null;
+    const first = peers[0];
+    if (!peers.every((peer) => peer.botId === first.botId && peer.name === first.name)) return null;
+    return { ...first };
+  }
+
   async createWorker(input: {
     modelRef: string;
     thinking: ThinkingLevel;
@@ -873,6 +937,7 @@ export class Runtime implements BotRuntime {
     title: string;
     message: string;
     requestId?: string;
+    peerOrigin?: PeerRef;
   }): Promise<{ conversationId: string; taskId: string }> {
     const resolved = this.providers.resolveModel(input.modelRef);
     const anchorInput: WorkerAnchorInput = {
@@ -884,6 +949,7 @@ export class Runtime implements BotRuntime {
       workerExtensions: this.options.workerExtensions,
       workerTools: this.options.workerTools,
       ...(input.requestId ? { requestId: input.requestId } : {}),
+      ...(input.peerOrigin ? { peerOrigin: input.peerOrigin } : {}),
     };
     const taskId = await this.createAnchorTask(anchorInput);
     // 等待 spawn 阶段在任务图里登记 Worker 会话
@@ -923,7 +989,12 @@ export class Runtime implements BotRuntime {
     }
   }
 
-  async sendWorkerMessage(conversationId: string, text: string, requestId?: string): Promise<void> {
+  async sendWorkerMessage(
+    conversationId: string,
+    text: string,
+    requestId?: string,
+    peerOrigin?: PeerRef,
+  ): Promise<void> {
     const harness = this.requireHarness();
     const convNum = Number(conversationId);
     if (!Number.isFinite(convNum)) throw new Error(`无效的 Worker 会话：${conversationId}`);
@@ -983,6 +1054,7 @@ export class Runtime implements BotRuntime {
       workerExtensions: this.options.workerExtensions,
       workerTools: this.options.workerTools,
       ...(requestId ? { requestId } : {}),
+      ...(peerOrigin ? { peerOrigin } : {}),
     });
   }
 

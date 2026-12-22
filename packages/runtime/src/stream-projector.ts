@@ -4,7 +4,7 @@
  */
 import type { ConversationView, EntryRecord, LiveState } from "@earendil-works/pi-durable";
 import { ENTRY_KIND, LIVE_DOC_KEY } from "./kinds.ts";
-import { AnswerEntry, entryData, extractAssistantText, projectEntry } from "./entries.ts";
+import { AnswerEntry, RunSourceTracker, entryData, extractAssistantText, projectEntry } from "./entries.ts";
 import { redact, type Logger } from "./log.ts";
 import type { OpenBotRuntimeOptions, RuntimeEvent } from "./types.ts";
 
@@ -38,6 +38,8 @@ export interface StreamProjectorHost {
   onLiveState(runBusy: boolean): void;
   /** 一轮视图处理完毕（空闲时用于调度待删 Worker 清理） */
   onViewHandled(initial: boolean, busy: boolean): void;
+  /** 当前 run 的输入是否全部来自其他 Bot（用于抑制流式占位） */
+  runInputsPeerOnly(inputs: readonly string[]): boolean;
   /** 追加一条无 model 的系统状态消息（run 失败时） */
   appendSystemStatus(text: string): Promise<{ messageId: string }>;
   onRunFailure?: OpenBotRuntimeOptions["onRunFailure"];
@@ -46,6 +48,8 @@ export interface StreamProjectorHost {
 export class StreamProjector {
   private knownEntries = new Set<string>();
   private answers = new Map<string, string>();
+  private sources = new RunSourceTracker();
+  private livePeerOnly = false;
   private streaming: { pendingId: string; text: string } | null = null;
   private lastRunFailureKey: string | null = null;
   private initialSyncDone = false;
@@ -57,6 +61,8 @@ export class StreamProjector {
   reset(): void {
     this.initialSyncDone = false;
     this.knownEntries.clear();
+    this.sources.reset();
+    this.livePeerOnly = false;
     this.streaming = null;
     this.lastRunFailureKey = null;
   }
@@ -78,6 +84,8 @@ export class StreamProjector {
 
     const live = view.docs[LIVE_DOC_KEY] as LiveState | undefined;
     const busy = !!live?.run;
+    this.livePeerOnly =
+      busy && live?.run ? this.host.runInputsPeerOnly(live.run.inputs.map((id) => String(id))) : false;
     this.host.onLiveState(busy);
 
     if (!initial) this.updateStreamingFromLive(live);
@@ -102,10 +110,16 @@ export class StreamProjector {
   }
 
   /** 模型流式文本增量（models.streamSimple 包装层透传）：只投影 Bot 主会话。 */
+  private peerOnlyRun(): boolean {
+    return this.livePeerOnly || this.sources.peerOnly();
+  }
+
   handleModelTextDelta(conversationId: string, delta: string): void {
     if (this.host.isClosing() || !delta) return;
     const rootId = this.host.rootId();
     if (!rootId || conversationId !== rootId) return;
+    // 仅由其他 Bot 消息（含其 Worker 汇报）触发的轮次不创建用户可见流式气泡
+    if (this.peerOnlyRun()) return;
     if (!this.streaming) {
       const pendingId = `stream:${rootId}`;
       this.streaming = { pendingId, text: "" };
@@ -120,6 +134,7 @@ export class StreamProjector {
   }
 
   private handleEntry(entry: EntryRecord, initial: boolean): void {
+    const peerOnly = this.sources.observe(entry);
     if (entry.kind === AnswerEntry.kind) {
       const data = entryData<{ messageId?: string; choice?: string }>(entry);
       if (data?.messageId && typeof data.choice === "string") {
@@ -137,7 +152,7 @@ export class StreamProjector {
     }
 
     if (entry.kind === ENTRY_KIND.assistant) {
-      const projected = projectEntry(entry, this.answers);
+      const projected = projectEntry(entry, this.answers, { suppressAssistant: peerOnly });
       const stream = this.streaming;
       this.streaming = null;
       if (projected) {
@@ -182,6 +197,7 @@ export class StreamProjector {
   }
 
   private updateStreamingFromLive(live: LiveState | undefined): void {
+    if (this.peerOnlyRun()) return;
     const partial = extractAssistantText(live?.generation?.message);
     if (!partial) return;
     if (!this.streaming) {

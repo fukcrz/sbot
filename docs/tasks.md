@@ -49,3 +49,12 @@
 - [x] 发版脚本与版本号校验
 - [x] 本地实际安装包验证与跨版本自动更新验证
 - [x] 文档同步（README、desktop README、客户端自动更新方案、验证记录）
+
+## Bot 间静默协作（2026-12-22）
+
+- [x] runtime：`RunSourceTracker`/peer 来源标记与整轮 assistant 抑制（历史投影 + 流式占位）、`peer`/`peerOrigin` entry 字段、回信记录幂等、Worker anchor 来源传递
+- [x] bot-core：Bot 主会话新增 `send_to_bot`、`notify_user`，Worker 共享 `send_to_bot` 投递与幂等键；提示词与工具描述同步
+- [x] web/backend 摘要：Bot 间收发记录单行展示，不计未读、不通知/响铃、不更新 `lastMessage`
+- [x] 文档同步（产品规则、技术方案、接口契约、UI 设计、未确认业务规则、运行验证记录、验收记录）
+- [x] 实跑验证：真实后端 + mock SSE 两 Bot 往返、显式通知、peer Worker 汇报、用户 Worker 不变、流式抑制、重启、幂等；桌面与移动截图验收
+- [x] `npm run typecheck`、`npm run build`

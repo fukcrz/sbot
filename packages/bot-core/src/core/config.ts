@@ -221,19 +221,28 @@ function setModelNote(bot: StoredBot, spec: string): string {
         .sort((a, b) => a.name.localeCompare(b.name));
     },
 
-    async sendBotMessage(fromBotId: string, toBotId: string, message: string): Promise<void> {
+    async sendBotMessage(fromBotId: string, toBotId: string, message: string, requestId?: string): Promise<void> {
       if (fromBotId === toBotId) throw badRequest("不能给自己发消息");
-      core.readBot(toBotId);
+      const target = core.readBot(toBotId);
       const sender = core.readBot(fromBotId);
+      const sourceKey = requestId?.trim() || `bot-msg:${fromBotId}:${toBotId}:${Date.now()}`;
       await core.runtimeOf(toBotId).submitInput({
         text: message,
         visible: true,
         from: "bot",
         wake: `来自 ${sender.name} 的消息`,
         // 其他 Bot 的消息在模型上下文里带来源标记；展示文本与投影仍为原始正文。
-        internalLabel: `来自另一个 Bot 的消息 · 发送者 ${sender.name}`,
-        requestId: `bot-msg:${fromBotId}:${toBotId}:${Date.now()}`,
+        internalLabel: `来自另一个 Bot 的消息 · 发送者 ${sender.name}（回复用 send_to_bot）`,
+        peer: { botId: fromBotId, name: sender.name },
+        requestId: sourceKey,
       });
+      await core.runtimeOf(fromBotId).appendBotMessage({
+        text: message,
+        wake: `回复 ${target.name}`,
+        peer: { botId: toBotId, name: target.name },
+        requestId: `peer-out:${sourceKey}`,
+      });
+      logJson("info", "bot.message_sent", { fromBotId, toBotId });
     },
 
     async sendFilesToUser(botId: string, input: { paths: string[]; text?: string }): Promise<Attachment[]> {
