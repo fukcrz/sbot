@@ -7,6 +7,7 @@ import type { JsonValue } from "@earendil-works/chord/json";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import {
+  ConversationIdle,
   Harness,
   LiveDoc,
   ProviderDoc,
@@ -259,7 +260,8 @@ export class Runtime implements BotRuntime {
             onTextDelta: (conversationId, delta) => this.projector.handleModelTextDelta(conversationId, delta),
           }),
         registry: this.options.registry,
-        settings: { followUpMode: "all", afterFailedRun: "keep" },
+        // steeringMode: "all" 让同一工具轮边界前到达的多条 steer 一次性加入当前 run；Bot 主会话不使用 steer。
+        settings: { followUpMode: "all", steeringMode: "all", afterFailedRun: "keep" },
         env: ({ cwd }) => new NodeExecutionEnv({ cwd: cwd || this.options.botDir }),
         onReport: (report) => {
           const err = (report as { error?: unknown })?.error;
@@ -887,6 +889,33 @@ export class Runtime implements BotRuntime {
       );
       this.logger.info("worker reply delivered as signal", { conversationId, taskId: String(parked.id), result });
       if (result === "delivered" || result === "duplicate") return;
+    }
+    // Worker 正在执行：以 steer 加入当前 run，在当前工具轮结束后的边界追加为一条用户输入，
+    // 原任务、已完成的工具结果与上下文全部保留，由原有 anchor 的 report 汇总结果。
+    const live = await harness
+      .snapshot(LiveDoc, convNum as unknown as ConversationId, ROOT)
+      .catch(() => undefined);
+    if (live?.run) {
+      const handle = await harness.conversation(convNum as unknown as ConversationId, ROOT);
+      if (handle) {
+        try {
+          await handle.submit(
+            {
+              type: "input",
+              content: text,
+              ...(requestId ? { requestId } : {}),
+              whenBusy: "steer",
+              whenIdle: "reject",
+            },
+            ROOT,
+          );
+          this.logger.info("worker message delivered as steer", { conversationId });
+          return;
+        } catch (err) {
+          // 快照与提交之间 run 已结束：按空闲 Worker 走下面的续跑 anchor。
+          if (!(err instanceof ConversationIdle)) throw err;
+        }
+      }
     }
     const meta = await this.directory.metaOf(conversationId);
     await this.createAnchorTask({
