@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import type {
+  CompactionThresholds,
   Heartbeat,
   ProviderAuthMethod,
   ProviderHeader,
@@ -53,6 +54,8 @@ export interface StoredBot {
   modelRef: string;
   thinking: ThinkingLevel;
   heartbeat: Heartbeat;
+  /** Bot 级上下文压缩阈值；旧数据缺省时使用 compactionOf 的默认值 */
+  compaction?: CompactionThresholds;
   providers: StoredProvider[];
   parentId: string;
   links: string[];
@@ -87,6 +90,17 @@ export const THINKING_LEVELS: readonly ThinkingLevel[] = ["off", "low", "medium"
 
 /** 心跳间隔默认值（分钟）：新建 Bot 与未设置心跳间隔时的回退值 */
 export const DEFAULT_HEARTBEAT_MINUTES = 30;
+
+/** 上下文压缩阈值默认值（tokens） */
+export const DEFAULT_COMPACTION_BOT_TOKENS = 500_000;
+export const DEFAULT_COMPACTION_WORKER_TOKENS = 300_000;
+
+export function compactionOf(bot: StoredBot): CompactionThresholds {
+  return {
+    botTokens: bot.compaction?.botTokens ?? DEFAULT_COMPACTION_BOT_TOKENS,
+    workerTokens: bot.compaction?.workerTokens ?? DEFAULT_COMPACTION_WORKER_TOKENS,
+  };
+}
 
 export const MEMORY_CORE = ["MEMORY.md"] as const;
 
@@ -125,6 +139,7 @@ export function defaultBot(id: string, input: { name: string; role?: string; col
     modelRef: "",
     thinking: "low",
     heartbeat: { enabled: false, minutes: DEFAULT_HEARTBEAT_MINUTES },
+    compaction: { botTokens: DEFAULT_COMPACTION_BOT_TOKENS, workerTokens: DEFAULT_COMPACTION_WORKER_TOKENS },
     providers: [],
     parentId: "",
     links: [],

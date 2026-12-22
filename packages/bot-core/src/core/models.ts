@@ -1,5 +1,5 @@
 /** 模型解析：modelRef 解析、凭据可用性、主模型配置 */
-import { type StoredBot, type StoredProvider } from "../botData.ts";
+import { type StoredBot, type StoredProvider, compactionOf } from "../botData.ts";
 import { badRequest } from "../util.ts";
 import type { Core } from "./types.ts";
 
@@ -101,6 +101,7 @@ export function createModels(core: Core) {
       if (!handle) return;
       const bot = core.readBot(botId);
       await handle.runtime.configureRoot({ modelRef: bot.modelRef, thinking: bot.thinking });
+      await handle.runtime.configureCompaction(compactionOf(bot));
     },
   };
 }

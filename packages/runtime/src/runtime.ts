@@ -16,6 +16,7 @@ import {
 } from "@earendil-works/pi-durable";
 import type {
   AgentChange,
+  CompactionSettings,
   Conversation,
   ConversationId,
   Cursor,
@@ -104,6 +105,11 @@ function isImageAttachment(a: Attachment): boolean {
   return /\.(png|jpe?g|gif|webp|bmp)$/.test(name);
 }
 
+const DEFAULT_COMPACTION_BOT_TOKENS = 500_000;
+const DEFAULT_COMPACTION_WORKER_TOKENS = 300_000;
+/** 触发压缩时给模型回答预留的最小空间；模型窗口小于配置阈值时用它回退 */
+const MIN_COMPACTION_RESERVE_TOKENS = 16_384;
+
 const IMAGE_MIME: Record<string, string> = {
   png: "image/png",
   jpg: "image/jpeg",
@@ -137,8 +143,9 @@ export class Runtime implements BotRuntime {
   private graph: TaskGraph = { tasks: {} };
   private workerAnchorTask: ReturnType<typeof createWorkerAnchorTask>;
   private trackedTaskDefs = new Map<string, Task<never, never, never, never>>();
-  /** 活跃 anchor 任务 id → Worker 会话 id（同一 Worker 可同时有多个续跑 anchor） */
+  /** 活跃 anchor 任务 id → Worker 会话 id */
   private anchorWorkers = new Map<string, string>();
+  private compactionThresholds: { botTokens: number; workerTokens: number };
 
   private busy = false;
   private cachedStatus: { status: BotStatus; workers: number } = { status: "idle", workers: 0 };
@@ -151,6 +158,10 @@ export class Runtime implements BotRuntime {
     this.options = options;
     this.botId = options.botId;
     this.rootConversationId = "";
+    this.compactionThresholds = {
+      botTokens: options.compaction?.botTokens ?? DEFAULT_COMPACTION_BOT_TOKENS,
+      workerTokens: options.compaction?.workerTokens ?? DEFAULT_COMPACTION_WORKER_TOKENS,
+    };
     this.logger = createLogger({ botId: options.botId, component: "runtime" });
     this.providers = new ProviderManager({
       botId: options.botId,
@@ -206,6 +217,8 @@ export class Runtime implements BotRuntime {
     this.workerAnchorTask = createWorkerAnchorTask({
       resolveSelection: (registry, extNames, toolNames) => this.resolveSelection(registry, extNames, toolNames),
       lastAssistantText: async (workerId, options) => this.directory.lastAnswer(workerId, options),
+      compaction: () => this.compactionSettingsFor(this.compactionThresholds.workerTokens),
+      logger: this.logger,
     });
   }
 
@@ -472,7 +485,52 @@ export class Runtime implements BotRuntime {
       tools: selection.tools,
       cwd: this.options.botDir,
     };
-    await root.configure(change, ROOT);
+    const compaction = this.compactionSettingsFor(this.compactionThresholds.botTokens);
+    await root.configure({ ...change, ...(compaction ? { compaction } : {}) }, ROOT);
+  }
+
+  async configureCompaction(input: { botTokens: number; workerTokens: number }): Promise<void> {
+    const botTokens = Number(input.botTokens);
+    const workerTokens = Number(input.workerTokens);
+    if (!Number.isSafeInteger(botTokens) || botTokens <= 0) throw new RangeError("Bot 压缩阈值必须是正整数");
+    if (!Number.isSafeInteger(workerTokens) || workerTokens <= 0) throw new RangeError("Worker 压缩阈值必须是正整数");
+    this.compactionThresholds = { botTokens, workerTokens };
+    const harness = this.harness;
+    if (!harness) return;
+    if (this.root) {
+      const botCompaction = this.compactionSettingsFor(botTokens);
+      if (botCompaction) await this.root.configure({ compaction: botCompaction }, ROOT);
+    }
+    const workerCompaction = this.compactionSettingsFor(workerTokens);
+    if (!workerCompaction) return;
+    const workers = await this.directory.list().catch(() => []);
+    for (const worker of workers) {
+      const convNum = Number(worker.conversationId);
+      if (!Number.isFinite(convNum)) continue;
+      const conv = await harness.conversation(convNum as unknown as ConversationId, ROOT).catch(() => undefined);
+      if (conv) await conv.configure({ compaction: workerCompaction }, ROOT).catch((err) => {
+        this.logger.warn("worker compaction configure failed", { conversationId: worker.conversationId, error: err });
+      });
+    }
+  }
+
+  /**
+   * 把“上下文到阈值就压缩”换算成 pi-durable 的会话级 compaction：
+   * 阈值 = contextWindow - reserveTokens；关闭提前的 background compaction，保证按配置阈值触发。
+   */
+  private compactionSettingsFor(thresholdTokens: number): CompactionSettings | undefined {
+    const models = this.providers.listModelWindows();
+    if (models.length === 0) return undefined;
+    const modelOverrides: Record<string, { reserveTokens: number; backgroundTokens: number }> = {};
+    for (const model of models) {
+      const maxThreshold = Math.max(1, model.contextWindow - MIN_COMPACTION_RESERVE_TOKENS);
+      const effective = Math.min(thresholdTokens, maxThreshold);
+      modelOverrides[`${model.provider}/${model.modelId}`] = {
+        reserveTokens: Math.max(0, model.contextWindow - effective),
+        backgroundTokens: 0,
+      };
+    }
+    return { backgroundTokens: 0, modelOverrides };
   }
 
   private resolveSelection(

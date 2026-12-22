@@ -1,6 +1,7 @@
 import type {
   BotStatus,
   BotSummary,
+  CompactionThresholds,
   InheritanceView,
   MemoryFileView,
   MessageQuote,
@@ -21,6 +22,7 @@ export type {
   BotDefinitionExport,
   BotStatus,
   BotSummary,
+  CompactionThresholds,
   CreateBotMode,
   CreateBotRequest,
   CreateProviderRequest,

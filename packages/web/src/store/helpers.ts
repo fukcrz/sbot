@@ -80,6 +80,7 @@ const SUMMARY_SETTERS: Record<keyof BotSummary, (bot: Bot, summary: BotSummary) 
   links: (bot, s) => { bot.links = s.links; },
   overrides: (bot, s) => { bot.overrides = s.overrides; },
   heartbeat: (bot, s) => { bot.heartbeat = s.heartbeat; },
+  compaction: (bot, s) => { bot.compaction = s.compaction; },
   counts: (bot, s) => { bot.counts = s.counts; },
   lastMessage: (bot, s) => { bot.lastMessage = s.lastMessage; },
 };

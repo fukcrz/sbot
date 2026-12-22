@@ -4,7 +4,7 @@ import path from "node:path";
 import { createRegistry, defineExtension, type AnyTask } from "@earendil-works/pi-durable";
 import { openBotRuntime, type RuntimeEvent } from "@sbot/runtime";
 import type { WatchEventPayload } from "@sbot/protocol";
-import { botJsonPath, initBotFiles, readBotJson } from "../botData.ts";
+import { botJsonPath, compactionOf, initBotFiles, readBotJson } from "../botData.ts";
 import { createBotExtension, BOT_EXTENSION_NAME, botToolNames } from "../botTools.ts";
 import { createWorkerExtension, WORKER_EXTENSION_NAME, workerCodingTools, workerToolNames } from "../workerTools.ts";
 import { createHeartbeatTask, createRoutineTask, HEARTBEAT_TASK_NAME, ROUTINE_TASK_NAME } from "../tasks.ts";
@@ -128,6 +128,7 @@ export function createLifecycle(core: Core) {
             ...(extra?.instructions ? { instructions: extra.instructions } : {}),
           });
         },
+        compaction: compactionOf(bot),
         taskDefs,
       });
       const handle: BotHandle = { id: botId, dir, runtime };
@@ -135,6 +136,7 @@ export function createLifecycle(core: Core) {
       try {
         handle.resumeResult = await runtime.resume();
         await runtime.configureRoot({ modelRef: bot.modelRef, thinking: bot.thinking });
+        await runtime.configureCompaction(compactionOf(bot));
         try {
           const page = await runtime.listMessages({ limit: 30 });
           const last = [...page.items]

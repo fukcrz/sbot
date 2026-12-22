@@ -346,3 +346,51 @@ export function HeartbeatPanel() {
     </>
   );
 }
+
+export function CompactionPanel() {
+  const state = useAppStore();
+  const bot = currentBot(state);
+  const [botTokens, setBotTokens] = useState(String(bot?.compaction?.botTokens ?? 500000));
+  const [workerTokens, setWorkerTokens] = useState(String(bot?.compaction?.workerTokens ?? 300000));
+  useEffect(() => {
+    if (!bot) return;
+    setBotTokens(String(bot.compaction?.botTokens ?? 500000));
+    setWorkerTokens(String(bot.compaction?.workerTokens ?? 300000));
+  }, [bot?.id]);
+  if (!bot) return null;
+  return (
+    <>
+      <label className="field">
+        <span>Bot 压缩阈值（tokens）</span>
+        <input
+          name="botTokens"
+          type="number"
+          required
+          min={1}
+          step={1000}
+          value={botTokens}
+          onChange={(e) => setBotTokens(e.target.value)}
+        />
+      </label>
+      <label className="field">
+        <span>Worker 压缩阈值（tokens）</span>
+        <input
+          name="workerTokens"
+          type="number"
+          required
+          min={1}
+          step={1000}
+          value={workerTokens}
+          onChange={(e) => setWorkerTokens(e.target.value)}
+        />
+      </label>
+      <button
+        type="button"
+        className="primary"
+        onClick={() => void state.saveCompaction(Number(botTokens), Number(workerTokens))}
+      >
+        保存
+      </button>
+    </>
+  );
+}

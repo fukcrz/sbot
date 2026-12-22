@@ -18,6 +18,7 @@ const baseUrl = `http://${host}:${port}`;
 const baseOrigin = new URL(baseUrl).origin;
 const START_TIMEOUT_MS = 30_000;
 const HEALTH_POLL_MS = 300;
+const UPDATE_CHECK_INTERVAL_MS = 30 * 60 * 1000;
 const dataDir = process.env.SBOT_DATA_DIR || path.join(app.getPath("userData"), "sbot-data");
 const testMode = process.env.SBOT_DESKTOP_TEST === "1";
 
@@ -420,12 +421,23 @@ function setupUpdater() {
     updateState = { state: "error", progress: updateState.progress, version: updateState.version, notes: updateState.notes };
     pushUpdateState();
   });
-  setTimeout(() => {
-    logDesktop("update.check_start", { current: app.getVersion() });
-    autoUpdater.checkForUpdates().catch((err) => {
-      logDesktop("update.check_failed", { error: String(err?.stack || err) });
-    });
-  }, 3000).unref?.();
+  let checkPending = false;
+  const checkForUpdates = (source) => {
+    if (updateFlowStarted || checkPending) return;
+    if (updateState.state === "downloading" || updateState.state === "ready") return;
+    checkPending = true;
+    logDesktop("update.check_start", { current: app.getVersion(), source });
+    autoUpdater
+      .checkForUpdates()
+      .catch((err) => {
+        logDesktop("update.check_failed", { source, error: String(err?.stack || err) });
+      })
+      .finally(() => {
+        checkPending = false;
+      });
+  };
+  setTimeout(() => checkForUpdates("startup"), 3000).unref?.();
+  setInterval(() => checkForUpdates("periodic"), UPDATE_CHECK_INTERVAL_MS).unref?.();
 }
 
 ipcMain.on("notification:show", (event, payload) => {

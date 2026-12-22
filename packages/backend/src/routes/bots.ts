@@ -116,6 +116,18 @@ export function registerBotRoutes(app: FastifyInstance, service: SbotService): v
     return service.saveHeartbeat(req.params.botId, { enabled: body.enabled, minutes: Math.floor(minutes) });
   });
 
+  app.get<{ Params: BotParams }>("/api/bots/:botId/compaction", async (req) =>
+    service.getBot(req.params.botId).compaction,
+  );
+
+  app.put<{ Params: BotParams }>("/api/bots/:botId/compaction", async (req) => {
+    const body = requireObject(req.body, "请求体");
+    return service.saveCompaction(req.params.botId, {
+      botTokens: Number(body.botTokens),
+      workerTokens: Number(body.workerTokens),
+    });
+  });
+
   app.put<{ Params: BotParams }>("/api/bots/:botId/model", async (req) => {
     const body = requireObject(req.body, "请求体");
     const input: { modelRef?: string; thinking?: ThinkingLevel } = {};

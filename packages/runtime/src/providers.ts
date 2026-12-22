@@ -412,6 +412,18 @@ export class ProviderManager {
     }
   }
 
+  /** 当前已配置模型及其上下文窗口，用于按模型换算压缩阈值。 */
+  listModelWindows(): Array<{ provider: string; modelId: string; contextWindow: number }> {
+    const out: Array<{ provider: string; modelId: string; contextWindow: number }> = [];
+    for (const p of this.inputs) {
+      for (const m of p.models) {
+        const contextWindow = Number(m.contextWindow) > 0 ? Number(m.contextWindow) : 128000;
+        out.push({ provider: this.prefixedId(p.id), modelId: m.model, contextWindow });
+      }
+    }
+    return out;
+  }
+
   /** 解析 Bot 定义的 modelRef（"model:<ProviderModel.id>" 或裸 id）到 pi-ai ModelRef。 */
   resolveModel(
     modelRef: string | undefined,

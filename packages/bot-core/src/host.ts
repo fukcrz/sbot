@@ -1,5 +1,5 @@
 import type { BotRuntime } from "@sbot/runtime";
-import type { Attachment, Heartbeat, ProviderView, RoutineView, SkillView, ThinkingLevel, BotSummary } from "@sbot/protocol";
+import type { Attachment, CompactionThresholds, Heartbeat, ProviderView, RoutineView, SkillView, ThinkingLevel, BotSummary } from "@sbot/protocol";
 import type { StoredBot } from "./botData.ts";
 
 export type DefinitionScope =
@@ -18,6 +18,7 @@ export interface ConfigUpdatePatch {
   modelId?: string;
   thinking?: ThinkingLevel;
   heartbeat?: Heartbeat;
+  compaction?: CompactionThresholds;
   provider?: {
     id?: string;
     name: string;

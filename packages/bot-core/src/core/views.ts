@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { type RuntimeProviderInput } from "@sbot/runtime";
 import type { BotSummary, MemoryFileView, ProviderView, RoutineView, SkillView } from "@sbot/protocol";
-import { type StoredBot, type StoredProvider } from "../botData.ts";
+import { type StoredBot, type StoredProvider, compactionOf } from "../botData.ts";
 import type { DefinitionScope } from "../host.ts";
 import { parseSkillMeta } from "../skillMeta.ts";
 import { errMessage, isDirectory, isFile, listFilesRecursive, logJson } from "../util.ts";
@@ -161,6 +161,7 @@ export function createViews(core: Core) {
         links: [...bot.links],
         overrides: [...bot.overrides],
         heartbeat: { ...bot.heartbeat },
+        compaction: compactionOf(bot),
         counts: {
           memory: core.memoryNames(bot.id).length,
           skills: core.skillDirsOf(bot.id).length,

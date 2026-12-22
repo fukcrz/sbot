@@ -111,6 +111,12 @@ export function HomePanel() {
           value={bot.heartbeat.enabled ? "已开启" : "已关闭"}
           onClick={() => state.goPanel("heartbeat")}
         />
+        <Row
+          symbol="archive"
+          title="上下文压缩"
+          value={`${Math.round((bot.compaction?.botTokens ?? 500000) / 1000)}K / ${Math.round((bot.compaction?.workerTokens ?? 300000) / 1000)}K`}
+          onClick={() => state.goPanel("compaction")}
+        />
       </div>
       <div className="group">
         <Row

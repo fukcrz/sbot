@@ -102,6 +102,8 @@ export interface OpenBotRuntimeOptions {
   ) => void;
   /** Bot 主会话 run 失败时回调（runtime 内部同时负责兜底写系统状态消息） */
   onRunFailure?: (failure: { reason: string; detail?: string; conversationId: string }) => void;
+  /** 上下文压缩触发阈值（tokens）：Bot 主会话与 Worker 会话分别配置；未提供时使用默认值 500K / 300K */
+  compaction?: { botTokens: number; workerTokens: number };
 }
 
 export interface ResumeResult {
@@ -143,6 +145,8 @@ export interface BotRuntime {
   // ---- Bot 主会话 ----
   /** 设置 Bot 主会话使用的模型与思考等级；模型来自 Bot 定义中的 modelRef（"model:<modelId>" 或 ""） */
   configureRoot(input: { modelRef: string; thinking: ThinkingLevel }): Promise<void>;
+  /** 更新 Bot 主会话与 Worker 会话的上下文压缩阈值，并同步到现有会话 */
+  configureCompaction(input: { botTokens: number; workerTokens: number }): Promise<void>;
   submitInput(input: BotInputDraft): Promise<{ submissionId: string; messageId?: string }>;
   /** 追加一条结构化提问消息（Bot 工具用），返回消息 id */
   appendQuestion(input: { question: string; choices: string[] }): Promise<{ messageId: string }>;

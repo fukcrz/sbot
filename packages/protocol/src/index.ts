@@ -65,6 +65,12 @@ export interface Heartbeat {
   minutes: number;
 }
 
+/** Bot 级上下文压缩阈值（tokens）；达到阈值后在下一次模型请求前压缩 */
+export interface CompactionThresholds {
+  botTokens: number;
+  workerTokens: number;
+}
+
 export interface RoutineView {
   id: string;
   name: string;
@@ -115,6 +121,7 @@ export interface BotSummary {
   links: string[];
   overrides: string[];
   heartbeat: Heartbeat;
+  compaction: CompactionThresholds;
   counts: {
     memory: number;
     skills: number;
@@ -457,6 +464,7 @@ export const Routes = {
   skills: (botId: string) => `/api/bots/${botId}/skills`,
   routines: (botId: string) => `/api/bots/${botId}/routines`,
   heartbeat: (botId: string) => `/api/bots/${botId}/heartbeat`,
+  compaction: (botId: string) => `/api/bots/${botId}/compaction`,
   providers: (botId: string) => `/api/bots/${botId}/providers`,
   provider: (botId: string, providerId: string) => `/api/bots/${botId}/providers/${providerId}`,
   providerAuth: (botId: string, providerId: string) => `/api/bots/${botId}/providers/${providerId}/auth`,

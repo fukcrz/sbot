@@ -5,6 +5,7 @@ import type {
   Attachment,
   BotDefinitionExport,
   BotSummary,
+  CompactionThresholds,
   CreateBotRequest,
   CreateProviderRequest,
   Heartbeat,
@@ -114,6 +115,10 @@ export class BotCoreService implements SbotService, CoreHost, TaskHost {
 
   saveHeartbeat(botId: string, heartbeat: Heartbeat): Promise<Heartbeat> {
     return this.core.saveHeartbeat(botId, heartbeat);
+  }
+
+  saveCompaction(botId: string, input: CompactionThresholds): Promise<CompactionThresholds> {
+    return this.core.saveCompaction(botId, input);
   }
 
   listProviders(botId: string): Promise<ProviderView[]> {

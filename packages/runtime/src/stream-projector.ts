@@ -218,7 +218,12 @@ export class StreamProjector {
           ? undefined
           : JSON.stringify(failure.detail);
     const text = failureText(failure.reason, detail);
-    this.host.logger.warn("bot run failed", { reason: failure.reason, detail });
+    this.host.logger.warn("bot run failed", {
+      conversationId: this.host.rootId() ?? "",
+      taskId: String(failure.taskId),
+      reason: failure.reason,
+      detail: detail === undefined ? undefined : redact(detail),
+    });
     try {
       this.host.onRunFailure?.({ reason: failure.reason, detail, conversationId: this.host.rootId() ?? "" });
     } catch (err) {

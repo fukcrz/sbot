@@ -117,6 +117,25 @@ export function createBotProfileActions(env: BotEnv) {
       }
     },
 
+    saveCompaction: async (botTokens: number, workerTokens: number) => {
+      const c = ctx();
+      if (!c) return;
+      try {
+        const compaction = await api.saveCompaction(
+          serverRef(c.server),
+          c.bot.id,
+          { botTokens, workerTokens },
+        );
+        set((s) => {
+          const bot = findBot(s, c.serverId, c.bot.id);
+          if (bot) bot.compaction = compaction;
+        });
+        get().showToast("已保存");
+      } catch (error) {
+        fail(error);
+      }
+    },
+
     saveMemoryFile: async (
       originalPath: string,
       nextPath: string,

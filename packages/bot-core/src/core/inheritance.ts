@@ -2,7 +2,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { BotDefinitionExport, ImportDefinitionRequest, ImportDefinitionResult, InheritanceView, ProviderDefinition, SaveInheritanceRequest } from "@sbot/protocol";
-import { readBotJson, writeBotJson, type StoredBot, type StoredProvider } from "../botData.ts";
+import { compactionOf, readBotJson, writeBotJson, type StoredBot, type StoredProvider } from "../botData.ts";
 import type { DefinitionScope } from "../host.ts";
 import { inheritItemsOf, providerKey, RULES_KEY, skillKey } from "../inherit.ts";
 import { badRequest, copyDirRecursive, ensureDir, isFile, listFilesRecursive, logJson, notFound, resolveInside, writeTextFileAtomic } from "../util.ts";
@@ -67,6 +67,7 @@ export function createInheritance(core: Core) {
       if (changed.has("providers") || changed.has("models")) {
         handle.runtime.updateProviders(core.toRuntimeProviders(bot));
         await handle.runtime.configureRoot({ modelRef: bot.modelRef, thinking: bot.thinking });
+        await handle.runtime.configureCompaction(compactionOf(bot));
       }
     },
 

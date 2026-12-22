@@ -18,13 +18,30 @@ import { badRequest, isDirectory } from "./util.ts";
 export const WORKER_EXTENSION_NAME = "sbot-worker";
 const REPLY_KEY = "bot_reply";
 
-/** Worker 的通用文件/命令工具：Windows 另加 powershell，其余平台直接用 Pi 的 CodingTools */
+/** Worker 命令默认超时（秒）：模型未显式传 timeout 时使用，避免卡死；模型可按需覆盖 */
+const WORKER_COMMAND_TIMEOUT_SEC = 180;
+
+/** 给 bash/powershell 注入默认 timeout，不覆盖调用方显式给出的值 */
+function withDefaultTimeout(tool: ToolRegistration): ToolRegistration {
+  if (tool.name !== "bash" && tool.name !== "powershell") return tool;
+  const execute = tool.execute;
+  return {
+    ...tool,
+    execute: (args, api, context) => {
+      const input = args as Record<string, unknown>;
+      const next = input.timeout === undefined ? { ...input, timeout: WORKER_COMMAND_TIMEOUT_SEC } : input;
+      return execute(next as never, api, context);
+    },
+  };
+}
+
+/** Worker 的通用文件/命令工具：Windows 另加 powershell；命令默认 180 秒超时 */
 export function workerCodingTools(): Extension {
-  if (process.platform !== "win32") return CodingTools;
-  return defineExtension({
-    name: CodingTools.name,
-    tools: [...(CodingTools.tools ?? []), createPowerShellTool()],
-  });
+  const tools = [
+    ...(CodingTools.tools ?? []),
+    ...(process.platform === "win32" ? [createPowerShellTool()] : []),
+  ].map(withDefaultTimeout);
+  return defineExtension({ name: CodingTools.name, tools });
 }
 
 function configTools(host: CoreHost, botId: string): ToolRegistration[] {
@@ -44,11 +61,12 @@ function configTools(host: CoreHost, botId: string): ToolRegistration[] {
     defineTool({
       name: "bot_config_update",
       description:
-        "修改 Bot 配置。可改：model（『供应商/模型』）、thinking、heartbeat、新增/修改 provider、新增/修改 providerModel、deleteProvider、deleteProviderModel。",
+        "修改 Bot 配置。可改：model（『供应商/模型』）、thinking、heartbeat、compaction（botTokens 与 workerTokens 压缩阈值）、新增/修改 provider、新增/修改 providerModel、deleteProvider、deleteProviderModel。",
       parameters: obj({
         model: opt(str()),
         thinking: opt(str()),
         heartbeat: opt(obj({ enabled: bool(), minutes: num() })),
+        compaction: opt(obj({ botTokens: num(), workerTokens: num() })),
         provider: opt(
           obj({
             id: opt(str()),
@@ -81,6 +99,7 @@ function configTools(host: CoreHost, botId: string): ToolRegistration[] {
             ...(args.model !== undefined ? { model: args.model } : {}),
             ...(args.thinking !== undefined ? { thinking: args.thinking } : {}),
             ...(args.heartbeat !== undefined ? { heartbeat: args.heartbeat } : {}),
+            ...(args.compaction !== undefined ? { compaction: args.compaction } : {}),
             ...(args.provider !== undefined ? { provider: args.provider } : {}),
             ...(args.providerModel !== undefined ? { providerModel: args.providerModel } : {}),
             ...(args.deleteProvider !== undefined ? { deleteProvider: args.deleteProvider } : {}),
@@ -172,13 +191,13 @@ function listTool(host: CoreHost, botId: string): ToolRegistration {
     name: "list",
     description: "列出目录内容，或列出同一后端上的其他 Bot。",
     parameters: obj({ path: opt(str()), bots: opt(bool()) }),
-    execute: async (args) => {
+    execute: async (args, api) => {
       try {
         if (args.bots) {
           const bots = host.listOtherBots(botId);
           return ok(bots.length ? bots.map((bot) => `${bot.id}  ${bot.name}${bot.role ? `  ${bot.role}` : ""}`).join("\n") : "没有其他 Bot。");
         }
-        const dir = path.resolve(args.path ?? ".");
+        const dir = path.resolve(api.env?.cwd ?? host.botDirOf(botId), args.path ?? ".");
         if (!isDirectory(dir)) throw badRequest(`目录不存在：${dir}`, "not_found");
         return ok(fs.readdirSync(dir, { withFileTypes: true }).map((entry) => entry.isDirectory() ? `${entry.name}/` : entry.name).sort().join("\n"));
       } catch (error) { return fail(error); }

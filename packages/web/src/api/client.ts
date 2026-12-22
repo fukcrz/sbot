@@ -6,6 +6,7 @@ import type {
   BotDefinitionExport,
   ClientPrefs,
   BotSummary,
+  CompactionThresholds,
   CreateBotRequest,
   CreateProviderRequest,
   Heartbeat,
@@ -237,6 +238,17 @@ export async function saveHeartbeat(
   return apiFetch(server, Routes.heartbeat(botId), {
     method: "PUT",
     json: heartbeat,
+  });
+}
+
+export async function saveCompaction(
+  server: ServerRef,
+  botId: string,
+  compaction: CompactionThresholds,
+): Promise<CompactionThresholds> {
+  return apiFetch(server, Routes.compaction(botId), {
+    method: "PUT",
+    json: compaction,
   });
 }
 

@@ -3,6 +3,7 @@ import type { JsonValue } from "@earendil-works/chord/json";
 import { defineDoc, defineSignal, defineTask, configure, SubmissionSettled } from "@earendil-works/pi-durable";
 import type {
   AgentChange,
+  CompactionSettings,
   Conversation,
   ConversationId,
   Extension,
@@ -17,6 +18,7 @@ import { obj, str } from "@earendil-works/pi-schema";
 import { InternalInputEntry, extractText, firstModelMessage } from "./entries.ts";
 import { withInternalEventMarker } from "./internal-input.ts";
 import { ENTRY_KIND } from "./kinds.ts";
+import type { Logger } from "./log.ts";
 
 export const WORKER_ANCHOR_NAME = "sbot.worker.anchor";
 
@@ -114,6 +116,9 @@ export interface WorkerAnchorHost {
   resolveSelection(registry: RegistrySnapshot, extensionNames: string[], toolNames: string[]): AgentSelection;
   /** 读取 Worker 会话最后一条 assistant 文本与截断标记（用于通知 Bot 的执行结果；默认取全文，可按需传 maxChars 截断） */
   lastAssistantText(workerId: string, options?: { maxChars?: number }): Promise<LastAssistantAnswer | undefined>;
+  /** Worker 会话的上下文压缩设置（创建会话时写入 Agent 配置） */
+  compaction(): CompactionSettings | undefined;
+  logger: Logger;
 }
 
 export async function registerWorkerMeta(
@@ -161,20 +166,26 @@ function buildReportText(input: {
 }): string {
   const lines: string[] = [];
   const head = `Worker「${input.title}」(会话 ${input.workerId})`;
+  if (input.status === "done") {
+    if (input.answer?.text) {
+      lines.push(`${head} 回复如下：`);
+      lines.push(input.answer.text);
+    } else {
+      lines.push(`${head} 已停止，没有文字回复。`);
+    }
+    return lines.join("\n");
+  }
   if (input.status === "truncated") {
-    lines.push(`${head} 的输出达到单次输出上限被截断，本次执行未完成。`);
-  } else if (input.status === "done") {
-    lines.push(`${head} 已完成本次执行。`);
+    lines.push(`${head} 的单次输出达到上限被截断，可能未完成。`);
   } else if (input.status === "missing") {
-    lines.push(`${head} 的执行结果不可用（未收到结算信号）。`);
+    lines.push(`${head} 执行结果不可用（未收到结算信号）。`);
   } else {
-    lines.push(`${head} 的执行未得到结果：${input.reason ?? "unanswered"}${input.detail ? `（${input.detail}）` : ""}。`);
+    lines.push(`${head} 执行失败：${input.reason ?? "unanswered"}${input.detail ? `（${input.detail}）` : ""}`);
   }
   if (input.answer?.text) {
-    lines.push(input.answer.truncated ? "截断前的内容：" : "最后的回复内容：");
+    lines.push("最后回复：");
     lines.push(input.answer.text);
   }
-  lines.push("如需继续该 Worker，可给它发送新消息；它保留原会话上下文。");
   return lines.join("\n");
 }
 
@@ -202,12 +213,14 @@ export function createWorkerAnchorTask(host: WorkerAnchorHost) {
           input.workerExtensions ?? [],
           input.workerTools ?? [],
         );
+        const compaction = host.compaction();
         const agentChange: AgentChange = {
           model: input.model ?? null,
           thinkingLevel: (input.thinking ?? "low") as ModelThinkingLevel,
           extensions: selection.extensions,
           tools: selection.tools,
           ...(input.cwd ? { cwd: input.cwd } : {}),
+          ...(compaction ? { compaction } : {}),
         };
         await runtime.commit(async (tx) => {
           const conv = await tx.createConversation({ ownership: { kind: "task", taskId: runtime.taskId } });
@@ -264,14 +277,22 @@ export function createWorkerAnchorTask(host: WorkerAnchorHost) {
             detail = d === undefined ? undefined : typeof d === "string" ? d : JSON.stringify(d);
           }
         }
-        const answer = await host.lastAssistantText(workerId).catch(() => undefined);
+        // 只有正常结束时才读取最后回复；失败时可能读到上一次运行的旧回复，会误导 Bot。
+        const answer = status === "done" ? await host.lastAssistantText(workerId).catch(() => undefined) : undefined;
         const effectiveStatus = status === "done" && answer?.truncated ? "truncated" : status;
         const report = buildReportText({ title: task.input.title, workerId, status: effectiveStatus, reason, detail, answer });
+        if (effectiveStatus !== "done") {
+          host.logger.warn("worker anchor reported failure", {
+            workerId,
+            title: task.input.title,
+            status: effectiveStatus,
+            reason,
+            detail,
+          });
+        }
         // 直接 submit 路径不走 submitInput：在这里统一加内部输入来源标记，仅影响模型内容。
-        const text = withInternalEventMarker(
-          `Worker 完成通知 · status=${effectiveStatus} · 标题 ${task.input.title}`,
-          report,
-        );
+        const label = effectiveStatus === "done" ? `Worker 回复 · 标题 ${task.input.title}` : `Worker 执行结果 · status=${effectiveStatus} · 标题 ${task.input.title}`;
+        const text = withInternalEventMarker(label, report);
         const bot = await runtime.conversation(runtime.conversationId, ctx);
         if (bot) {
           await bot.submit(

@@ -7,6 +7,7 @@ import type {
   Attachment,
   BotDefinitionExport,
   BotSummary,
+  CompactionThresholds,
   CreateBotRequest,
   CreateProviderRequest,
   Heartbeat,
@@ -79,6 +80,7 @@ export interface SbotService {
   listRoutines(botId: string): Promise<RoutineView[]>;
   getHeartbeat(botId: string): Promise<Heartbeat>;
   saveHeartbeat(botId: string, heartbeat: Heartbeat): Promise<Heartbeat>;
+  saveCompaction(botId: string, input: CompactionThresholds): Promise<CompactionThresholds>;
 
   // ---- 供应商与模型 ----
   listProviders(botId: string): Promise<ProviderView[]>;

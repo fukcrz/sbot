@@ -1,7 +1,7 @@
 /** core 内部共享常量与纯函数 */
 import fs from "node:fs";
 import path from "node:path";
-import type { Attachment, Heartbeat, ProviderAuthMethod } from "@sbot/protocol";
+import type { Attachment, CompactionThresholds, Heartbeat, ProviderAuthMethod } from "@sbot/protocol";
 import { MEMORY_CORE } from "../botData.ts";
 import { badRequest, listFilesRecursive } from "../util.ts";
 
@@ -53,6 +53,15 @@ export function validateHeartbeat(heartbeat: Heartbeat): void {
   if (!Number.isInteger(heartbeat.minutes) || heartbeat.minutes < HEARTBEAT_MINUTES_MIN || heartbeat.minutes > HEARTBEAT_MINUTES_MAX) {
     throw badRequest(`heartbeat.minutes 必须是 ${HEARTBEAT_MINUTES_MIN} 到 ${HEARTBEAT_MINUTES_MAX} 的整数`);
   }
+}
+
+/** 压缩阈值的唯一校验点（保存压缩设置、bot_config_update 共用） */
+export function validateCompaction(input: CompactionThresholds): CompactionThresholds {
+  const botTokens = Number(input?.botTokens);
+  const workerTokens = Number(input?.workerTokens);
+  if (!Number.isSafeInteger(botTokens) || botTokens <= 0) throw badRequest("Bot 压缩阈值必须是正整数");
+  if (!Number.isSafeInteger(workerTokens) || workerTokens <= 0) throw badRequest("Worker 压缩阈值必须是正整数");
+  return { botTokens, workerTokens };
 }
 
 /** 侧栏消息预览：正文为空时退回附件文件名 */

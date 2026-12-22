@@ -12,6 +12,7 @@ import {
   SkillFilesPanel,
   RoutinesPanel,
   HeartbeatPanel,
+  CompactionPanel,
 } from "./KnowledgePanels";
 import { InheritPanel, TransferPanel } from "./TransferPanels";
 import { UsagePanel } from "./UsagePanel";
@@ -35,6 +36,7 @@ export const PANEL_DEFS: Record<PanelKey, PanelDef> = {
   skillFiles: { title: "Skill 详情", render: () => <SkillFilesPanel /> },
   routines: { title: "Routine", render: () => <RoutinesPanel /> },
   heartbeat: { title: "心跳", render: () => <HeartbeatPanel /> },
+  compaction: { title: "上下文压缩", render: () => <CompactionPanel /> },
   inherit: { title: "继承关系", render: () => <InheritPanel /> },
   transfer: { title: "导入与导出", render: () => <TransferPanel /> },
   usage: { title: "用量统计", render: () => <UsagePanel /> },

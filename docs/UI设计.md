@@ -73,3 +73,11 @@ Bot 数据模型（`types.ts`）以 `status`、`workers`、未回答的 `questio
 - 连接配置表单：frps 服务器地址（placeholder `frps.example.com:7000`）、Token（password 输入；已有 Token 显示「已设置，留空保持不变」并提供清除）、远程端口（留空＝与本地端口相同）、frpc 可执行文件路径（必填提示：需用户自行提供 frpc 二进制，不自动下载/内置）、「后端启动时自动启动」开关。
 - 「保存配置」与「启动/停止」按钮；末尾可展开「运行日志」区域，滚动跟随最新行。
 - 样式追加在 `styles/style.css` 末尾（`.frp*` 类），不重写既有设置样式。
+
+## Bot 设置 · 上下文压缩
+
+Bot 资料首页（`HomePanel.tsx`）新增「上下文压缩」行，右侧显示 `Bot 阈值K / Worker 阈值K`，点击进入 `compaction` 面板（`KnowledgePanels.tsx` 的 `CompactionPanel`，标题「上下文压缩」）：
+
+- 两个必填数字输入框：「Bot 压缩阈值（tokens）」与「Worker 压缩阈值（tokens）」，均为正整数；必填标识沿用 `.field:has(:required)` 的红色 `*`。
+- 点击「保存」调用 `PUT /api/bots/:id/compaction`，成功后更新当前 Bot 摘要并提示「已保存」；接口校验失败按通用错误提示展示。
+- 旧 Bot 数据缺少 `compaction` 字段时，首页与面板按默认 500000 / 300000 显示。

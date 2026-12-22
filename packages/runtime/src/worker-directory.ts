@@ -115,14 +115,14 @@ export class WorkerDirectory {
     return workerMetaMap(doc);
   }
 
-  /** 非终态 Worker 的最后活跃时间：取元数据更新时间与 Worker 会话近期 entry 时间的较大者 */
+  /** 非运行中的 Worker 最后活跃时间：取元数据更新时间与 Worker 会话近期 entry 时间的较大者 */
   private async lastActivityAt(harness: Harness, conversationId: string, fallback: string): Promise<string> {
     let latest = Date.parse(fallback);
     if (!Number.isFinite(latest)) latest = 0;
     try {
       const conv = await harness.conversation(Number(conversationId) as unknown as ConversationId, ROOT);
       if (conv) {
-        const page = await conv.entries({ order: "descending" }, 8, undefined, ROOT);
+        const page = await conv.entries({ order: "descending" }, 12, undefined, ROOT);
         for (const entry of page.items) {
           const dataTime = (entry.data as { time?: unknown } | undefined)?.time;
           const modelTime = firstModelMessage(entry)?.timestamp;
@@ -141,6 +141,9 @@ export class WorkerDirectory {
     let status: WorkerInfo["status"] = "idle";
     let lastActiveAt: string | undefined = meta.updatedAt;
     let taskId: string | undefined;
+    const convId = Number(meta.conversationId) as unknown as ConversationId;
+    const workerLive = await harness.snapshot(LiveDoc, convId, ROOT).catch(() => undefined);
+    const workerBusy = !!workerLive?.run || !!workerLive?.generation;
     if (meta.anchorTaskId) {
       taskId = meta.anchorTaskId;
       const rec = await harness
@@ -154,17 +157,20 @@ export class WorkerDirectory {
           else if (outcome === "aborted") status = "aborted";
           else status = "failed";
         } else {
-          lastActiveAt = await this.lastActivityAt(harness, meta.conversationId, meta.updatedAt);
           const node = this.host.graph().tasks[meta.anchorTaskId];
           const nodeStatus = node?.state.status;
           // anchor 任务在 Worker 提交消息后即 park，不能反映 Worker 是否在跑：以 Worker 会话自身的 run/generation 为准。
-          const workerLive = await harness
-            .snapshot(LiveDoc, Number(meta.conversationId) as unknown as ConversationId, ROOT)
-            .catch(() => undefined);
-          const workerBusy = !!workerLive?.run || !!workerLive?.generation;
-          if (workerBusy) status = "running";
-          else if (nodeStatus === "sleeping" || nodeStatus === "waiting") status = "sleeping";
-          else status = "running";
+          if (workerBusy) {
+            status = "running";
+            // 正在执行时最新活动就是现在，不能用最后几条 entry 的旧时间充当“最后活跃”。
+            lastActiveAt = iso();
+          } else if (nodeStatus === "sleeping" || nodeStatus === "waiting") {
+            status = "sleeping";
+            lastActiveAt = await this.lastActivityAt(harness, meta.conversationId, meta.updatedAt);
+          } else {
+            status = "running";
+            lastActiveAt = meta.updatedAt;
+          }
         }
       } else if (meta.lastStatus === "failed") status = "failed";
       else if (meta.lastStatus === "completed") status = "completed";
