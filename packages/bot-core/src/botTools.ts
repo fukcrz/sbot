@@ -209,7 +209,6 @@ export function createBotExtension(host: CoreHost, botId: string): Extension {
     tools,
     sections: [
       section("sbot-runtime", () => BOT_BASE_PROMPT),
-      section("sbot-soul", () => readIfPresent(path.join(host.botDirOf(botId), "SOUL.md"))),
       ...sharedBotPromptSections(host, botId),
       section("sbot-memory", () => {
         const dir = path.join(host.botDirOf(botId), "memory");

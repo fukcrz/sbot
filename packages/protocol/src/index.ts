@@ -76,7 +76,7 @@ export interface RoutineView {
 }
 
 export interface MemoryFileView {
-  /** 相对 memory/ 的路径，如 "USER.md"、"topic/foo.md" */
+  /** 相对 memory/ 的路径，如 "MEMORY.md"、"topic/foo.md" */
   name: string;
   content: string;
 }
@@ -158,7 +158,6 @@ export interface BotDefinitionExport {
   role: string;
   color: string;
   shape: Shape;
-  soul: string;
   rules: string;
   providers: ProviderDefinition[];
   skills: SkillDefinition[];
@@ -168,7 +167,7 @@ export interface BotDefinitionExport {
 /**
  * 把其他 Bot 的定义项并入当前 Bot。
  * `definition` 由来源服务器的 export 接口取得（跨服务器因此可用），
- * `keys` 与继承/导出同源：`soul`、`rules`、`providers:<id>`、`skills:<id>`。
+ * `keys` 与继承/导出同源：`rules`、`providers:<id>`、`skills:<id>`。
  */
 export interface ImportDefinitionRequest {
   definition: BotDefinitionExport;
@@ -438,7 +437,7 @@ export type WatchEvent =
       seq: number;
       type: "definition.changed";
       botId: string;
-      scope: "soul" | "rules" | "memory" | "skills" | "providers" | "models" | "routines" | "heartbeat" | "inheritance";
+      scope: "rules" | "memory" | "skills" | "providers" | "models" | "routines" | "heartbeat" | "inheritance";
     }
   | { seq: number; type: "provider.login"; botId: string; providerId: string; loginState: ProviderLoginState; authUrl?: string; instructions?: string }
   | { seq: number; type: "provider.updated"; botId: string; provider: ProviderView }
@@ -453,7 +452,7 @@ export const Routes = {
   health: "/api/health",
   bots: "/api/bots",
   bot: (botId: string) => `/api/bots/${botId}`,
-  definition: (botId: string, key: "soul" | "rules") => `/api/bots/${botId}/definition/${key}`,
+  definition: (botId: string, key: "rules") => `/api/bots/${botId}/definition/${key}`,
   memory: (botId: string) => `/api/bots/${botId}/memory`,
   skills: (botId: string) => `/api/bots/${botId}/skills`,
   routines: (botId: string) => `/api/bots/${botId}/routines`,

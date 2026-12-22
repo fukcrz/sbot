@@ -4,7 +4,6 @@ import type { AppState } from "../../store/appStore";
 import type { InputModality } from "../../types";
 
 export const coreMemory: Record<string, string> = {
-  "USER.md": "用户画像",
   "MEMORY.md": "长期记忆",
 };
 export const SKILL_ENTRY = "SKILL.md";

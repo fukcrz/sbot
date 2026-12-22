@@ -78,7 +78,6 @@ export async function createBotFromDraft({
       role: pendingImport.role || "",
       color: pendingImport.color || draft.color,
       shape: pendingImport.shape || draft.shape,
-      soul: chosen.has("soul") ? pendingImport.soul || "" : "",
       rules: chosen.has("rules") ? pendingImport.rules || "" : "",
       providers: (pendingImport.providers || []).filter((provider) =>
         chosen.has(`providers:${provider.id}`),

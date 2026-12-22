@@ -32,7 +32,7 @@ export function MemoryPanel() {
               path={path}
               title={title}
               subtitle={present ? path : `${path} · 未创建`}
-              glyph={path === "USER.md" ? "user-round" : "brain"}
+              glyph="brain"
               onClick={() => state.openModal({ kind: "memory-file", path })}
             />
           );

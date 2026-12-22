@@ -30,7 +30,7 @@ sbot-data/
     ├── bot.json          身份、供应商、模型、继承、Routine、附件索引
     ├── credentials.json  OAuth 凭据（仅账号登录使用）
     ├── deleting-workers.json  待删 Worker 标记（清理前崩溃时启动补清）
-    ├── SOUL.md  AGENTS.md  memory/  skills/  files/
+    ├── AGENTS.md  memory/  skills/  files/
     └── usage.jsonl       逐请求用量明细
 ```
 

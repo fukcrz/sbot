@@ -168,15 +168,15 @@ export async function deleteBot(
 export async function getDefinition(
   server: ServerRef,
   botId: string,
-  key: "soul" | "rules",
-): Promise<{ key: "soul" | "rules"; content: string }> {
+  key: "rules",
+): Promise<{ key: "rules"; content: string }> {
   return apiFetch(server, Routes.definition(botId, key));
 }
 
 export async function saveDefinition(
   server: ServerRef,
   botId: string,
-  key: "soul" | "rules",
+  key: "rules",
   content: string,
 ): Promise<void> {
   await apiFetch(server, Routes.definition(botId, key), {

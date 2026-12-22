@@ -104,8 +104,8 @@ export interface Core {
   markOverride(bot: StoredBot, key: string): boolean;
   skillIdForPath(botId: string, relPath: string): string | undefined;
   afterDefinitionFileChange(botId: string, relPath: string): Promise<void>;
-  getDefinition(botId: string, key: "soul" | "rules"): Promise<{ key: "soul" | "rules"; content: string }>;
-  saveDefinition(botId: string, key: "soul" | "rules", content: string): Promise<void>;
+  getDefinition(botId: string, key: "rules"): Promise<{ key: "rules"; content: string }>;
+  saveDefinition(botId: string, key: "rules", content: string): Promise<void>;
   listMemory(botId: string): Promise<MemoryFileView[]>;
   validateMemoryName(input: string): string;
   memoryAbs(botId: string, name: string): string;
@@ -177,7 +177,7 @@ export interface Core {
     botId: string,
     keys: string[],
     includeKey: boolean,
-  ): Promise<Pick<BotDefinitionExport, "soul" | "rules" | "providers" | "skills">>;
+  ): Promise<Pick<BotDefinitionExport, "rules" | "providers" | "skills">>;
   storedProviderOf(raw: ProviderDefinition): StoredProvider;
   listMessages(botId: string, options: { before?: string; limit?: number }): Promise<MessagesPage>;
   sendMessage(botId: string, req: SendMessageRequest): Promise<SendMessageResponse>;

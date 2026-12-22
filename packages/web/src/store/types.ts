@@ -23,7 +23,6 @@ import type { TransferItem } from "../lib/inherit";
 
 export type PanelKey =
   | "home"
-  | "soul"
   | "rules"
   | "models"
   | "provider"
@@ -199,7 +198,7 @@ export interface AppState {
   deleteBot: (botId: string) => Promise<void>;
 
   // definitions
-  saveDefinition: (key: "soul" | "rules", value: string) => Promise<void>;
+  saveDefinition: (key: "rules", value: string) => Promise<void>;
   saveProvider: (fields: ProviderDraft) => Promise<ProviderView | undefined>;
   fetchProviderModels: (providerId: string) => Promise<Array<{ id: string; name?: string }>>;
   updateProvider: (
@@ -234,7 +233,7 @@ export interface AppState {
   saveHeartbeat: (enabled: boolean, minutes: number) => Promise<void>;
 
   // loaders
-  loadDefinition: (botId: string, key: "soul" | "rules") => Promise<void>;
+  loadDefinition: (botId: string, key: "rules") => Promise<void>;
   loadProviders: (botId: string) => Promise<void>;
   loadSkills: (botId: string) => Promise<void>;
   loadMemory: (botId: string) => Promise<void>;

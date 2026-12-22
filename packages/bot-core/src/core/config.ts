@@ -3,7 +3,7 @@ import type { Attachment } from "@sbot/protocol";
 import { THINKING_LEVELS, writeBotJson, type StoredBot, type StoredProvider } from "../botData.ts";
 import type { Heartbeat } from "@sbot/protocol";
 import type { ConfigUpdatePatch } from "../host.ts";
-import { providerKey, RULES_KEY, SOUL_KEY } from "../inherit.ts";
+import { providerKey, RULES_KEY } from "../inherit.ts";
 import { badRequest, logJson, newId, notFound } from "../util.ts";
 import type { Core } from "./types.ts";
 import { personHeartbeat, validateHeartbeat } from "./shared.ts";
@@ -137,9 +137,7 @@ function setModelNote(bot: StoredBot, spec: string): string {
         const refreshed: string[] = [];
         if (includes("identity", "memory", "skills")) {
           if (includes("identity")) {
-            core.markOverride(bot, SOUL_KEY);
             core.markOverride(bot, RULES_KEY);
-            core.emitDefinition(botId, "soul");
             core.emitDefinition(botId, "rules");
           }
           if (includes("memory")) core.emitDefinition(botId, "memory");

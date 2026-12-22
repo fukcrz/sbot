@@ -3,7 +3,6 @@ import type { Attachment, Heartbeat, ProviderView, RoutineView, SkillView, Think
 import type { StoredBot } from "./botData.ts";
 
 export type DefinitionScope =
-  | "soul"
   | "rules"
   | "memory"
   | "skills"

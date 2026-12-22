@@ -97,7 +97,6 @@ export function createServerConnection(
     if (bot.memoryLoaded) await get().loadMemory(botId);
     if (bot.routinesLoaded) await get().loadRoutines(botId);
     if (bot.inheritanceLoaded) await get().loadInheritance(botId);
-    if (bot.defs.soul !== undefined) await get().loadDefinition(botId, "soul");
     if (bot.defs.rules !== undefined) await get().loadDefinition(botId, "rules");
   };
 

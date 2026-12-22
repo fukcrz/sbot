@@ -95,7 +95,7 @@ export interface Bot extends Omit<BotSummary, "status" | "thinking"> {
   hasMore?: boolean;
   loadingMore?: boolean;
 
-  defs: { soul?: string; rules?: string };
+  defs: { rules?: string };
   providers: ProviderView[];
   providersLoaded?: boolean;
   skills: SkillView[];

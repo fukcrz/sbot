@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { currentBot, useAppStore } from "../../store/appStore";
 
-export function DefinitionPanel({ field }: { field: "soul" | "rules" }) {
+export function DefinitionPanel({ field }: { field: "rules" }) {
   const state = useAppStore();
   const bot = currentBot(state);
   const loaded = bot?.defs[field];
@@ -18,7 +18,7 @@ export function DefinitionPanel({ field }: { field: "soul" | "rules" }) {
   return (
     <>
       <label className="field">
-        <span>{field === "soul" ? "SOUL" : "AGENTS"}.md</span>
+        <span>AGENTS.md</span>
         <textarea
           id="definition"
           className="editor"

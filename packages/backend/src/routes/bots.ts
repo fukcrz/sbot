@@ -74,13 +74,13 @@ export function registerBotRoutes(app: FastifyInstance, service: SbotService): v
   // ---------------- 定义文件 ----------------
   app.get<{ Params: DefinitionParams }>("/api/bots/:botId/definition/:key", async (req) => {
     const key = req.params.key;
-    if (key !== "soul" && key !== "rules") throw badRequest("key 只能是 soul 或 rules");
+    if (key !== "rules") throw badRequest("key 只能是 rules");
     return service.getDefinition(req.params.botId, key);
   });
 
   app.put<{ Params: DefinitionParams }>("/api/bots/:botId/definition/:key", async (req) => {
     const key = req.params.key;
-    if (key !== "soul" && key !== "rules") throw badRequest("key 只能是 soul 或 rules");
+    if (key !== "rules") throw badRequest("key 只能是 rules");
     const body = requireObject(req.body, "请求体");
     if (typeof body.content !== "string") throw badRequest("content 必须是字符串");
     await service.saveDefinition(req.params.botId, key, body.content);

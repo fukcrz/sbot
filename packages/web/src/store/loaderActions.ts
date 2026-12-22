@@ -15,9 +15,6 @@ export function createLoaderActions(env: BotEnv) {
       if (!located) return;
       const { bot, serverId } = located;
       switch (panelKey) {
-        case "soul":
-          if (bot.defs.soul === undefined) await get().loadDefinition(botId, "soul");
-          break;
         case "rules":
           if (bot.defs.rules === undefined) await get().loadDefinition(botId, "rules");
           break;
@@ -80,7 +77,7 @@ export function createLoaderActions(env: BotEnv) {
       }
     },
 
-    loadDefinition: async (botId: string, key: "soul" | "rules") => {
+    loadDefinition: async (botId: string, key: "rules") => {
       const located = locateBot(get(), botId);
       if (!located) return;
       try {

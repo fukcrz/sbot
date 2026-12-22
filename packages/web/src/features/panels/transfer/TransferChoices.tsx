@@ -9,8 +9,8 @@ interface Props {
 const groupDefs = [
   {
     id: "identity",
-    title: "身份与规则",
-    match: (key: string) => key === "soul" || key === "rules",
+    title: "工作规则",
+    match: (key: string) => key === "rules",
   },
   {
     id: "providers",

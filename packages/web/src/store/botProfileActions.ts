@@ -81,7 +81,7 @@ export function createBotProfileActions(env: BotEnv) {
       if (nextId) get().selectBot(nextId);
     },
 
-    saveDefinition: async (key: "soul" | "rules", value: string) => {
+    saveDefinition: async (key: "rules", value: string) => {
       const c = ctx();
       if (!c) return;
       try {

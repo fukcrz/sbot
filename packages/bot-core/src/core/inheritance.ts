@@ -4,7 +4,7 @@ import path from "node:path";
 import type { BotDefinitionExport, ImportDefinitionRequest, ImportDefinitionResult, InheritanceView, ProviderDefinition, SaveInheritanceRequest } from "@sbot/protocol";
 import { readBotJson, writeBotJson, type StoredBot, type StoredProvider } from "../botData.ts";
 import type { DefinitionScope } from "../host.ts";
-import { inheritItemsOf, providerKey, RULES_KEY, skillKey, SOUL_KEY } from "../inherit.ts";
+import { inheritItemsOf, providerKey, RULES_KEY, skillKey } from "../inherit.ts";
 import { badRequest, copyDirRecursive, ensureDir, isFile, listFilesRecursive, logJson, notFound, resolveInside, writeTextFileAtomic } from "../util.ts";
 import type { Core } from "./types.ts";
 import { normalizeRel, jsonEqual, dirsEqual } from "./shared.ts";
@@ -82,16 +82,15 @@ export function createInheritance(core: Core) {
       let childDirty = false;
       for (const key of [...child.links]) {
         if (child.overrides.includes(key)) continue;
-        if (key === SOUL_KEY || key === RULES_KEY) {
-          const fileName = key === SOUL_KEY ? "SOUL.md" : "AGENTS.md";
-          const parentFile = path.join(parentDir, fileName);
+        if (key === RULES_KEY) {
+          const parentFile = path.join(parentDir, "AGENTS.md");
           if (!isFile(parentFile)) continue;
           const parentText = fs.readFileSync(parentFile, "utf8");
-          const childFile = path.join(childDir, fileName);
+          const childFile = path.join(childDir, "AGENTS.md");
           const childText = isFile(childFile) ? fs.readFileSync(childFile, "utf8") : "";
           if (childText !== parentText) {
             writeTextFileAtomic(childFile, parentText);
-            changed.add(key === SOUL_KEY ? "soul" : "rules");
+            changed.add("rules");
           }
         } else if (key.startsWith("providers:")) {
           const providerId = key.slice("providers:".length);
@@ -270,10 +269,7 @@ export function createInheritance(core: Core) {
         const bot = core.readBot(botId);
         let key: string | undefined;
         let scope: DefinitionScope = "memory";
-        if (normalized === "SOUL.md") {
-          key = SOUL_KEY;
-          scope = "soul";
-        } else if (normalized === "AGENTS.md") {
+        if (normalized === "AGENTS.md") {
           key = RULES_KEY;
           scope = "rules";
         } else if (normalized.startsWith("skills/")) {
@@ -298,10 +294,9 @@ export function createInheritance(core: Core) {
       const destDir = core.botDirOf(destId);
       const sourceDir = core.botDirOf(sourceId);
       for (const key of keys) {
-        if (key === SOUL_KEY || key === RULES_KEY) {
-          const fileName = key === SOUL_KEY ? "SOUL.md" : "AGENTS.md";
-          const sourceFile = path.join(sourceDir, fileName);
-          if (isFile(sourceFile)) writeTextFileAtomic(path.join(destDir, fileName), fs.readFileSync(sourceFile, "utf8"));
+        if (key === RULES_KEY) {
+          const sourceFile = path.join(sourceDir, "AGENTS.md");
+          if (isFile(sourceFile)) writeTextFileAtomic(path.join(destDir, "AGENTS.md"), fs.readFileSync(sourceFile, "utf8"));
         } else if (key.startsWith("providers:")) {
           const providerId = key.slice("providers:".length);
           const provider = source.providers.find((item) => item.id === providerId);
@@ -330,7 +325,6 @@ export function createInheritance(core: Core) {
       const skillPlans = (definition.skills ?? [])
         .filter((skill) => skill && typeof skill.id === "string" && skill.id.trim() !== "")
         .map((skill) => planSkillFiles(resolveInside(skillsRoot, skill.id), skill.files ?? {}));
-      writeTextFileAtomic(path.join(destDir, "SOUL.md"), definition.soul ?? "");
       writeTextFileAtomic(path.join(destDir, "AGENTS.md"), definition.rules ?? "");
       dest.providers = providers;
       ensureDir(skillsRoot);
@@ -349,7 +343,6 @@ export function createInheritance(core: Core) {
         role: bot.role,
         color: bot.color,
         shape: bot.shape,
-        soul: def.soul,
         rules: def.rules,
         providers: def.providers,
         skills: def.skills,
@@ -369,11 +362,6 @@ export function createInheritance(core: Core) {
         const bot = core.readBot(botId);
         const dir = core.botDirOf(botId);
         const imported: string[] = [];
-        if (keys.includes(SOUL_KEY) && definition.soul) {
-          writeTextFileAtomic(path.join(dir, "SOUL.md"), definition.soul);
-          core.markOverride(bot, SOUL_KEY);
-          imported.push(SOUL_KEY);
-        }
         if (keys.includes(RULES_KEY) && definition.rules) {
           writeTextFileAtomic(path.join(dir, "AGENTS.md"), definition.rules);
           core.markOverride(bot, RULES_KEY);
@@ -416,7 +404,6 @@ export function createInheritance(core: Core) {
         }
         writeBotJson(dir, bot);
         await core.afterProvidersChangedUnlocked(botId);
-        if (imported.includes(SOUL_KEY)) core.emitDefinition(botId, "soul");
         if (imported.includes(RULES_KEY)) core.emitDefinition(botId, "rules");
         if ((definition.skills ?? []).length > 0) core.emitDefinition(botId, "skills");
         core.emitDefinition(botId, "inheritance");
@@ -435,7 +422,7 @@ export function createInheritance(core: Core) {
       botId: string,
       keys: string[],
       includeKey: boolean,
-    ): Promise<Pick<BotDefinitionExport, "soul" | "rules" | "providers" | "skills">> {
+    ): Promise<Pick<BotDefinitionExport, "rules" | "providers" | "skills">> {
       const bot = core.readBot(botId);
       const dir = core.botDirOf(botId);
       const readFile = (fileName: string): string => {
@@ -453,7 +440,6 @@ export function createInheritance(core: Core) {
         .filter((provider) => keys.includes(providerKey(provider.id)))
         .map((provider) => providerToDefinition(provider, includeKey));
       return {
-        soul: keys.includes(SOUL_KEY) ? readFile("SOUL.md") : "",
         rules: keys.includes(RULES_KEY) ? readFile("AGENTS.md") : "",
         providers,
         skills,

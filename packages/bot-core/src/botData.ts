@@ -88,14 +88,9 @@ export const THINKING_LEVELS: readonly ThinkingLevel[] = ["off", "low", "medium"
 /** 心跳间隔默认值（分钟）：新建 Bot 与未设置心跳间隔时的回退值 */
 export const DEFAULT_HEARTBEAT_MINUTES = 30;
 
-export const MEMORY_CORE = ["USER.md", "MEMORY.md"] as const;
-
-export const DEFAULT_SOUL = "";
+export const MEMORY_CORE = ["MEMORY.md"] as const;
 
 export const DEFAULT_RULES = "";
-
-export const DEFAULT_USER_MEMORY = `# 用户画像
-`;
 
 export const DEFAULT_MEMORY = `# 长期记忆
 `;
@@ -153,8 +148,6 @@ export function initBotFiles(botDir: string): void {
       fs.writeFileSync(file, content, "utf8");
     }
   };
-  writeIfMissing("SOUL.md", DEFAULT_SOUL);
   writeIfMissing("AGENTS.md", DEFAULT_RULES);
-  writeIfMissing(path.join("memory", "USER.md"), DEFAULT_USER_MEMORY);
   writeIfMissing(path.join("memory", "MEMORY.md"), DEFAULT_MEMORY);
 }

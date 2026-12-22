@@ -80,11 +80,11 @@ export class BotCoreService implements SbotService, CoreHost, TaskHost {
     return this.core.deleteBot(botId);
   }
 
-  getDefinition(botId: string, key: "soul" | "rules"): Promise<{ key: "soul" | "rules"; content: string }> {
+  getDefinition(botId: string, key: "rules"): Promise<{ key: "rules"; content: string }> {
     return this.core.getDefinition(botId, key);
   }
 
-  saveDefinition(botId: string, key: "soul" | "rules", content: string): Promise<void> {
+  saveDefinition(botId: string, key: "rules", content: string): Promise<void> {
     return this.core.saveDefinition(botId, key, content);
   }
 

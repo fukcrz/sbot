@@ -66,12 +66,6 @@ export function HomePanel() {
           <Icon name="chevron-right" />
         </button>
         <Row
-          symbol="contact"
-          title="身份"
-          value="SOUL.md"
-          onClick={() => state.goPanel("soul")}
-        />
-        <Row
           symbol="scroll-text"
           title="工作规则"
           value="AGENTS.md"

@@ -93,9 +93,6 @@ export function createTransferActions(env: BotEnv) {
         await Promise.all([
           get().loadProviders(c.bot.id),
           get().loadSkills(c.bot.id),
-          c.bot.defs.soul !== undefined
-            ? get().loadDefinition(c.bot.id, "soul")
-            : Promise.resolve(),
           c.bot.defs.rules !== undefined
             ? get().loadDefinition(c.bot.id, "rules")
             : Promise.resolve(),

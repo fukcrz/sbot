@@ -3,30 +3,29 @@ import fs from "node:fs";
 import path from "node:path";
 import type { Heartbeat, MemoryFileView, RoutineView, SkillView } from "@sbot/protocol";
 import { writeBotJson } from "../botData.ts";
-import { RULES_KEY, SOUL_KEY } from "../inherit.ts";
+import { RULES_KEY } from "../inherit.ts";
 import { badRequest, conflict, isFile, notFound, resolveInside, writeTextFileAtomic } from "../util.ts";
 import type { Core } from "./types.ts";
 import { normalizeRel, isCoreMemory } from "./shared.ts";
 
 export function createDefinitions(core: Core) {
   return {
-    async getDefinition(botId: string, key: "soul" | "rules"): Promise<{ key: "soul" | "rules"; content: string }> {
-      if (key !== "soul" && key !== "rules") throw badRequest(`未知定义项：${key}`);
+    async getDefinition(botId: string, key: "rules"): Promise<{ key: "rules"; content: string }> {
+      if (key !== "rules") throw badRequest(`未知定义项：${key}`);
       core.readBot(botId);
-      const file = path.join(core.botDirOf(botId), key === "soul" ? "SOUL.md" : "AGENTS.md");
+      const file = path.join(core.botDirOf(botId), "AGENTS.md");
       const content = isFile(file) ? fs.readFileSync(file, "utf8") : "";
       return { key, content };
     },
 
-    async saveDefinition(botId: string, key: "soul" | "rules", content: string): Promise<void> {
-      if (key !== "soul" && key !== "rules") throw badRequest(`未知定义项：${key}`);
+    async saveDefinition(botId: string, key: "rules", content: string): Promise<void> {
+      if (key !== "rules") throw badRequest(`未知定义项：${key}`);
       if (typeof content !== "string") throw badRequest("content 必须是字符串");
       await core.withDefsLock(async () => {
         const bot = core.readBot(botId);
-        const fileName = key === "soul" ? "SOUL.md" : "AGENTS.md";
-        writeTextFileAtomic(path.join(core.botDirOf(botId), fileName), content);
-        if (core.markOverride(bot, key === "soul" ? SOUL_KEY : RULES_KEY)) writeBotJson(core.botDirOf(botId), bot);
-        core.emitDefinition(botId, key);
+        writeTextFileAtomic(path.join(core.botDirOf(botId), "AGENTS.md"), content);
+        if (core.markOverride(bot, RULES_KEY)) writeBotJson(core.botDirOf(botId), bot);
+        core.emitDefinition(botId, "rules");
         core.emitDefinition(botId, "inheritance");
         core.emitBotUpdated(botId);
         await core.syncDescendantsUnlocked(botId);

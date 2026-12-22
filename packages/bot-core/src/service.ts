@@ -70,8 +70,8 @@ export interface SbotService {
   deleteBot(botId: string): Promise<void>;
 
   // ---- 定义文件 ----
-  getDefinition(botId: string, key: "soul" | "rules"): Promise<{ key: "soul" | "rules"; content: string }>;
-  saveDefinition(botId: string, key: "soul" | "rules", content: string): Promise<void>;
+  getDefinition(botId: string, key: "rules"): Promise<{ key: "rules"; content: string }>;
+  saveDefinition(botId: string, key: "rules", content: string): Promise<void>;
   listMemory(botId: string): Promise<MemoryFileView[]>;
   saveMemory(botId: string, input: { name: string; content: string; oldName?: string }): Promise<MemoryFileView[]>;
   deleteMemory(botId: string, name: string): Promise<MemoryFileView[]>;

@@ -128,9 +128,6 @@ export function createWatchEventHandler(set: StoreSet, get: StoreGet) {
     const { bot } = located;
     try {
       switch (scope) {
-        case "soul":
-          await get().loadDefinition(botId, "soul");
-          break;
         case "rules":
           await get().loadDefinition(botId, "rules");
           break;

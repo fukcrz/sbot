@@ -27,7 +27,6 @@ export interface PanelDef {
  */
 export const PANEL_DEFS: Record<PanelKey, PanelDef> = {
   home: { title: "Bot 资料", render: () => <HomePanel /> },
-  soul: { title: "身份", render: () => <DefinitionPanel field="soul" /> },
   rules: { title: "工作规则", render: () => <DefinitionPanel field="rules" /> },
   models: { title: "模型列表", render: () => <ModelsPanel /> },
   provider: { title: "供应商", render: () => <ProviderPanel /> },
