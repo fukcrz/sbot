@@ -864,6 +864,10 @@ article:has(.gallery:not(.single)) {
   border-radius: 14px;
   margin-top: 8px;
 }
+/* 同一条消息里正文气泡与文件卡片之间，和消息之间保持相同间距 */
+.msgRow + .file {
+  margin-top: 16px;
+}
 #composer {
   position: absolute;
   left: 50%;
