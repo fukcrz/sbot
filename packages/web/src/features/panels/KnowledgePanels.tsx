@@ -155,11 +155,7 @@ export function SkillsPanel() {
   if (!bot) return null;
   const rows = bot.skills.map((skill) => {
     const key = `skills:${skill.id}`;
-    const status = bot.overrides.includes(key)
-      ? "本地覆盖"
-      : bot.links.includes(key)
-        ? "继承"
-        : "";
+    const status = bot.links.includes(key) ? "继承" : "";
     return (
       <button
         key={skill.id}

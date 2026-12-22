@@ -2,8 +2,6 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { Heartbeat, MemoryFileView, RoutineView, SkillView } from "@sbot/protocol";
-import { writeBotJson } from "../botData.ts";
-import { RULES_KEY } from "../inherit.ts";
 import { badRequest, conflict, isFile, notFound, resolveInside, writeTextFileAtomic } from "../util.ts";
 import type { Core } from "./types.ts";
 import { normalizeRel, isCoreMemory } from "./shared.ts";
@@ -22,13 +20,12 @@ export function createDefinitions(core: Core) {
       if (key !== "rules") throw badRequest(`未知定义项：${key}`);
       if (typeof content !== "string") throw badRequest("content 必须是字符串");
       await core.withDefsLock(async () => {
-        const bot = core.readBot(botId);
+        core.readBot(botId);
         writeTextFileAtomic(path.join(core.botDirOf(botId), "AGENTS.md"), content);
-        if (core.markOverride(bot, RULES_KEY)) writeBotJson(core.botDirOf(botId), bot);
         core.emitDefinition(botId, "rules");
         core.emitDefinition(botId, "inheritance");
         core.emitBotUpdated(botId);
-        await core.syncDescendantsUnlocked(botId);
+        await core.notifyInheritChangeUnlocked(botId);
       });
     },
 

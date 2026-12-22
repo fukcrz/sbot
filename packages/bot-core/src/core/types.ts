@@ -96,14 +96,13 @@ export interface Core {
   inheritKeysOf(bot: StoredBot): string[];
   canBeParent(botId: string, candidateId: string): boolean;
   applyRuntimeAfterDefinitionChange(botId: string, changed: ReadonlySet<string>): Promise<void>;
-  reconcileChildUnlocked(childId: string): Promise<Set<DefinitionScope>>;
-  syncDescendantsUnlocked(botId: string): Promise<void>;
+  notifyInheritChangeUnlocked(botId: string): Promise<void>;
+  notifyInheritSyncUnlocked(targetId: string, parentId: string, keys: string[]): Promise<void>;
+  describeInheritance(botId: string): string;
   inheritanceViewOf(bot: StoredBot): InheritanceView;
   getInheritance(botId: string): Promise<InheritanceView>;
   saveInheritance(botId: string, req: SaveInheritanceRequest): Promise<InheritanceView>;
-  resetInheritanceItem(botId: string, key: string): Promise<InheritanceView>;
-  markOverride(bot: StoredBot, key: string): boolean;
-  skillIdForPath(botId: string, relPath: string): string | undefined;
+  syncInheritance(botId: string, keys?: string[]): Promise<InheritanceView>;
   afterDefinitionFileChange(botId: string, relPath: string): Promise<void>;
   getDefinition(botId: string, key: "rules"): Promise<{ key: "rules"; content: string }>;
   saveDefinition(botId: string, key: "rules", content: string): Promise<void>;

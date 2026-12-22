@@ -23,7 +23,6 @@ export function InheritPanel() {
   const items = store.definitionItems[`${serverId}:${draft.parentId}`] || [];
   const parentBot = allBots(store).find((item) => item.id === draft.parentId);
   const parentOwner = ownerOf(store, draft.parentId);
-  const overridden = new Set(current.overrides || []);
   const options: SelectOption[] = [
     ["", "独立 Bot"],
     ...(view?.candidates || []).map(
@@ -75,20 +74,6 @@ export function InheritPanel() {
                 <div className="transferLinkedItem" key={key}>
                   <span className="transferLinkedDot" />
                   <span className="grow">{itemLabel(items, key)}</span>
-                  {overridden.has(key) ? (
-                    <>
-                      <span className="tag">本地覆盖</span>
-                      <button
-                        className="quiet"
-                        type="button"
-                        onClick={() => void store.resetOverride(key)}
-                      >
-                        恢复
-                      </button>
-                    </>
-                  ) : (
-                    <span className="transferSyncState">同步中</span>
-                  )}
                 </div>
               ))
             ) : (
@@ -102,6 +87,14 @@ export function InheritPanel() {
           >
             <Icon name="list-checks" />
             选择继承内容
+          </button>
+          <button
+            className="secondary full"
+            type="button"
+            onClick={() => void store.syncInherit()}
+          >
+            <Icon name="refresh-cw" />
+            从父级同步
           </button>
         </>
       )}

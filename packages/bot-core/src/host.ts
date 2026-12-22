@@ -51,13 +51,15 @@ export interface CoreHost {
   emitDefinition(botId: string, scope: DefinitionScope): void;
   emitRoutines(botId: string): void;
 
-  /** Bot 文件工具写入后调用：标记覆盖、通知后代同步、发事件 */
+  /** Bot 文件工具写入后调用：重算定义指纹、通知子 Bot 自行同步、发事件 */
   afterDefinitionFileChange(botId: string, relPath: string): Promise<void>;
-  /** 供应商/模型变更后的同步（runtime providers、主模型配置、后代继承、事件） */
+  /** 供应商/模型变更后的同步（runtime providers、主模型配置、通知子 Bot、事件） */
   afterProvidersChanged(botId: string): Promise<void>;
 
   /** 把供应商配置转成给模型看的文本（API Key 打码） */
   describeConfig(botId: string): Promise<string>;
+  /** 给模型看的继承关系文本（父 Bot、继承项、直接子 Bot） */
+  describeInheritance(botId: string): string;
   /** 应用 bot_config_update 的补丁 */
   applyConfigUpdate(botId: string, patch: ConfigUpdatePatch): Promise<string>;
   /** 从磁盘重载指定 Bot 的配置与定义变更。 */

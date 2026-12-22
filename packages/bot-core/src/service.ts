@@ -109,7 +109,8 @@ export interface SbotService {
   // ---- 继承与导出 ----
   getInheritance(botId: string): Promise<InheritanceView>;
   saveInheritance(botId: string, req: SaveInheritanceRequest): Promise<InheritanceView>;
-  resetInheritanceItem(botId: string, key: string): Promise<InheritanceView>;
+  /** 向该 Bot 发一条从父级同步继承项的内部通知（由 Bot 自己派 Worker 执行） */
+  syncInheritance(botId: string, keys?: string[]): Promise<InheritanceView>;
   exportBot(botId: string, options: { includeKey?: boolean; keys?: string[] }): Promise<BotDefinitionExport>;
   /** 把其他 Bot 的定义项（来自其导出）并入指定 Bot；同名供应商 / Skill 以来源内容替换 */
   importDefinition(botId: string, req: ImportDefinitionRequest): Promise<ImportDefinitionResult>;

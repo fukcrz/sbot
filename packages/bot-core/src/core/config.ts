@@ -3,7 +3,6 @@ import type { Attachment, CompactionThresholds } from "@sbot/protocol";
 import { THINKING_LEVELS, compactionOf, writeBotJson, type StoredBot, type StoredProvider } from "../botData.ts";
 import type { Heartbeat } from "@sbot/protocol";
 import type { ConfigUpdatePatch } from "../host.ts";
-import { providerKey, RULES_KEY } from "../inherit.ts";
 import { badRequest, logJson, newId, notFound } from "../util.ts";
 import type { Core } from "./types.ts";
 import { personHeartbeat, validateCompaction, validateHeartbeat } from "./shared.ts";
@@ -18,20 +17,21 @@ async function upsertProvider(botId: string, bot: StoredBot, input: NonNullable<
   const authMethod = input.authMethod ?? "api_key";
   core.validateProviderFields({ ...input, preset, authMethod });
   if (input.id) {
-    const provider = core.findProvider(bot, input.id);
-    provider.name = input.name.trim();
-    provider.api = input.api;
-    provider.baseUrl = input.baseUrl.trim();
-    if (input.headers) provider.headers = input.headers;
-    if (input.authMethod && input.authMethod !== provider.authMethod) {
-      await core.changeProviderAuth(botId, bot, provider, authMethod);
+    const provider = bot.providers.find((item) => item.id === input.id);
+    if (provider) {
+      provider.name = input.name.trim();
+      provider.api = input.api;
+      provider.baseUrl = input.baseUrl.trim();
+      if (input.headers) provider.headers = input.headers;
+      if (input.authMethod && input.authMethod !== provider.authMethod) {
+        await core.changeProviderAuth(botId, bot, provider, authMethod);
+      }
+      if (input.apiKey !== undefined) provider.apiKey = input.apiKey.trim();
+      return `已更新供应商 ${provider.name}（${provider.id}）`;
     }
-    if (input.apiKey !== undefined) provider.apiKey = input.apiKey.trim();
-    core.markOverride(bot, providerKey(provider.id));
-    return `已更新供应商 ${provider.name}（${provider.id}）`;
   }
   const provider: StoredProvider = {
-    id: newId("prov_"),
+    id: input.id ?? newId("prov_"),
     name: input.name.trim(),
     preset,
     api: input.api,
@@ -52,20 +52,18 @@ function upsertModel(bot: StoredBot, input: NonNullable<ConfigUpdatePatch["provi
   if (!Number.isInteger(input.contextWindow) || input.contextWindow <= 0) throw badRequest("上下文窗口必须是正整数");
   if (input.maxTokens !== undefined && (!Number.isInteger(input.maxTokens) || input.maxTokens <= 0)) throw badRequest("单次输出上限必须是正整数");
   const modalities = input.image ? (["text", "image"] as const) : (["text"] as const);
-  if (input.id) {
-    const model = provider.models.find((item) => item.id === input.id);
-    if (!model) throw notFound(`模型不存在：${input.id}`, "model_not_found");
-    model.name = input.name.trim();
-    model.model = input.model.trim();
-    model.contextWindow = input.contextWindow;
-    if (input.maxTokens !== undefined) model.maxTokens = input.maxTokens;
-    else delete model.maxTokens;
-    model.inputModalities = [...modalities];
-    core.markOverride(bot, providerKey(provider.id));
-    return `已更新模型 ${model.name}（model:${model.id}）`;
+  const existing = input.id ? provider.models.find((item) => item.id === input.id) : undefined;
+  if (existing) {
+    existing.name = input.name.trim();
+    existing.model = input.model.trim();
+    existing.contextWindow = input.contextWindow;
+    if (input.maxTokens !== undefined) existing.maxTokens = input.maxTokens;
+    else delete existing.maxTokens;
+    existing.inputModalities = [...modalities];
+    return `已更新模型 ${existing.name}（model:${existing.id}）`;
   }
   const model = {
-    id: newId("m_"),
+    id: input.id ?? newId("m_"),
     name: input.name.trim(),
     model: input.model.trim(),
     contextWindow: input.contextWindow,
@@ -73,7 +71,6 @@ function upsertModel(bot: StoredBot, input: NonNullable<ConfigUpdatePatch["provi
     inputModalities: [...modalities],
   };
   provider.models.push(model);
-  core.markOverride(bot, providerKey(provider.id));
   return `已新增模型 ${model.name}（model:${model.id}）`;
 }
 
@@ -86,7 +83,6 @@ function deleteProviderNote(bot: StoredBot, providerId: string): string {
 /** 删除供应商下的模型（与 deleteProviderModel 共用 core.removeModel） */
 function deleteModelNote(bot: StoredBot, providerId: string, modelId: string): string {
   const removed = core.removeModel(bot, providerId, modelId);
-  core.markOverride(bot, providerKey(providerId));
   return `已删除模型 ${removed.name}`;
 }
 
@@ -138,17 +134,10 @@ function setModelNote(bot: StoredBot, spec: string): string {
         const includes = (...names: string[]) => selected.has("all") || names.some((name) => selected.has(name));
         const refreshed: string[] = [];
         if (includes("identity", "memory", "skills")) {
-          if (includes("identity")) {
-            core.markOverride(bot, RULES_KEY);
-            core.emitDefinition(botId, "rules");
-          }
+          if (includes("identity")) core.emitDefinition(botId, "rules");
           if (includes("memory")) core.emitDefinition(botId, "memory");
-          if (includes("skills")) {
-            for (const key of bot.links.filter((item) => item.startsWith("skills:"))) core.markOverride(bot, key);
-            core.emitDefinition(botId, "skills");
-          }
-          writeBotJson(core.botDirOf(botId), bot);
-          await core.syncDescendantsUnlocked(botId);
+          if (includes("skills")) core.emitDefinition(botId, "skills");
+          await core.notifyInheritChangeUnlocked(botId);
           refreshed.push("definitions");
         }
         if (includes("providers", "models", "config")) {

@@ -407,14 +407,14 @@ export async function saveInheritance(
   });
 }
 
-export async function resetInheritanceItem(
+export async function syncInheritance(
   server: ServerRef,
   botId: string,
-  key: string,
+  keys?: string[],
 ): Promise<InheritanceView> {
-  return apiFetch(server, Routes.inheritanceReset(botId), {
+  return apiFetch(server, Routes.inheritanceSync(botId), {
     method: "POST",
-    json: { key },
+    json: keys && keys.length > 0 ? { keys } : {},
   });
 }
 

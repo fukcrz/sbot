@@ -78,7 +78,6 @@ const SUMMARY_SETTERS: Record<keyof BotSummary, (bot: Bot, summary: BotSummary) 
   thinking: (bot, s) => { bot.thinking = s.thinking; },
   parentId: (bot, s) => { bot.parentId = s.parentId; },
   links: (bot, s) => { bot.links = s.links; },
-  overrides: (bot, s) => { bot.overrides = s.overrides; },
   heartbeat: (bot, s) => { bot.heartbeat = s.heartbeat; },
   compaction: (bot, s) => { bot.compaction = s.compaction; },
   counts: (bot, s) => { bot.counts = s.counts; },

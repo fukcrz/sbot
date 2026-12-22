@@ -228,6 +228,8 @@ export function createBotExtension(host: CoreHost, botId: string): Extension {
           "",
           await host.describeConfig(botId),
           "",
+          host.describeInheritance(botId),
+          "",
           "其他 Bot：",
         ];
         const others = host.listOtherBots(botId);

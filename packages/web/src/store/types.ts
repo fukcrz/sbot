@@ -253,7 +253,7 @@ export interface AppState {
   setInheritDraftParent: (parentId: string) => Promise<void>;
   setInheritDraftLinks: (links: string[]) => void;
   saveInherit: () => Promise<void>;
-  resetOverride: (key: string) => Promise<void>;
+  syncInherit: (keys?: string[]) => Promise<void>;
   setExportDeselected: (botId: string, deselected: string[]) => void;
   setExportIncludeKey: (botId: string, includeKey: boolean) => void;
   exportBot: (botId: string) => Promise<void>;

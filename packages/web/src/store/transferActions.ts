@@ -2,7 +2,7 @@ import type { BotEnv } from "./botContext";
 import { findBot, findServer, locateBot, serverRef } from "./helpers";
 import * as api from "../api/client";
 
-/** 继承关系草稿、覆盖恢复与 Bot 定义导入导出 */
+/** 继承关系草稿、从父级同步与 Bot 定义导入导出 */
 export function createTransferActions(env: BotEnv) {
   const { set, get, fail, ctx, itemKey, refreshSummary } = env;
 
@@ -56,7 +56,6 @@ export function createTransferActions(env: BotEnv) {
             bot.inheritanceLoaded = true;
             bot.parentId = view.parentId;
             bot.links = view.links;
-            bot.overrides = view.overrides;
             bot.providersLoaded = false;
             bot.skillsLoaded = false;
             bot.providers = [];
@@ -76,11 +75,11 @@ export function createTransferActions(env: BotEnv) {
       }
     },
 
-    resetOverride: async (key: string) => {
+    syncInherit: async (keys?: string[]) => {
       const c = ctx();
       if (!c) return;
       try {
-        const view = await api.resetInheritanceItem(serverRef(c.server), c.bot.id, key);
+        const view = await api.syncInheritance(serverRef(c.server), c.bot.id, keys);
         set((s) => {
           const bot = findBot(s, c.serverId, c.bot.id);
           if (!bot) return;
@@ -88,17 +87,8 @@ export function createTransferActions(env: BotEnv) {
           bot.inheritanceLoaded = true;
           bot.parentId = view.parentId;
           bot.links = view.links;
-          bot.overrides = view.overrides;
         });
-        await Promise.all([
-          get().loadProviders(c.bot.id),
-          get().loadSkills(c.bot.id),
-          c.bot.defs.rules !== undefined
-            ? get().loadDefinition(c.bot.id, "rules")
-            : Promise.resolve(),
-        ]);
-        void refreshSummary(c.serverId, c.bot.id);
-        get().showToast("已恢复继承内容");
+        get().showToast("已通知 Bot 从父级同步");
       } catch (error) {
         fail(error);
       }

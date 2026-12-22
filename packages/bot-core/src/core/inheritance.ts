@@ -1,17 +1,56 @@
-/** 继承、定义导出与导入、子级同步 */
+/** 继承：定义指纹、向子 Bot 发同步通知、继承关系读写、导出与导入、并入定义 */
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import type { BotDefinitionExport, ImportDefinitionRequest, ImportDefinitionResult, InheritanceView, ProviderDefinition, SaveInheritanceRequest } from "@sbot/protocol";
 import { compactionOf, readBotJson, writeBotJson, type StoredBot, type StoredProvider } from "../botData.ts";
 import type { DefinitionScope } from "../host.ts";
-import { inheritItemsOf, providerKey, RULES_KEY, skillKey } from "../inherit.ts";
-import { badRequest, copyDirRecursive, ensureDir, isFile, listFilesRecursive, logJson, notFound, resolveInside, writeTextFileAtomic } from "../util.ts";
+import { inheritItemsOf, providerKey, RULES_KEY, skillKey, type InheritItem } from "../inherit.ts";
+import { badRequest, copyDirRecursive, ensureDir, isDirectory, isFile, listFilesRecursive, logJson, notFound, resolveInside, writeTextFileAtomic } from "../util.ts";
 import type { Core } from "./types.ts";
-import { normalizeRel, jsonEqual, dirsEqual } from "./shared.ts";
+import { normalizeRel } from "./shared.ts";
 import { cloneProvider, mergeProviderInto, providerFromDefinition, providerToDefinition } from "./providerFields.ts";
 
 /** 导出/导入时二进制 Skill 文件的编码前缀；纯文本文件原样保存 */
 const BASE64_PREFIX = "base64:";
+
+function shortHash(input: string): string {
+  return createHash("sha1").update(input).digest("hex").slice(0, 16);
+}
+
+/** 稳定 JSON：对象键排序，避免属性顺序不同导致指纹误判 */
+function stableJson(value: unknown): string {
+  if (value === null || typeof value !== "object") return JSON.stringify(value);
+  if (Array.isArray(value)) return `[${value.map((item) => stableJson(item)).join(",")}]`;
+  const entries = Object.entries(value as Record<string, unknown>)
+    .filter(([, item]) => item !== undefined)
+    .sort(([a], [b]) => a.localeCompare(b));
+  return `{${entries.map(([key, item]) => `${JSON.stringify(key)}:${stableJson(item)}`).join(",")}}`;
+}
+
+function skillDirStamp(dir: string): string {
+  if (!isDirectory(dir)) return "absent";
+  const parts = listFilesRecursive(dir)
+    .sort()
+    .map((rel) => `${rel}:${createHash("sha1").update(fs.readFileSync(path.join(dir, ...rel.split("/")))).digest("hex")}`);
+  return shortHash(parts.join("\n"));
+}
+
+function rulesStamp(dir: string): string {
+  const file = path.join(dir, "AGENTS.md");
+  return shortHash(isFile(file) ? fs.readFileSync(file, "utf8") : "");
+}
+
+function providerStamp(provider: StoredProvider): string {
+  return shortHash(stableJson(provider));
+}
+
+function fallbackLabel(key: string): string {
+  if (key === RULES_KEY) return "工作规则 · AGENTS.md";
+  if (key.startsWith("providers:")) return `供应商 · ${key.slice("providers:".length)}`;
+  if (key.startsWith("skills:")) return `Skill · ${key.slice("skills:".length)}`;
+  return key;
+}
 
 /** 读取 Skill 目录下全部文件用于导出：二进制文件编码为 base64 */
 function readSkillFiles(dir: string): Record<string, string> {
@@ -39,12 +78,83 @@ function writeSkillFiles(plan: Array<{ file: string; content: string }>): void {
   }
 }
 
+function uniqueKeys(keys: string[]): string[] {
+  return Array.from(new Set(keys.filter((key) => key.trim() !== "")));
+}
+
 export function createInheritance(core: Core) {
+  const itemsOf = (bot: StoredBot): InheritItem[] =>
+    inheritItemsOf(
+      bot.providers,
+      core.skillDirsOf(bot.id).map(({ id, dir }) => ({ id, name: core.skillMeta(dir, id).name })),
+    );
+
+  const labelsFor = (parent: StoredBot | null, keys: string[]): string[] => {
+    const items = parent ? itemsOf(parent) : [];
+    return keys.map((key) => items.find((item) => item.key === key)?.label ?? fallbackLabel(key));
+  };
+
+  const stampsOf = (bot: StoredBot, dir: string): Record<string, string> => {
+    const out: Record<string, string> = {};
+    out[RULES_KEY] = rulesStamp(dir);
+    for (const provider of bot.providers) out[providerKey(provider.id)] = providerStamp(provider);
+    for (const { id, dir: skillDir } of core.findSkillDirs(path.join(dir, "skills"))) {
+      out[skillKey(id)] = skillDirStamp(skillDir);
+    }
+    return out;
+  };
+
+  /** 给目标 Bot 主会话提交一条隐藏的继承同步通知（进入模型上下文带系统事件标记，不投影给用户） */
+  const submitNotice = async (
+    target: StoredBot,
+    parent: StoredBot,
+    keys: string[],
+    mode: "change" | "sync",
+    requestId: string,
+  ): Promise<void> => {
+    const handle = core.handles.get(target.id);
+    if (!handle) {
+      logJson("warn", "core.inherit_notify_skipped", { targetId: target.id, parentId: parent.id, reason: "bot_not_open" });
+      return;
+    }
+    const parentDir = core.botDirOf(parent.id);
+    const childDir = core.botDirOf(target.id);
+    const keyLabels = labelsFor(parent, keys);
+    const linkLabels = labelsFor(parent, target.links);
+    const keyList = keys.join("、");
+    const intro =
+      mode === "change"
+        ? `父 Bot「${parent.name}」（id: ${parent.id}，目录：${parentDir}）的定义发生变更：${keyLabels.join("、")}（key：${keyList}）。`
+        : `需要从父 Bot「${parent.name}」（id: ${parent.id}，目录：${parentDir}）同步以下继承项：${keyLabels.join("、")}（key：${keyList}）。`;
+    const text = [
+      intro,
+      "",
+      `你「${target.name}」（id: ${target.id}，目录：${childDir}）当前继承中的项：${linkLabels.length > 0 ? linkLabels.join("、") : "（无）"}。`,
+      "",
+      "处理方式：",
+      `1. 派一个 Worker 处理上述继承项。`,
+      `2. 以父级此刻的定义为准：AGENTS.md 整份、Skill 整目录、供应商整份（含 API Key 与模型清单）同步到自己；可直接读父目录的 AGENTS.md、skills/、bot.json（providers 含真实 API Key），写到自己的目录并通过 bot_config_update 更新自己的供应商与模型（供应商与模型保留原 id；自己还没有这个 id 时可带 id 新建）。父级已不存在的项，删除自己对应项。`,
+      `3. 改完调用 bot_reload({ botId: "${target.id}", scopes: ["identity", "skills", "providers", "models"] })。`,
+      `4. 默认整项照父级当前内容同步，不自行改写或发挥；只有用户曾明确要求本 Bot 某项不跟随父级、或保留自己的版本时，才按用户要求保留，并在完成时简短说明。`,
+      `5. 同步顺利时不要向用户输出任何消息；失败或与用户明确要求冲突时，用 ask_user 简短说明并询问。`,
+    ].join("\n");
+    try {
+      await handle.runtime.submitInput({
+        text,
+        visible: false,
+        from: "bot",
+        internalLabel: `继承更新 · 父 Bot「${parent.name}」`,
+        requestId,
+      });
+      logJson("info", "core.inherit_notified", { targetId: target.id, parentId: parent.id, keys, mode });
+    } catch (error) {
+      logJson("error", "core.inherit_notify_failed", { targetId: target.id, parentId: parent.id, keys, mode, error: String(error) });
+    }
+  };
+
   return {
     inheritKeysOf(bot: StoredBot): string[] {
-      const skills = core.skillDirsOf(bot.id)
-        .map(({ id, dir }) => ({ id, name: core.skillMeta(dir, id).name }));
-      return inheritItemsOf(bot.providers, skills).map((item) => item.key);
+      return itemsOf(bot).map((item) => item.key);
     },
 
     canBeParent(botId: string, candidateId: string): boolean {
@@ -71,119 +181,76 @@ export function createInheritance(core: Core) {
       }
     },
 
-    /** 把父级当前定义按未覆盖的 links 同步到该 Bot；返回发生变化的 scope 集合 */
-    async reconcileChildUnlocked(childId: string): Promise<Set<DefinitionScope>> {
-      const changed = new Set<DefinitionScope>();
-      const childDir = core.botDirOf(childId);
-      const child = readBotJson(childDir);
-      if (!child || !child.id || !child.parentId) return changed;
-      const parentDir = core.botDirOf(child.parentId);
-      const parent = readBotJson(parentDir);
-      if (!parent || !parent.id) return changed;
-      let childDirty = false;
-      for (const key of [...child.links]) {
-        if (child.overrides.includes(key)) continue;
-        if (key === RULES_KEY) {
-          const parentFile = path.join(parentDir, "AGENTS.md");
-          if (!isFile(parentFile)) continue;
-          const parentText = fs.readFileSync(parentFile, "utf8");
-          const childFile = path.join(childDir, "AGENTS.md");
-          const childText = isFile(childFile) ? fs.readFileSync(childFile, "utf8") : "";
-          if (childText !== parentText) {
-            writeTextFileAtomic(childFile, parentText);
-            changed.add("rules");
-          }
-        } else if (key.startsWith("providers:")) {
-          const providerId = key.slice("providers:".length);
-          const parentProvider = parent.providers.find((item) => item.id === providerId);
-          const index = child.providers.findIndex((item) => item.id === providerId);
-          if (!parentProvider) {
-            if (index >= 0) {
-              child.providers.splice(index, 1);
-              childDirty = true;
-              changed.add("providers");
-              if (child.modelRef && !core.findModel(child, child.modelRef)) {
-                child.modelRef = "";
-                changed.add("models");
-              }
-            }
-            continue;
-          }
-          const clone = cloneProvider(parentProvider);
-          if (index < 0) {
-            child.providers.push(clone);
-            childDirty = true;
-            changed.add("providers");
-          } else if (!jsonEqual(child.providers[index], clone)) {
-            child.providers[index] = clone;
-            childDirty = true;
-            changed.add("providers");
-          }
-          if (child.modelRef && !core.findModel(child, child.modelRef)) {
-            child.modelRef = "";
-            childDirty = true;
-            changed.add("models");
-          }
-        } else if (key.startsWith("skills:")) {
-          const skillId = key.slice("skills:".length);
-          const parentSkillDir = path.join(parentDir, "skills", ...skillId.split("/"));
-          const childSkillDir = path.join(childDir, "skills", ...skillId.split("/"));
-          const parentHasSkill = isFile(path.join(parentSkillDir, "SKILL.md"));
-          if (!parentHasSkill) {
-            if (fs.existsSync(childSkillDir)) {
-              fs.rmSync(childSkillDir, { recursive: true, force: true });
-              changed.add("skills");
-            }
-            continue;
-          }
-          if (!dirsEqual(parentSkillDir, childSkillDir)) {
-            fs.rmSync(childSkillDir, { recursive: true, force: true });
-            copyDirRecursive(parentSkillDir, childSkillDir);
-            changed.add("skills");
-          }
-        }
+    /** 重算本 Bot 可继承项指纹；有变化时更新 bot.json 并通知命中 links 的直接子 Bot 自行同步 */
+    async notifyInheritChangeUnlocked(botId: string): Promise<void> {
+      const bot = core.readBot(botId);
+      const dir = core.botDirOf(botId);
+      const previous = bot.stamps ?? {};
+      const next = stampsOf(bot, dir);
+      const keys = new Set([...Object.keys(previous), ...Object.keys(next)]);
+      const changed = [...keys].filter((key) => previous[key] !== next[key]);
+      const stampsChanged = keys.size !== Object.keys(previous).length || changed.length > 0;
+      if (stampsChanged) {
+        bot.stamps = next;
+        writeBotJson(dir, bot);
       }
-      const prunedOverrides = child.overrides.filter((key) => child.links.includes(key));
-      if (prunedOverrides.length !== child.overrides.length) {
-        child.overrides = prunedOverrides;
-        childDirty = true;
+      if (changed.length === 0) return;
+      for (const otherId of core.allBotIds()) {
+        if (otherId === botId) continue;
+        const child = core.readBotOrNull(otherId);
+        if (!child || child.parentId !== botId) continue;
+        const related = changed.filter((key) => child.links.includes(key));
+        if (related.length === 0) continue;
+        const fingerprint = shortHash(related.map((key) => `${key}=${next[key] ?? ""}`).join("|"));
+        await submitNotice(child, bot, related, "change", `inherit:${botId}:${otherId}:${fingerprint}`);
       }
-      if (childDirty) writeBotJson(childDir, child);
-      return changed;
     },
 
-    /** 沿继承链向下逐级同步（不含自身） */
-    async syncDescendantsUnlocked(botId: string): Promise<void> {
-      const children = core.allBotIds().filter((id) => {
-        const bot = core.readBotOrNull(id);
-        return !!bot && bot.parentId === botId;
-      });
-      for (const childId of children) {
-        const changed = await core.reconcileChildUnlocked(childId);
-        if (changed.size > 0) {
-          await core.applyRuntimeAfterDefinitionChange(childId, changed);
-          for (const scope of changed) core.emitDefinition(childId, scope);
-          core.emitBotUpdated(childId);
+    /** 给目标 Bot 发一条「从父级同步这些项」的内部通知 */
+    async notifyInheritSyncUnlocked(targetId: string, parentId: string, keys: string[]): Promise<void> {
+      const target = core.readBotOrNull(targetId);
+      const parent = core.readBotOrNull(parentId);
+      if (!target || !parent) return;
+      const wanted = uniqueKeys(keys).filter((key) => target.links.includes(key));
+      if (wanted.length === 0) return;
+      await submitNotice(target, parent, wanted, "sync", `inherit-sync:${parentId}:${targetId}:${Date.now()}`);
+    },
+
+    describeInheritance(botId: string): string {
+      const bot = core.readBot(botId);
+      const lines: string[] = [];
+      if (!bot.parentId) {
+        lines.push("继承：独立 Bot（无父级）");
+      } else {
+        const parent = core.readBotOrNull(bot.parentId);
+        if (!parent) {
+          lines.push(`继承：父 Bot 已不存在（${bot.parentId}）`);
+        } else {
+          const labels = labelsFor(parent, bot.links);
+          lines.push(`继承：父 Bot「${parent.name}」（id: ${parent.id}，目录：${core.botDirOf(parent.id)}）`);
+          lines.push(`继承中的项：${labels.length > 0 ? labels.join("、") : "（无）"}`);
         }
-        await core.syncDescendantsUnlocked(childId);
       }
+      const children = core
+        .allBotIds()
+        .filter((id) => id !== botId)
+        .map((id) => core.readBotOrNull(id))
+        .filter((item): item is StoredBot => !!item && item.parentId === botId)
+        .map((item) => `「${item.name}」（${item.id}）`);
+      lines.push(`直接子 Bot：${children.length > 0 ? children.join("、") : "（无）"}`);
+      return lines.join("\n");
     },
 
     inheritanceViewOf(bot: StoredBot): InheritanceView {
       const parent = bot.parentId ? core.readBotOrNull(bot.parentId) : null;
-      const items = parent
-        ? inheritItemsOf(
-            parent.providers,
-            core.skillDirsOf(parent.id).map(({ id, dir }) => ({ id, name: core.skillMeta(dir, id).name })),
-          ).map((item) => ({ key: item.key, label: item.label, overridden: bot.overrides.includes(item.key) }))
-        : [];
+      const items = parent ? itemsOf(parent).map((item) => ({ key: item.key, label: item.label })) : [];
       const candidates = core.allBotIds()
         .filter((id) => id !== bot.id && core.canBeParent(bot.id, id))
         .map((id) => core.readBotOrNull(id))
         .filter((item): item is StoredBot => !!item)
         .map((item) => ({ id: item.id, name: item.name }))
         .sort((a, b) => a.name.localeCompare(b.name));
-      return { parentId: bot.parentId, links: [...bot.links], overrides: [...bot.overrides], candidates, items };
+      return { parentId: bot.parentId, links: [...bot.links], candidates, items };
     },
 
     async getInheritance(botId: string): Promise<InheritanceView> {
@@ -194,12 +261,13 @@ export function createInheritance(core: Core) {
       return core.withDefsLock(async () => {
         const dir = core.botDirOf(botId);
         const bot = core.readBot(botId);
+        const previousParent = bot.parentId;
+        const previousLinks = [...bot.links];
         const parentId = (req.parentId ?? "").trim();
         if (parentId === botId) throw badRequest("不能继承自己", "cycle");
         if (parentId === "") {
           bot.parentId = "";
           bot.links = [];
-          bot.overrides = [];
           writeBotJson(dir, bot);
           core.emitDefinition(botId, "inheritance");
           core.emitBotUpdated(botId);
@@ -209,78 +277,42 @@ export function createInheritance(core: Core) {
         if (!parent) throw notFound(`父 Bot 不存在：${parentId}`, "parent_not_found");
         if (!core.canBeParent(botId, parentId)) throw badRequest("继承链不能成环", "cycle");
         const parentKeys = core.inheritKeysOf(parent);
-        const links = Array.from(new Set((req.links ?? []).filter((key) => parentKeys.includes(key))));
-        const parentChanged = bot.parentId !== parentId;
+        const links = uniqueKeys(req.links ?? []).filter((key) => parentKeys.includes(key));
+        const parentChanged = previousParent !== parentId;
         bot.parentId = parentId;
         bot.links = links;
-        bot.overrides = parentChanged ? [] : bot.overrides.filter((key) => links.includes(key));
         writeBotJson(dir, bot);
-        const changed = await core.reconcileChildUnlocked(botId);
-        await core.applyRuntimeAfterDefinitionChange(botId, changed);
-        for (const scope of changed) core.emitDefinition(botId, scope);
         core.emitDefinition(botId, "inheritance");
         core.emitBotUpdated(botId);
-        await core.syncDescendantsUnlocked(botId);
+        // 换父或新增继承项：通知该 Bot 自己派 Worker 按父级当前内容同步
+        const toSync = parentChanged ? links : links.filter((key) => !previousLinks.includes(key));
+        if (toSync.length > 0) await core.notifyInheritSyncUnlocked(botId, parentId, toSync);
         return core.inheritanceViewOf(core.readBot(botId));
       });
     },
 
-    async resetInheritanceItem(botId: string, key: string): Promise<InheritanceView> {
+    /** 用户或接口触发的「从父级同步」：给该 Bot 发一条同步通知，由 Bot 自己执行 */
+    async syncInheritance(botId: string, keys?: string[]): Promise<InheritanceView> {
       return core.withDefsLock(async () => {
-        const dir = core.botDirOf(botId);
         const bot = core.readBot(botId);
-        if (!bot.links.includes(key)) throw badRequest("该项未处于继承中", "not_inherited");
-        const changed = new Set<DefinitionScope>();
-        if (bot.overrides.includes(key)) {
-          bot.overrides = bot.overrides.filter((item) => item !== key);
-          writeBotJson(dir, bot);
-          for (const scope of await core.reconcileChildUnlocked(botId)) changed.add(scope);
-          await core.applyRuntimeAfterDefinitionChange(botId, changed);
-        }
-        for (const scope of changed) core.emitDefinition(botId, scope);
+        if (!bot.parentId) throw badRequest("该 Bot 没有父级", "no_parent");
+        const parent = core.readBotOrNull(bot.parentId);
+        if (!parent) throw notFound(`父 Bot 不存在：${bot.parentId}`, "parent_not_found");
+        const wanted = keys && keys.length > 0 ? uniqueKeys(keys) : [...bot.links];
+        await core.notifyInheritSyncUnlocked(botId, bot.parentId, wanted);
         core.emitDefinition(botId, "inheritance");
-        core.emitBotUpdated(botId);
-        await core.syncDescendantsUnlocked(botId);
         return core.inheritanceViewOf(core.readBot(botId));
       });
-    },
-
-    markOverride(bot: StoredBot, key: string): boolean {
-      if (!bot.links.includes(key)) return false;
-      if (bot.overrides.includes(key)) return false;
-      bot.overrides.push(key);
-      return true;
-    },
-
-    skillIdForPath(botId: string, relPath: string): string | undefined {
-      const rest = relPath.slice("skills/".length);
-      const ids = core.skillDirsOf(botId).map((item) => item.id);
-      let best: string | undefined;
-      for (const id of ids) {
-        if (rest.startsWith(`${id}/`) && (!best || id.length > best.length)) best = id;
-      }
-      if (best) return best;
-      const first = rest.split("/")[0];
-      return first || undefined;
     },
 
     async afterDefinitionFileChange(botId: string, relPath: string): Promise<void> {
       await core.withDefsLock(async () => {
         const normalized = normalizeRel(relPath);
-        const bot = core.readBot(botId);
-        let key: string | undefined;
         let scope: DefinitionScope = "memory";
-        if (normalized === "AGENTS.md") {
-          key = RULES_KEY;
-          scope = "rules";
-        } else if (normalized.startsWith("skills/")) {
-          scope = "skills";
-          const skillId = core.skillIdForPath(botId, normalized);
-          if (skillId) key = skillKey(skillId);
-        }
-        if (key && core.markOverride(bot, key)) writeBotJson(core.botDirOf(botId), bot);
+        if (normalized === "AGENTS.md") scope = "rules";
+        else if (normalized.startsWith("skills/")) scope = "skills";
         core.emitDefinition(botId, scope);
-        await core.syncDescendantsUnlocked(botId);
+        await core.notifyInheritChangeUnlocked(botId);
         core.emitBotUpdated(botId);
       });
     },
@@ -365,7 +397,6 @@ export function createInheritance(core: Core) {
         const imported: string[] = [];
         if (keys.includes(RULES_KEY) && definition.rules) {
           writeTextFileAtomic(path.join(dir, "AGENTS.md"), definition.rules);
-          core.markOverride(bot, RULES_KEY);
           imported.push(RULES_KEY);
         }
         for (const raw of definition.providers ?? []) {
@@ -381,7 +412,6 @@ export function createInheritance(core: Core) {
             bot.providers = bot.providers.filter((item) => item.id !== provider.id);
             bot.providers.push(provider);
           }
-          core.markOverride(bot, providerKey(provider.id));
           imported.push(providerKey(provider.id));
         }
         const skillsRoot = path.join(dir, "skills");
@@ -396,7 +426,6 @@ export function createInheritance(core: Core) {
           // 同名 Skill 直接替换，先清空避免残留旧文件
           fs.rmSync(skillDir, { recursive: true, force: true });
           writeSkillFiles(plan);
-          core.markOverride(bot, skillKey(targetId));
           imported.push(skillKey(targetId));
         }
         if (req.applyModel) {

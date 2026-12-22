@@ -119,7 +119,6 @@ export interface BotSummary {
   thinking: ThinkingLevel;
   parentId: string;
   links: string[];
-  overrides: string[];
   heartbeat: Heartbeat;
   compaction: CompactionThresholds;
   counts: {
@@ -311,13 +310,11 @@ export type LoginAction = "start" | "finish" | "cancel" | "logout";
 export interface InheritanceView {
   parentId: string;
   links: string[];
-  overrides: string[];
   /** 可选的父 Bot（同后端、非自身、不构成环） */
   candidates: Array<{ id: string; name: string }>;
   items: Array<{
     key: string;
     label: string;
-    overridden: boolean;
   }>;
 }
 
@@ -477,7 +474,7 @@ export const Routes = {
     `/api/bots/${botId}/providers/${providerId}/models/${modelId}`,
   model: (botId: string) => `/api/bots/${botId}/model`,
   inheritance: (botId: string) => `/api/bots/${botId}/inheritance`,
-  inheritanceReset: (botId: string) => `/api/bots/${botId}/inheritance/reset`,
+  inheritanceSync: (botId: string) => `/api/bots/${botId}/inheritance/sync`,
   exportBot: (botId: string) => `/api/bots/${botId}/export`,
   importDefinition: (botId: string) => `/api/bots/${botId}/import`,
   messages: (botId: string) => `/api/bots/${botId}/messages`,

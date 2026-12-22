@@ -159,7 +159,6 @@ export function createViews(core: Core) {
         thinking: bot.thinking,
         parentId: bot.parentId,
         links: [...bot.links],
-        overrides: [...bot.overrides],
         heartbeat: { ...bot.heartbeat },
         compaction: compactionOf(bot),
         counts: {

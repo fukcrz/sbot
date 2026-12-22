@@ -174,7 +174,6 @@ export function createLoaderActions(env: BotEnv) {
           bot.inheritanceLoaded = true;
           bot.parentId = view.parentId;
           bot.links = view.links;
-          bot.overrides = view.overrides;
         });
         if (view.parentId) void get().getTransferItems(located.serverId, view.parentId);
       } catch (error) {

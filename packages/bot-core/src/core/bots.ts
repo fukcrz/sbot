@@ -63,10 +63,8 @@ export function createBots(core: Core) {
           fs.rmSync(dir, { recursive: true, force: true });
           throw error;
         }
-        if (mode === "inherit") {
-          const changed = await core.reconcileChildUnlocked(botId);
-          await core.applyRuntimeAfterDefinitionChange(botId, changed);
-        }
+        // 初始化可继承项指纹（无子 Bot，不会产生通知）
+        await core.notifyInheritChangeUnlocked(botId);
         bot = core.readBot(botId);
         const summary = core.summaryOf(bot);
         core.bus.emit({ type: "bot.created", bot: summary });
@@ -98,7 +96,6 @@ export function createBots(core: Core) {
           if (!other || other.parentId !== botId) continue;
           other.parentId = "";
           other.links = [];
-          other.overrides = [];
           writeBotJson(core.botDirOf(otherId), other);
           core.emitDefinition(otherId, "inheritance");
           core.emitBotUpdated(otherId);

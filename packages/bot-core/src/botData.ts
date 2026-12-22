@@ -59,7 +59,8 @@ export interface StoredBot {
   providers: StoredProvider[];
   parentId: string;
   links: string[];
-  overrides: string[];
+  /** 自身可继承项的内容指纹（key -> 指纹），用于判断本 Bot 定义改动并通知子 Bot */
+  stamps?: Record<string, string>;
   routines: StoredRoutine[];
   attachments: Record<string, StoredAttachment>;
   /** routineId -> 后台任务 id；heartbeat 任务 id 单独存 */
@@ -143,7 +144,6 @@ export function defaultBot(id: string, input: { name: string; role?: string; col
     providers: [],
     parentId: "",
     links: [],
-    overrides: [],
     routines: [],
     attachments: {},
     routineTasks: {},

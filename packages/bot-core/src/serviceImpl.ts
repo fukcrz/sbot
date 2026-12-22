@@ -177,8 +177,8 @@ export class BotCoreService implements SbotService, CoreHost, TaskHost {
     return this.core.saveInheritance(botId, req);
   }
 
-  resetInheritanceItem(botId: string, key: string): Promise<InheritanceView> {
-    return this.core.resetInheritanceItem(botId, key);
+  syncInheritance(botId: string, keys?: string[]): Promise<InheritanceView> {
+    return this.core.syncInheritance(botId, keys);
   }
 
   exportBot(botId: string, options: { includeKey?: boolean; keys?: string[] }): Promise<BotDefinitionExport> {
@@ -267,6 +267,10 @@ export class BotCoreService implements SbotService, CoreHost, TaskHost {
 
   describeConfig(botId: string): Promise<string> {
     return this.core.describeConfig(botId);
+  }
+
+  describeInheritance(botId: string): string {
+    return this.core.describeInheritance(botId);
   }
 
   applyConfigUpdate(botId: string, patch: ConfigUpdatePatch): Promise<string> {

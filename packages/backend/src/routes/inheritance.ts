@@ -2,7 +2,7 @@ import type { FastifyInstance } from "fastify";
 import type { ImportDefinitionRequest, SaveInheritanceRequest, ThinkingLevel } from "@sbot/protocol";
 import type { SbotService } from "@sbot/bot-core";
 import { badRequest, requireObject } from "../errors.ts";
-import { THINKING_LEVELS, parseKeys, parseQueryFlag, requireString, type BotParams } from "./shared.ts";
+import { THINKING_LEVELS, parseKeys, parseQueryFlag, type BotParams } from "./shared.ts";
 
 export function registerInheritanceRoutes(app: FastifyInstance, service: SbotService): void {
   app.get<{ Params: BotParams }>("/api/bots/:botId/inheritance", async (req) => service.getInheritance(req.params.botId));
@@ -18,10 +18,10 @@ export function registerInheritanceRoutes(app: FastifyInstance, service: SbotSer
     return service.saveInheritance(req.params.botId, input);
   });
 
-  app.post<{ Params: BotParams }>("/api/bots/:botId/inheritance/reset", async (req) => {
-    const body = requireObject(req.body, "请求体");
-    const key = requireString(body.key, "key");
-    return service.resetInheritanceItem(req.params.botId, key);
+  app.post<{ Params: BotParams }>("/api/bots/:botId/inheritance/sync", async (req) => {
+    const body = req.body === undefined || req.body === null ? {} : requireObject(req.body, "请求体");
+    const keys = Array.isArray(body.keys) ? body.keys.map((v) => String(v)) : undefined;
+    return service.syncInheritance(req.params.botId, keys);
   });
 
   app.get<{ Params: BotParams; Querystring: { includeKey?: string; keys?: string } }>(

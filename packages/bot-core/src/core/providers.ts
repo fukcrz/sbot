@@ -21,7 +21,6 @@ export function createProviders(core: Core) {
       bot.providers = bot.providers.filter((item) => item.id !== providerId);
       if (modelRefs.has(bot.modelRef)) bot.modelRef = "";
       bot.links = bot.links.filter((key) => key !== providerKey(providerId));
-      bot.overrides = bot.overrides.filter((key) => key !== providerKey(providerId));
       return provider;
     },
 
@@ -74,7 +73,7 @@ export function createProviders(core: Core) {
       core.emitDefinition(botId, "providers");
       core.emitDefinition(botId, "models");
       core.emitBotUpdated(botId);
-      await core.syncDescendantsUnlocked(botId);
+      await core.notifyInheritChangeUnlocked(botId);
     },
 
     async afterProvidersChanged(botId: string): Promise<void> {
@@ -130,7 +129,6 @@ export function createProviders(core: Core) {
         if (req.api !== undefined) provider.api = req.api;
         if (req.baseUrl !== undefined) provider.baseUrl = req.baseUrl.trim();
         if (req.headers !== undefined) provider.headers = req.headers;
-        core.markOverride(bot, providerKey(provider.id));
         writeBotJson(core.botDirOf(botId), bot);
         await core.afterProvidersChangedUnlocked(botId);
         core.bus.emit({ type: "provider.updated", botId, provider: core.providerView(bot, provider) });
@@ -167,7 +165,6 @@ export function createProviders(core: Core) {
           }
         }
       }
-      core.markOverride(bot, providerKey(provider.id));
     },
 
     async setProviderAuth(botId: string, providerId: string, authMethod: ProviderAuthMethod): Promise<ProviderView> {
@@ -191,7 +188,6 @@ export function createProviders(core: Core) {
         const bot = core.readBot(botId);
         const provider = core.findProvider(bot, providerId);
         provider.apiKey = apiKey.trim();
-        core.markOverride(bot, providerKey(providerId));
         writeBotJson(core.botDirOf(botId), bot);
         await core.afterProvidersChangedUnlocked(botId);
         const view = core.providerView(bot, provider);
@@ -241,7 +237,6 @@ export function createProviders(core: Core) {
         };
         if (provider.models.some((item) => item.id === model.id)) throw conflict(`模型已存在：${model.id}`);
         provider.models.push(model);
-        core.markOverride(bot, providerKey(providerId));
         writeBotJson(core.botDirOf(botId), bot);
         await core.afterProvidersChangedUnlocked(botId);
         const view = core.providerView(core.readBot(botId), provider);
@@ -263,7 +258,6 @@ export function createProviders(core: Core) {
         if (input.maxTokens !== undefined) model.maxTokens = input.maxTokens;
         else delete model.maxTokens;
         model.inputModalities = [...input.inputModalities];
-        core.markOverride(bot, providerKey(providerId));
         writeBotJson(core.botDirOf(botId), bot);
         await core.afterProvidersChangedUnlocked(botId);
         const view = core.providerView(core.readBot(botId), provider);
@@ -277,7 +271,6 @@ export function createProviders(core: Core) {
         const bot = core.readBot(botId);
         const provider = core.findProvider(bot, providerId);
         core.removeModel(bot, providerId, modelId);
-        core.markOverride(bot, providerKey(providerId));
         writeBotJson(core.botDirOf(botId), bot);
         await core.afterProvidersChangedUnlocked(botId);
         const view = core.providerView(core.readBot(botId), provider);
