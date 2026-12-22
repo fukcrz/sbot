@@ -60,7 +60,6 @@ npm run release:prepare -- 0.1.1 push  # 更新版本号、提交 chore(release)
 | `SBOT_STATIC_DIR` | `packages/web/dist` | 前端构建产物目录，不存在时不托管静态页；打包态由桌面端指向随包 `web` |
 | `SBOT_LOG_LEVEL` | `info` | 后端日志级别（Fastify/pino） |
 | `SBOT_VERSION` | `0.1.0` | 后端健康检查与日志使用的版本号；桌面端传入 `app.getVersion()` |
-| `SBOT_KNOWLEDGE_DIR` | `packages/bot-core/knowledge` | 内置说明文档目录；打包态由桌面端指向随包 `knowledge` |
 
 默认端口为 `7268`（Vite 开发端口 `7269`，两者相邻）；`SBOT_PORT` 仍可覆盖后端默认端口。升级兼容：旧版本默认端口 `37459` 的 `servers.json` 记录在启动时自动迁移到 `http://127.0.0.1:7268`（指向当前本机自身的重复条目并入「本机服务」，其余服务器配置保留）；本机服务自身不落盘 URL（客户端用当前 origin），无需迁移。
 
