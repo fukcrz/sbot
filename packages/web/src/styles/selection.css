@@ -10,6 +10,7 @@ input,
 textarea,
 [contenteditable="true"],
 .fileView,
+.peerPop,
 #messages {
   -webkit-user-select: text;
   user-select: text;

@@ -1,8 +1,8 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Icon, type IconName } from "../../components/Icon";
 import { Avatar } from "../../components/Avatar";
 import { Markdown } from "./Markdown";
-import { formatDateTime, isTextFileName } from "../../lib/utils";
+import { formatDateTime, isTextFileName, plainText } from "../../lib/utils";
 import type {
   Attachment,
   Bot,
@@ -279,6 +279,81 @@ function WakeNote({ wake, text }: { wake: string; text: string }) {
   );
 }
 
+/** 来自其他 Bot 的消息：默认单行预览，全文在浮层里展开，浮层不占消息流高度 */
+function PeerMessage({ wake, text }: { wake: string; text: string }) {
+  const [open, setOpen] = useState(false);
+  const rowRef = useRef<HTMLButtonElement>(null);
+  const popRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const pop = popRef.current;
+    if (!open || !pop) return;
+    // 浮层贴着预览行摆放：下方放不下就翻到上方，宽度不超出视口
+    const place = () => {
+      const row = rowRef.current;
+      if (!row) return;
+      const rect = row.getBoundingClientRect();
+      const margin = 12;
+      const gap = 6;
+      pop.style.width = `${Math.min(Math.max(rect.width, 320), window.innerWidth - margin * 2)}px`;
+      const below = window.innerHeight - rect.bottom - gap - margin;
+      const above = rect.top - gap - margin;
+      pop.style.maxHeight = `${Math.max(120, Math.min(480, Math.max(below, above)))}px`;
+      const up = pop.offsetHeight > below && above > below;
+      pop.style.top = up
+        ? `${Math.max(margin, rect.top - gap - pop.offsetHeight)}px`
+        : `${rect.bottom + gap}px`;
+      pop.style.left = `${Math.max(margin, Math.min(rect.left, window.innerWidth - pop.offsetWidth - margin))}px`;
+    };
+    const close = () => pop.hidePopover();
+    // 浮层位置固定，列表滚动或窗口变化时直接收起，避免与预览行错位；浮层自身滚动不算
+    const onScroll = (e: Event) => {
+      if (e.target === pop || pop.contains(e.target as Node)) return;
+      close();
+    };
+    pop.showPopover();
+    place();
+    window.addEventListener("scroll", onScroll, true);
+    window.addEventListener("resize", close);
+    return () => {
+      window.removeEventListener("scroll", onScroll, true);
+      window.removeEventListener("resize", close);
+      if (pop.matches(":popover-open")) pop.hidePopover();
+    };
+  }, [open]);
+
+  return (
+    <>
+      <button
+        type="button"
+        ref={rowRef}
+        className="peerRow"
+        aria-expanded={open}
+        onClick={() => setOpen(true)}
+      >
+        <Icon name="messages-square" />
+        <span className="peerWho">{wake}</span>
+        <span className="peerPreview">{plainText(text)}</span>
+        <Icon name={open ? "chevron-down" : "chevron-right"} />
+      </button>
+      {open && (
+        <div
+          ref={popRef}
+          className="peerPop"
+          popover="auto"
+          onToggle={(e) => setOpen(e.newState === "open")}
+        >
+          <div className="peerHead">
+            <Icon name="messages-square" />
+            <span>{wake}</span>
+          </div>
+          <Markdown text={text} />
+        </div>
+      )}
+    </>
+  );
+}
+
 export interface MessageItemProps {
   message: MessageView;
   index: number;
@@ -377,16 +452,14 @@ export function MessageItem({
             )}
             <div className="msgRow">
               <div className="bubbleRow">
-                {peerMessage && (
-                  <div className="peerHead">
-                    <Icon name="messages-square" />
-                    <span>{wake}</span>
+                {peerMessage ? (
+                  <PeerMessage wake={wake} text={m.text} />
+                ) : (
+                  <div className="bubble">
+                    {m.quote && <QuoteBlock quote={m.quote} />}
+                    {m.role === "user" ? m.text : <Markdown text={m.text} />}
                   </div>
                 )}
-                <div className={peerMessage ? "bubble peer" : "bubble"}>
-                  {m.quote && <QuoteBlock quote={m.quote} />}
-                  {m.role === "user" ? m.text : <Markdown text={m.text} />}
-                </div>
                 {chat && tools}
               </div>
             </div>

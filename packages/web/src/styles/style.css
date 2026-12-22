@@ -2444,23 +2444,66 @@ footer {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-/* 来自其他 Bot 的消息：与当前 Bot 的回复气泡区分 */
-.peerHead {
+/* 来自其他 Bot 的消息：默认单行预览，点击在浮层里看全文（浮层不占消息流高度） */
+.peerRow {
   display: flex;
   align-items: center;
-  gap: 5px;
-  margin-bottom: 6px;
+  gap: 8px;
+  max-width: 100%;
+  min-height: 40px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  font-size: var(--text);
+  text-align: left;
+}
+.peerRow > svg {
+  width: 15px;
+  height: 15px;
+  color: var(--muted);
+}
+.peerRow .peerWho {
+  flex: none;
   color: var(--muted);
   font-size: 12px;
 }
-.peerHead svg {
+.peerRow .peerPreview {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+@media (hover: hover) and (pointer: fine) {
+  .peerRow:hover {
+    background: var(--hover);
+  }
+}
+.peerPop {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  padding: 12px 14px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--stroke);
+  border-radius: 14px;
+  background: var(--card);
+  box-shadow: 0 14px 38px #0008;
+  font-size: var(--text);
+  line-height: 1.55;
+}
+.peerPop .peerHead {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-bottom: 8px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.peerPop .peerHead svg {
   width: 14px;
   height: 14px;
-  flex: none;
-}
-.bubble.peer {
-  background: transparent;
-  border: 1px solid var(--line);
 }
 .loadMoreRow {
   margin-bottom: 16px;
