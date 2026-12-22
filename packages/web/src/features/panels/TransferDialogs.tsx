@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type { SelectOption, Shape } from "../../types";
 import type { TransferItem } from "../../lib/inherit";
 import { exportItems } from "../../lib/inherit";
+import { readArchiveManifest } from "../../lib/archive";
 import { useAppStore, currentBot } from "../../store/appStore";
 import { errorText, serverRef } from "../../store/helpers";
 import * as api from "../../api/client";
@@ -35,10 +36,10 @@ export function ImportFromBotDialog() {
     let cancelled = false;
     setLoading(true);
     void api
-      .exportBot(serverRef(source.server), source.bot.id, { includeKey: true })
-      .then((definition) => {
+      .exportBotArchive(serverRef(source.server), source.bot.id, { includeKey: true })
+      .then((archive) => {
         if (cancelled) return;
-        const next = exportItems(definition);
+        const next = exportItems(readArchiveManifest(archive));
         setItems(next);
         setSelected(next.map((item) => item.key));
       })

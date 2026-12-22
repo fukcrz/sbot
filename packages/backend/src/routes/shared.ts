@@ -65,9 +65,12 @@ export function parseKeys(value: unknown): string[] | undefined {
   return undefined;
 }
 
-export async function readMultipart(req: FastifyRequest): Promise<UploadFileInput[]> {
+export async function readMultipartForm(
+  req: FastifyRequest,
+): Promise<{ files: UploadFileInput[]; fields: Record<string, string> }> {
   if (!req.isMultipart()) throw badRequest("需要 multipart/form-data 上传", "UNSUPPORTED_MEDIA_TYPE");
   const files: UploadFileInput[] = [];
+  const fields: Record<string, string> = {};
   try {
     for await (const part of req.parts()) {
       if (part.type === "file") {
@@ -75,6 +78,8 @@ export async function readMultipart(req: FastifyRequest): Promise<UploadFileInpu
         if (data.length === 0) continue;
         const name = part.filename && part.filename.trim().length > 0 ? part.filename.trim() : `upload-${files.length + 1}`;
         files.push({ name, data, mime: part.mimetype });
+      } else {
+        fields[part.fieldname] = String(part.value ?? "");
       }
     }
   } catch (err) {
@@ -84,6 +89,11 @@ export async function readMultipart(req: FastifyRequest): Promise<UploadFileInpu
     }
     throw err;
   }
+  return { files, fields };
+}
+
+export async function readMultipart(req: FastifyRequest): Promise<UploadFileInput[]> {
+  const { files } = await readMultipartForm(req);
   if (files.length === 0) throw badRequest("没有收到文件（字段名应为 file）", "BAD_REQUEST");
   return files;
 }

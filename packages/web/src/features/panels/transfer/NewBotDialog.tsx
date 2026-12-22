@@ -57,7 +57,7 @@ export function NewBotDialog({
       mode,
       currentSource,
       selected,
-      pendingImport: importSelection.pendingImport,
+      pendingArchive: importSelection.pendingArchive,
       importSelected: importSelection.importSelected,
     });
 

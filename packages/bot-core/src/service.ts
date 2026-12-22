@@ -5,13 +5,12 @@
 import type {
   AnswerQuestionRequest,
   Attachment,
-  BotDefinitionExport,
   BotSummary,
   CompactionThresholds,
   CreateBotRequest,
   CreateProviderRequest,
   Heartbeat,
-  ImportDefinitionRequest,
+  ImportArchiveOptions,
   ImportDefinitionResult,
   InheritanceView,
   LoginStartResponse,
@@ -67,6 +66,15 @@ export interface SbotService {
   listBots(): BotSummary[];
   getBot(botId: string): BotSummary;
   createBot(req: CreateBotRequest): Promise<BotSummary>;
+  /** 从  压缩包创建新 Bot（按选中项写入规则、记忆、供应商与 Skill） */
+  createBotFromArchive(req: {
+    name: string;
+    role: string;
+    color: string;
+    shape: string;
+    archive: Buffer;
+    keys: string[];
+  }): Promise<BotSummary>;
   updateBotProfile(botId: string, req: UpdateBotProfileRequest): Promise<BotSummary>;
   deleteBot(botId: string): Promise<void>;
 
@@ -111,9 +119,10 @@ export interface SbotService {
   saveInheritance(botId: string, req: SaveInheritanceRequest): Promise<InheritanceView>;
   /** 向该 Bot 发一条从父级同步继承项的内部通知（由 Bot 自己派 Worker 执行） */
   syncInheritance(botId: string, keys?: string[]): Promise<InheritanceView>;
-  exportBot(botId: string, options: { includeKey?: boolean; keys?: string[] }): Promise<BotDefinitionExport>;
-  /** 把其他 Bot 的定义项（来自其导出）并入指定 Bot；同名供应商 / Skill 以来源内容替换 */
-  importDefinition(botId: string, req: ImportDefinitionRequest): Promise<ImportDefinitionResult>;
+  /** 导出  压缩包字节（manifest.json + AGENTS.md + memory/ + skills/） */
+  exportBot(botId: string, options: { includeKey?: boolean; keys?: string[] }): Promise<Buffer>;
+  /** 把压缩包内选中的定义项并入指定 Bot；同名供应商 / Skill 以来源内容替换，记忆逐文件合并 */
+  importDefinition(botId: string, archive: Buffer, options: ImportArchiveOptions): Promise<ImportDefinitionResult>;
 
   // ---- 对话 ----
   listMessages(botId: string, options: { before?: string; limit?: number }): Promise<MessagesPage>;

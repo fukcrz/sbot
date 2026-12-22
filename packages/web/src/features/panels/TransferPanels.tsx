@@ -207,7 +207,7 @@ export function TransferPanel() {
         </span>
       </div>
       <div className="transferExportNote">
-        对话、记忆和 Routine 不会包含在导出中。
+        对话和 Routine 不会包含在导出中。
       </div>
       <div className="transferChoices" id="transferExportChoices">
         <TransferChoices

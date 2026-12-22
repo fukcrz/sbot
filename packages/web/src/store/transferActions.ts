@@ -122,16 +122,18 @@ export function createTransferActions(env: BotEnv) {
         return false;
       }
       try {
-        const definition = await api.exportBot(serverRef(sourceServer), sourceBotId, {
+        const archive = await api.exportBotArchive(serverRef(sourceServer), sourceBotId, {
           includeKey: true,
         });
         const sourceBot = findBot(get(), sourceServerId, sourceBotId);
-        const result = await api.importDefinition(serverRef(c.server), c.bot.id, {
-          definition,
-          keys,
-          ...(sourceBot
-            ? { applyModel: { modelRef: sourceBot.modelRef, thinking: sourceBot.thinking } }
-            : {}),
+        const result = await api.importArchive(serverRef(c.server), c.bot.id, {
+          archive: new Blob([archive], { type: "application/zip" }),
+          options: {
+            keys,
+            ...(sourceBot
+              ? { applyModel: { modelRef: sourceBot.modelRef, thinking: sourceBot.thinking } }
+              : {}),
+          },
         });
         set((s) => {
           const bot = findBot(s, c.serverId, c.bot.id);
@@ -140,6 +142,7 @@ export function createTransferActions(env: BotEnv) {
           bot.providersLoaded = true;
           bot.skills = result.skills;
           bot.skillsLoaded = true;
+          bot.memoryLoaded = false;
           bot.defs = {};
           delete s.definitionItems[itemKey(c.serverId, c.bot.id)];
         });
@@ -163,19 +166,17 @@ export function createTransferActions(env: BotEnv) {
       const deselected = new Set(draft.deselected);
       const keys = items.map((item) => item.key).filter((key) => !deselected.has(key));
       try {
-        const definition = await api.exportBot(serverRef(located.server), botId, {
+        const archive = await api.exportBotArchive(serverRef(located.server), botId, {
           includeKey: draft.includeKey,
           keys,
         });
-        const blob = new Blob([JSON.stringify(definition, null, 2)], {
-          type: "application/json",
-        });
+        const blob = new Blob([archive], { type: "application/zip" });
         const anchor = document.createElement("a");
         anchor.href = URL.createObjectURL(blob);
-        anchor.download = `${definition.name || located.bot.name}.sbot.json`;
+        anchor.download = `${located.bot.name}.sbot.zip`;
         anchor.click();
         setTimeout(() => URL.revokeObjectURL(anchor.href), 1000);
-        get().showToast("已导出 Bot 定义");
+        get().showToast("已导出 Bot 压缩包");
       } catch (error) {
         fail(error);
       }

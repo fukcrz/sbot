@@ -13,6 +13,11 @@ const groupDefs = [
     match: (key: string) => key === "rules",
   },
   {
+    id: "memory",
+    title: "记忆",
+    match: (key: string) => key === "memory",
+  },
+  {
     id: "providers",
     title: "供应商",
     match: (key: string) => key.startsWith("providers:"),

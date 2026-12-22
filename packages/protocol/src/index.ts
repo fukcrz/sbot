@@ -134,7 +134,7 @@ export interface BotSummary {
   };
 }
 
-export type CreateBotMode = "blank" | "copy" | "inherit" | "import";
+export type CreateBotMode = "blank" | "copy" | "inherit";
 
 /** 供应商定义：导出、导入与跨 Bot 复用的通用形状 */
 export interface ProviderDefinition {
@@ -149,34 +149,32 @@ export interface ProviderDefinition {
   models: ProviderModel[];
 }
 
-/** Skill 定义：导出、导入与跨 Bot 复用的通用形状 */
-export interface SkillDefinition {
+/** Skill 元数据；文件内容在压缩包 `skills/<id>/` 目录中 */
+export interface SkillArchiveMeta {
   id: string;
   name: string;
   description: string;
-  files: Record<string, string>;
 }
 
-export interface BotDefinitionExport {
-  format: "sbot-bot-definition";
+/**
+ * Bot 压缩包 `.sbot.zip` 的 manifest.json 形状。
+ * 包内：manifest.json、AGENTS.md、`memory/...`、`skills/<id>/...`（原始文件）。
+ * 条目 key 与继承/导出同源：`rules`、`memory`、`providers:<id>`、`skills:<id>`。
+ */
+export interface BotArchiveManifest {
+  format: "sbot-bot-archive";
   version: 1;
   name: string;
   role: string;
   color: string;
   shape: Shape;
-  rules: string;
+  keys: string[];
   providers: ProviderDefinition[];
-  skills: SkillDefinition[];
-  memory: MemoryFileView[];
+  skills: SkillArchiveMeta[];
 }
 
-/**
- * 把其他 Bot 的定义项并入当前 Bot。
- * `definition` 由来源服务器的 export 接口取得（跨服务器因此可用），
- * `keys` 与继承/导出同源：`rules`、`providers:<id>`、`skills:<id>`。
- */
-export interface ImportDefinitionRequest {
-  definition: BotDefinitionExport;
+/** 把其他 Bot 的压缩包内容并入当前 Bot 时选中的项 */
+export interface ImportArchiveOptions {
   keys: string[];
   /** 带入来源的主模型与思考等级；对应模型不存在时主模型置空 */
   applyModel?: { modelRef: string; thinking: ThinkingLevel };
@@ -198,8 +196,6 @@ export interface CreateBotRequest {
   sourceBotId?: string;
   /** mode=copy|inherit 时选中的继承项 key；空表示全部 */
   selectedKeys?: string[];
-  /** mode=import */
-  definition?: BotDefinitionExport;
 }
 
 export interface UpdateBotProfileRequest {

@@ -3,13 +3,12 @@ import type { BotRuntime } from "@sbot/runtime";
 import type {
   AnswerQuestionRequest,
   Attachment,
-  BotDefinitionExport,
   BotSummary,
   CompactionThresholds,
   CreateBotRequest,
   CreateProviderRequest,
   Heartbeat,
-  ImportDefinitionRequest,
+  ImportArchiveOptions,
   ImportDefinitionResult,
   InheritanceView,
   LoginAction,
@@ -71,6 +70,17 @@ export class BotCoreService implements SbotService, CoreHost, TaskHost {
 
   createBot(req: CreateBotRequest): Promise<BotSummary> {
     return this.core.createBot(req);
+  }
+
+  createBotFromArchive(req: {
+    name: string;
+    role: string;
+    color: string;
+    shape: string;
+    archive: Buffer;
+    keys: string[];
+  }): Promise<BotSummary> {
+    return this.core.createBotFromArchive(req);
   }
 
   updateBotProfile(botId: string, req: UpdateBotProfileRequest): Promise<BotSummary> {
@@ -181,12 +191,12 @@ export class BotCoreService implements SbotService, CoreHost, TaskHost {
     return this.core.syncInheritance(botId, keys);
   }
 
-  exportBot(botId: string, options: { includeKey?: boolean; keys?: string[] }): Promise<BotDefinitionExport> {
+  exportBot(botId: string, options: { includeKey?: boolean; keys?: string[] }): Promise<Buffer> {
     return this.core.exportBot(botId, options);
   }
 
-  importDefinition(botId: string, req: ImportDefinitionRequest): Promise<ImportDefinitionResult> {
-    return this.core.importDefinition(botId, req);
+  importDefinition(botId: string, archive: Buffer, options: ImportArchiveOptions): Promise<ImportDefinitionResult> {
+    return this.core.importDefinition(botId, archive, options);
   }
 
   listMessages(botId: string, options: { before?: string; limit?: number }): Promise<MessagesPage> {

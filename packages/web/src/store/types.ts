@@ -195,6 +195,17 @@ export interface AppState {
     serverId: string,
     request: CreateBotRequest,
   ) => Promise<BotSummary | undefined>;
+  createBotFromArchiveOnServer: (
+    serverId: string,
+    input: {
+      name: string;
+      role: string;
+      color: string;
+      shape: string;
+      archive: Blob;
+      keys: string[];
+    },
+  ) => Promise<BotSummary | undefined>;
   updateProfile: (botId: string, fields: ProfileFields) => Promise<void>;
   deleteBot: (botId: string) => Promise<void>;
 

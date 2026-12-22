@@ -11,6 +11,7 @@ import {
   THINKING_LEVELS,
   USAGE_RANGES,
   objectBody,
+  readMultipartForm,
   requireString,
   type BotParams,
   type DefinitionParams,
@@ -24,7 +25,6 @@ const CREATE_BOT_BODY = objectBody({
   mode: { type: "string" },
   sourceBotId: { type: "string" },
   selectedKeys: { type: "array" },
-  definition: { type: "object", additionalProperties: true },
 });
 
 const UPDATE_PROFILE_BODY = objectBody({
@@ -52,6 +52,35 @@ export function registerBotRoutes(app: FastifyInstance, service: SbotService): v
       return bot;
     },
   );
+
+  // 从 `.sbot.zip` 压缩包创建新 Bot：multipart（file=压缩包，name/role/color/shape，keys=JSON 数组）
+  app.post("/api/bots/import", async (req) => {
+    const { files, fields } = await readMultipartForm(req);
+    const archive = files[0]?.data;
+    if (!archive) throw badRequest("缺少压缩包文件（字段名应为 file）", "BAD_REQUEST");
+    let keys: string[] = [];
+    if (fields.keys) {
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(fields.keys);
+      } catch {
+        throw badRequest("keys 不是有效的 JSON");
+      }
+      if (!Array.isArray(parsed)) throw badRequest("keys 必须是数组");
+      keys = parsed.map((item) => String(item));
+    }
+    if (keys.length === 0) throw badRequest("未选择任何可导入内容", "nothing_selected");
+    const bot = await service.createBotFromArchive({
+      name: fields.name ?? "",
+      role: fields.role ?? "",
+      color: fields.color ?? "",
+      shape: fields.shape ?? "",
+      archive,
+      keys,
+    });
+    req.log.info({ botId: bot.id, mode: "import", bytes: archive.length }, "bot created");
+    return bot;
+  });
 
   app.get<{ Params: BotParams }>("/api/bots/:botId", async (req) => service.getBot(req.params.botId));
 

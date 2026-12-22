@@ -1,8 +1,4 @@
-import type {
-  BotDefinitionExport,
-  BotSummary,
-  Shape,
-} from "../../../types";
+import type { BotSummary, Shape } from "../../../types";
 import type { AppState } from "../../../store/types";
 
 export interface NewBotDraft {
@@ -20,7 +16,7 @@ export interface CreateBotParams {
   mode: "blank" | "copy" | "inherit" | "import";
   currentSource: { id: string } | null;
   selected: string[];
-  pendingImport: BotDefinitionExport | null;
+  pendingArchive: File | null;
   importSelected: string[];
 }
 
@@ -33,7 +29,7 @@ export async function createBotFromDraft({
   mode,
   currentSource,
   selected,
-  pendingImport,
+  pendingArchive,
   importSelected,
 }: CreateBotParams): Promise<boolean> {
   const name = draft.name.trim();
@@ -66,31 +62,18 @@ export async function createBotFromDraft({
       selectedKeys: selected,
     });
   } else {
-    if (!pendingImport) {
-      store.showToast("请先选择有效的 Bot 文件");
+    if (!pendingArchive) {
+      store.showToast("请先选择有效的 Bot 压缩包");
       return false;
     }
-    const chosen = new Set(importSelected);
-    const definition: BotDefinitionExport = {
-      format: "sbot-bot-definition",
-      version: 1,
-      name: pendingImport.name || name,
-      role: pendingImport.role || "",
-      color: pendingImport.color || draft.color,
-      shape: pendingImport.shape || draft.shape,
-      rules: chosen.has("rules") ? pendingImport.rules || "" : "",
-      providers: (pendingImport.providers || []).filter((provider) =>
-        chosen.has(`providers:${provider.id}`),
-      ),
-      skills: (pendingImport.skills || []).filter((skill) =>
-        chosen.has(`skills:${skill.id}`),
-      ),
-      memory: [],
-    };
-    created = await store.createBotOnServer(target, {
+    if (importSelected.length === 0) {
+      store.showToast("请选择要导入的内容");
+      return false;
+    }
+    created = await store.createBotFromArchiveOnServer(target, {
       ...base,
-      mode: "import",
-      definition,
+      archive: pendingArchive,
+      keys: importSelected,
     });
   }
   if (!created) return false;

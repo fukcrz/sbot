@@ -9,6 +9,22 @@ import * as api from "../api/client";
 export function createBotProfileActions(env: BotEnv) {
   const { set, get, fail, ctx } = env;
 
+  /** 新建 Bot 成功后的客户端登记：入列表、切到该 Bot、关弹窗 */
+  const registerCreatedBot = (serverId: string, summary: BotSummary): BotSummary => {
+    set((s) => {
+      const srv = findServer(s, serverId);
+      if (!srv) return;
+      const existing = srv.bots.find((b) => b.id === summary.id);
+      if (existing) mergeSummary(existing, summary);
+      else srv.bots.push(newBot(summary));
+      srv.active = summary.id;
+      s.currentServerId = serverId;
+    });
+    get().closeModal();
+    get().selectBot(summary.id);
+    return summary;
+  };
+
   return {
     createBotOnServer: async (
       serverId: string,
@@ -21,18 +37,25 @@ export function createBotProfileActions(env: BotEnv) {
       }
       try {
         const summary = await api.createBot(serverRef(server), request);
-        set((s) => {
-          const srv = findServer(s, serverId);
-          if (!srv) return;
-          const existing = srv.bots.find((b) => b.id === summary.id);
-          if (existing) mergeSummary(existing, summary);
-          else srv.bots.push(newBot(summary));
-          srv.active = summary.id;
-          s.currentServerId = serverId;
-        });
-        get().closeModal();
-        get().selectBot(summary.id);
-        return summary;
+        return registerCreatedBot(serverId, summary);
+      } catch (error) {
+        fail(error);
+        return undefined;
+      }
+    },
+
+    createBotFromArchiveOnServer: async (
+      serverId: string,
+      input: Parameters<typeof api.createBotFromArchive>[1],
+    ): Promise<BotSummary | undefined> => {
+      const server = findServer(get(), serverId);
+      if (!server) {
+        get().showToast("请选择服务器");
+        return undefined;
+      }
+      try {
+        const summary = await api.createBotFromArchive(serverRef(server), input);
+        return registerCreatedBot(serverId, summary);
       } catch (error) {
         fail(error);
         return undefined;

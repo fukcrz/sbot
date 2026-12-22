@@ -3,8 +3,8 @@ import type {
   AddServerRequest,
   AnswerQuestionRequest,
   Attachment,
-  BotDefinitionExport,
-  ClientPrefs,
+  ImportArchiveOptions,
+  ImportDefinitionResult,
   BotSummary,
   CompactionThresholds,
   CreateBotRequest,
@@ -12,8 +12,7 @@ import type {
   Heartbeat,
   FetchedProviderModel,
   FrpView,
-  ImportDefinitionRequest,
-  ImportDefinitionResult,
+  ClientPrefs,
   InheritanceView,
   LoginStartResponse,
   MemoryFileView,
@@ -77,11 +76,11 @@ type FetchInit = Omit<RequestInit, "body"> & {
 
 const REQUEST_TIMEOUT_MS = 30_000;
 
-export async function apiFetch<T>(
+async function requestFetch(
   server: ServerRef,
   path: string,
   init: FetchInit = {},
-): Promise<T> {
+): Promise<Response> {
   const { json, form, headers: rawHeaders, ...rest } = init;
   const headers = new Headers(rawHeaders);
   headers.set("X-Sbot-Client", clientKind());
@@ -117,6 +116,15 @@ export async function apiFetch<T>(
     }
     throw new ApiError(response.status, message, code);
   }
+  return response;
+}
+
+export async function apiFetch<T>(
+  server: ServerRef,
+  path: string,
+  init: FetchInit = {},
+): Promise<T> {
+  const response = await requestFetch(server, path, init);
   if (response.status === 204) return undefined as T;
   const text = await response.text();
   if (!text) return undefined as T;
@@ -125,6 +133,15 @@ export async function apiFetch<T>(
   } catch {
     throw new ApiError(response.status, "服务器响应格式错误");
   }
+}
+
+async function apiFetchBytes(
+  server: ServerRef,
+  path: string,
+  init: FetchInit = {},
+): Promise<ArrayBuffer> {
+  const response = await requestFetch(server, path, init);
+  return response.arrayBuffer();
 }
 
 export async function listBots(server: ServerRef): Promise<BotSummary[]> {
@@ -418,31 +435,55 @@ export async function syncInheritance(
   });
 }
 
-export async function exportBot(
+/** 导出 Bot 压缩包 `.sbot.zip` 字节 */
+export async function exportBotArchive(
   server: ServerRef,
   botId: string,
   options: { includeKey?: boolean; keys?: string[] },
-): Promise<BotDefinitionExport> {
+): Promise<ArrayBuffer> {
   const params = new URLSearchParams();
   params.set("includeKey", options.includeKey === false ? "0" : "1");
   if (options.keys) params.set("keys", options.keys.join(","));
   const query = params.toString();
-  return apiFetch(
+  return apiFetchBytes(
     server,
     `${Routes.exportBot(botId)}${query ? `?${query}` : ""}`,
   );
 }
 
-/** 把其他 Bot 的定义并入当前 Bot；同名供应商 / Skill 以来源内容替换 */
-export async function importDefinition(
+/** 从压缩包创建新 Bot（multipart：file=压缩包，name/role/color/shape，keys） */
+export async function createBotFromArchive(
+  server: ServerRef,
+  input: {
+    name: string;
+    role: string;
+    color: string;
+    shape: string;
+    archive: Blob;
+    keys: string[];
+  },
+): Promise<BotSummary> {
+  const form = new FormData();
+  form.append("file", input.archive, "bot.sbot.zip");
+  form.append("name", input.name);
+  form.append("role", input.role);
+  form.append("color", input.color);
+  form.append("shape", input.shape);
+  form.append("keys", JSON.stringify(input.keys));
+  return apiFetch(server, `${Routes.bots}/import`, { method: "POST", form });
+}
+
+/** 把压缩包内选中的定义项并入当前 Bot；同名供应商 / Skill 以来源内容替换，记忆逐文件合并 */
+export async function importArchive(
   server: ServerRef,
   botId: string,
-  request: ImportDefinitionRequest,
+  input: { archive: Blob; options: ImportArchiveOptions },
 ): Promise<ImportDefinitionResult> {
-  return apiFetch(server, Routes.importDefinition(botId), {
-    method: "POST",
-    json: request,
-  });
+  const form = new FormData();
+  form.append("file", input.archive, "bot.sbot.zip");
+  form.append("keys", JSON.stringify(input.options.keys));
+  if (input.options.applyModel) form.append("applyModel", JSON.stringify(input.options.applyModel));
+  return apiFetch(server, Routes.importDefinition(botId), { method: "POST", form });
 }
 
 export async function listMessages(

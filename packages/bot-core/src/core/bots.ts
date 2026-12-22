@@ -3,9 +3,28 @@ import fs from "node:fs";
 import type { BotSummary, CreateBotRequest, UpdateBotProfileRequest } from "@sbot/protocol";
 import { defaultBot, initBotFiles, SHAPES, writeBotJson, type StoredBot } from "../botData.ts";
 import { badRequest, errMessage, logJson, newId } from "../util.ts";
+import { decodeBotArchive } from "./archive.ts";
 import type { Core } from "./types.ts";
 
 export function createBots(core: Core) {
+  /** 新建 Bot 目录初始化后的共同收尾：写定义、打开运行时、算指纹、广播 */
+  const openNewBot = async (botId: string, dir: string, bot: StoredBot): Promise<BotSummary> => {
+    writeBotJson(dir, bot);
+    try {
+      await core.openBot(botId);
+    } catch (error) {
+      fs.rmSync(dir, { recursive: true, force: true });
+      throw error;
+    }
+    // 初始化可继承项指纹（无子 Bot，不会产生通知）
+    await core.notifyInheritChangeUnlocked(botId);
+    const updated = core.readBot(botId);
+    const summary = core.summaryOf(updated);
+    core.bus.emit({ type: "bot.created", bot: summary });
+    core.emitDefinition(botId, "inheritance");
+    return summary;
+  };
+
   return {
     listBots(): BotSummary[] {
       return core.allBotIds()
@@ -31,7 +50,7 @@ export function createBots(core: Core) {
         if (name === "") throw badRequest("Bot 名称不能为空");
         core.validateBotBase({ color: req.color, shape: req.shape });
         const mode = req.mode ?? "blank";
-        if (!["blank", "copy", "inherit", "import"].includes(mode)) throw badRequest(`不支持的创建方式：${String(mode)}`);
+        if (!["blank", "copy", "inherit"].includes(mode)) throw badRequest(`不支持的创建方式：${String(mode)}`);
         const botId = newId("bot_");
         const dir = core.botDirOf(botId);
         let bot = defaultBot(botId, { name, role: req.role ?? "", color: req.color, shape: req.shape });
@@ -52,24 +71,31 @@ export function createBots(core: Core) {
             bot.parentId = source!.id;
             bot.links = [...selectedKeys];
           }
-        } else if (mode === "import") {
-          if (!req.definition) throw badRequest("缺少导入定义", "definition_required");
-          core.applyImportDefinition(botId, bot, req.definition);
         }
-        writeBotJson(dir, bot);
-        try {
-          await core.openBot(botId);
-        } catch (error) {
-          fs.rmSync(dir, { recursive: true, force: true });
-          throw error;
-        }
-        // 初始化可继承项指纹（无子 Bot，不会产生通知）
-        await core.notifyInheritChangeUnlocked(botId);
-        bot = core.readBot(botId);
-        const summary = core.summaryOf(bot);
-        core.bus.emit({ type: "bot.created", bot: summary });
-        core.emitDefinition(botId, "inheritance");
-        return summary;
+        return openNewBot(botId, dir, bot);
+      });
+    },
+
+    /** 从 `.sbot.zip` 压缩包创建新 Bot：按选中项写入规则、记忆、供应商与 Skill */
+    async createBotFromArchive(req: {
+      name: string;
+      role: string;
+      color: string;
+      shape: string;
+      archive: Buffer;
+      keys: string[];
+    }): Promise<BotSummary> {
+      return core.withDefsLock(async () => {
+        const name = (req.name ?? "").trim();
+        if (name === "") throw badRequest("Bot 名称不能为空");
+        core.validateBotBase({ color: req.color, shape: req.shape });
+        const archive = decodeBotArchive(req.archive);
+        const botId = newId("bot_");
+        const dir = core.botDirOf(botId);
+        const bot = defaultBot(botId, { name, role: req.role ?? "", color: req.color, shape: req.shape as StoredBot["shape"] });
+        initBotFiles(dir);
+        core.applyImportArchive(botId, bot, archive, req.keys);
+        return openNewBot(botId, dir, bot);
       });
     },
 

@@ -41,11 +41,11 @@ export function TransferImportSection({
           <input
             id="transferFile"
             type="file"
-            accept=".json,.sbot.json,application/json"
+            accept=".zip,.sbot.zip,application/zip"
             onChange={(e) => void readImportFile(e.target.files?.[0])}
           />
           <span className="transferFileIcon">
-            <Icon name="file-json" />
+            <Icon name="archive" />
           </span>
           <span className="transferFileText">
             <strong>{importFile.name}</strong>
@@ -57,7 +57,7 @@ export function TransferImportSection({
         </label>
       </div>
       <div id="transferImportChoices">
-        {selection.pendingImport && (
+        {selection.pendingManifest && (
           <TransferChoices
             items={selection.exportItemsState}
             selected={selection.importSelected}

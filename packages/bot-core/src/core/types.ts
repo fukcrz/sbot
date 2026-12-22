@@ -3,13 +3,12 @@ import type { BotRuntime, ResumeResult, RuntimeEvent, RuntimeProviderInput } fro
 import type {
   AnswerQuestionRequest,
   Attachment,
-  BotDefinitionExport,
   BotSummary,
   CompactionThresholds,
   CreateBotRequest,
   CreateProviderRequest,
   Heartbeat,
-  ImportDefinitionRequest,
+  ImportArchiveOptions,
   ImportDefinitionResult,
   InheritanceView,
   LoginAction,
@@ -34,6 +33,7 @@ import type {
   WatchEvent,
 } from "@sbot/protocol";
 import type { StoredBot, StoredProvider, StoredRoutine } from "../botData.ts";
+import type { BotArchive } from "./archive.ts";
 import type { EventBus } from "../eventBus.ts";
 import type { ConfigUpdatePatch, DefinitionScope } from "../host.ts";
 import type { DataDirLock } from "../lock.ts";
@@ -168,17 +168,13 @@ export interface Core {
     dest: StoredBot,
     keys: string[],
   ): void;
-  applyImportDefinition(destId: string, dest: StoredBot, definition: BotDefinitionExport): void;
+  applyImportArchive(destId: string, dest: StoredBot, archive: BotArchive, keys: string[]): void;
   createBot(req: CreateBotRequest): Promise<BotSummary>;
+  createBotFromArchive(req: { name: string; role: string; color: string; shape: string; archive: Buffer; keys: string[] }): Promise<BotSummary>;
   updateBotProfile(botId: string, req: UpdateBotProfileRequest): Promise<BotSummary>;
   deleteBot(botId: string): Promise<void>;
-  exportBot(botId: string, options: { includeKey?: boolean; keys?: string[] }): Promise<BotDefinitionExport>;
-  importDefinition(botId: string, req: ImportDefinitionRequest): Promise<ImportDefinitionResult>;
-  definitionItemsOf(
-    botId: string,
-    keys: string[],
-    includeKey: boolean,
-  ): Promise<Pick<BotDefinitionExport, "rules" | "providers" | "skills">>;
+  exportBot(botId: string, options: { includeKey?: boolean; keys?: string[] }): Promise<Buffer>;
+  importDefinition(botId: string, archive: Buffer, options: ImportArchiveOptions): Promise<ImportDefinitionResult>;
   storedProviderOf(raw: ProviderDefinition): StoredProvider;
   listMessages(botId: string, options: { before?: string; limit?: number }): Promise<MessagesPage>;
   sendMessage(botId: string, req: SendMessageRequest): Promise<SendMessageResponse>;

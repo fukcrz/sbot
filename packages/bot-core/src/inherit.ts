@@ -1,4 +1,5 @@
 export const RULES_KEY = "rules";
+export const MEMORY_KEY = "memory";
 
 export function providerKey(providerId: string): string {
   return `providers:${providerId}`;
@@ -15,7 +16,10 @@ export interface InheritItem {
 
 /** Bot 当前自身定义的可继承项（以当前定义的 id 为准） */
 export function inheritItemsOf(providers: Array<{ id: string; name: string }>, skills: Array<{ id: string; name: string }>): InheritItem[] {
-  const items: InheritItem[] = [{ key: RULES_KEY, label: "工作规则 · AGENTS.md" }];
+  const items: InheritItem[] = [
+    { key: RULES_KEY, label: "工作规则 · AGENTS.md" },
+    { key: MEMORY_KEY, label: "记忆 · memory/" },
+  ];
   for (const provider of providers) {
     items.push({ key: providerKey(provider.id), label: `供应商 · ${provider.name}` });
   }

@@ -2,17 +2,15 @@
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import type { BotDefinitionExport, ImportDefinitionRequest, ImportDefinitionResult, InheritanceView, ProviderDefinition, SaveInheritanceRequest } from "@sbot/protocol";
+import type { BotArchiveManifest, ImportArchiveOptions, ImportDefinitionResult, InheritanceView, ProviderDefinition, SaveInheritanceRequest } from "@sbot/protocol";
 import { compactionOf, readBotJson, writeBotJson, type StoredBot, type StoredProvider } from "../botData.ts";
 import type { DefinitionScope } from "../host.ts";
-import { inheritItemsOf, providerKey, RULES_KEY, skillKey, type InheritItem } from "../inherit.ts";
+import { inheritItemsOf, MEMORY_KEY, providerKey, RULES_KEY, skillKey, type InheritItem } from "../inherit.ts";
 import { badRequest, copyDirRecursive, ensureDir, isDirectory, isFile, listFilesRecursive, logJson, notFound, resolveInside, writeTextFileAtomic } from "../util.ts";
 import type { Core } from "./types.ts";
 import { normalizeRel } from "./shared.ts";
 import { cloneProvider, mergeProviderInto, providerFromDefinition, providerToDefinition } from "./providerFields.ts";
-
-/** 导出/导入时二进制 Skill 文件的编码前缀；纯文本文件原样保存 */
-const BASE64_PREFIX = "base64:";
+import { decodeBotArchive, encodeBotArchive, type BotArchive, type BotArchiveSkill } from "./archive.ts";
 
 function shortHash(input: string): string {
   return createHash("sha1").update(input).digest("hex").slice(0, 16);
@@ -47,34 +45,28 @@ function providerStamp(provider: StoredProvider): string {
 
 function fallbackLabel(key: string): string {
   if (key === RULES_KEY) return "工作规则 · AGENTS.md";
+  if (key === MEMORY_KEY) return "记忆 · memory/";
   if (key.startsWith("providers:")) return `供应商 · ${key.slice("providers:".length)}`;
   if (key.startsWith("skills:")) return `Skill · ${key.slice("skills:".length)}`;
   return key;
 }
 
-/** 读取 Skill 目录下全部文件用于导出：二进制文件编码为 base64 */
-function readSkillFiles(dir: string): Record<string, string> {
-  const files: Record<string, string> = {};
+/** 读取目录下全部文件为原始字节（压缩包按真实文件存放，不做文本/base64 区分） */
+function readDirFiles(dir: string): Record<string, Uint8Array> {
+  const files: Record<string, Uint8Array> = {};
+  if (!isDirectory(dir)) return files;
   for (const rel of listFilesRecursive(dir)) {
-    const buffer = fs.readFileSync(path.join(dir, ...rel.split("/")));
-    files[rel] = buffer.includes(0) ? `${BASE64_PREFIX}${buffer.toString("base64")}` : buffer.toString("utf8");
+    files[rel] = new Uint8Array(fs.readFileSync(path.join(dir, ...rel.split("/"))));
   }
   return files;
 }
 
-/** 先解析并校验 Skill 内全部文件路径，再统一落盘 */
-function planSkillFiles(skillDir: string, files: Record<string, string>): Array<{ file: string; content: string }> {
-  return Object.entries(files).map(([rel, content]) => ({ file: resolveInside(skillDir, rel), content: String(content) }));
-}
-
-function writeSkillFiles(plan: Array<{ file: string; content: string }>): void {
-  for (const { file, content } of plan) {
-    if (content.startsWith(BASE64_PREFIX)) {
-      ensureDir(path.dirname(file));
-      fs.writeFileSync(file, Buffer.from(content.slice(BASE64_PREFIX.length), "base64"));
-    } else {
-      writeTextFileAtomic(file, content);
-    }
+/** 按相对路径把文件字节写入目录（校验路径后统一落盘） */
+function writeDirFiles(rootDir: string, files: Record<string, Uint8Array>): void {
+  for (const [rel, data] of Object.entries(files)) {
+    const file = resolveInside(rootDir, rel);
+    ensureDir(path.dirname(file));
+    fs.writeFileSync(file, data);
   }
 }
 
@@ -97,6 +89,7 @@ export function createInheritance(core: Core) {
   const stampsOf = (bot: StoredBot, dir: string): Record<string, string> => {
     const out: Record<string, string> = {};
     out[RULES_KEY] = rulesStamp(dir);
+    out[MEMORY_KEY] = skillDirStamp(path.join(dir, "memory"));
     for (const provider of bot.providers) out[providerKey(provider.id)] = providerStamp(provider);
     for (const { id, dir: skillDir } of core.findSkillDirs(path.join(dir, "skills"))) {
       out[skillKey(id)] = skillDirStamp(skillDir);
@@ -133,8 +126,8 @@ export function createInheritance(core: Core) {
       "",
       "处理方式：",
       `1. 派一个 Worker 处理上述继承项。`,
-      `2. 以父级此刻的定义为准：AGENTS.md 整份、Skill 整目录、供应商整份（含 API Key 与模型清单）同步到自己；可直接读父目录的 AGENTS.md、skills/、bot.json（providers 含真实 API Key），写到自己的目录并通过 bot_config_update 更新自己的供应商与模型（供应商与模型保留原 id；自己还没有这个 id 时可带 id 新建）。父级已不存在的项，删除自己对应项。`,
-      `3. 改完调用 bot_reload({ botId: "${target.id}", scopes: ["identity", "skills", "providers", "models"] })。`,
+      `2. 以父级此刻的定义为准：AGENTS.md 整份、memory/ 整目录（MEMORY.md 与主题文件）、Skill 整目录、供应商整份（含 API Key 与模型清单）同步到自己；可直接读父目录的 AGENTS.md、memory/、skills/、bot.json（providers 含真实 API Key），写到自己的目录并通过 bot_config_update 更新自己的供应商与模型（供应商与模型保留原 id；自己还没有这个 id 时可带 id 新建）。父级已不存在的项，删除自己对应项。`,
+      `3. 改完调用 bot_reload({ botId: "${target.id}", scopes: ["identity", "memory", "skills", "providers", "models"] })。`,
       `4. 默认整项照父级当前内容同步，不自行改写或发挥；只有用户曾明确要求本 Bot 某项不跟随父级、或保留自己的版本时，才按用户要求保留，并在完成时简短说明。`,
       `5. 同步顺利时不要向用户输出任何消息；失败或与用户明确要求冲突时，用 ask_user 简短说明并询问。`,
     ].join("\n");
@@ -330,6 +323,12 @@ export function createInheritance(core: Core) {
         if (key === RULES_KEY) {
           const sourceFile = path.join(sourceDir, "AGENTS.md");
           if (isFile(sourceFile)) writeTextFileAtomic(path.join(destDir, "AGENTS.md"), fs.readFileSync(sourceFile, "utf8"));
+        } else if (key === MEMORY_KEY) {
+          const sourceMemory = path.join(sourceDir, "memory");
+          const destMemory = path.join(destDir, "memory");
+          fs.rmSync(destMemory, { recursive: true, force: true });
+          ensureDir(destMemory);
+          if (isDirectory(sourceMemory)) copyDirRecursive(sourceMemory, destMemory);
         } else if (key.startsWith("providers:")) {
           const providerId = key.slice("providers:".length);
           const provider = source.providers.find((item) => item.id === providerId);
@@ -348,58 +347,92 @@ export function createInheritance(core: Core) {
       }
     },
 
-    applyImportDefinition(destId: string, dest: StoredBot, definition: BotDefinitionExport): void {
-      if (!definition || definition.format !== "sbot-bot-definition") throw badRequest("导入内容不是 Bot 定义", "invalid_definition");
-      if (definition.version !== 1) throw badRequest(`不支持的导出版本：${String(definition.version)}`, "invalid_definition");
+    applyImportArchive(destId: string, dest: StoredBot, archive: BotArchive, keys: string[]): void {
+      const allowed = new Set(archive.manifest.keys);
+      const active = keys.filter((key) => allowed.has(key));
       const destDir = core.botDirOf(destId);
       const skillsRoot = path.join(destDir, "skills");
       // 先校验并解析全部内容，再落盘，避免中途失败留下半写状态
-      const providers = (definition.providers ?? []).map((raw) => core.storedProviderOf(raw));
-      const skillPlans = (definition.skills ?? [])
-        .filter((skill) => skill && typeof skill.id === "string" && skill.id.trim() !== "")
-        .map((skill) => planSkillFiles(resolveInside(skillsRoot, skill.id), skill.files ?? {}));
-      writeTextFileAtomic(path.join(destDir, "AGENTS.md"), definition.rules ?? "");
+      const providers = archive.manifest.providers
+        .filter((raw) => active.includes(providerKey(raw.id)))
+        .map((raw) => core.storedProviderOf(raw));
+      const skills: BotArchiveSkill[] = archive.skills.filter((skill) => active.includes(skillKey(skill.id)));
+      if (active.includes(RULES_KEY)) writeTextFileAtomic(path.join(destDir, "AGENTS.md"), archive.rules);
+      if (active.includes(MEMORY_KEY)) {
+        const memoryDir = path.join(destDir, "memory");
+        fs.rmSync(memoryDir, { recursive: true, force: true });
+        ensureDir(memoryDir);
+        writeDirFiles(memoryDir, archive.memory);
+      }
       dest.providers = providers;
       ensureDir(skillsRoot);
-      for (const plan of skillPlans) writeSkillFiles(plan);
+      for (const skill of skills) {
+        const skillDir = resolveInside(skillsRoot, skill.id);
+        fs.rmSync(skillDir, { recursive: true, force: true });
+        writeDirFiles(skillDir, skill.files);
+      }
     },
 
-    async exportBot(botId: string, options: { includeKey?: boolean; keys?: string[] }): Promise<BotDefinitionExport> {
+    /** 导出为 `.sbot.zip` 字节包：manifest.json + AGENTS.md + memory/ + skills/ 原始文件 */
+    async exportBot(botId: string, options: { includeKey?: boolean; keys?: string[] }): Promise<Buffer> {
       const bot = core.readBot(botId);
+      const dir = core.botDirOf(botId);
       const allKeys = core.inheritKeysOf(bot);
       const keys = options.keys && options.keys.length > 0 ? options.keys.filter((key) => allKeys.includes(key)) : allKeys;
-      const def = await core.definitionItemsOf(botId, keys, options.includeKey !== false);
-      return {
-        format: "sbot-bot-definition",
+      const includeRules = keys.includes(RULES_KEY);
+      const includeMemory = keys.includes(MEMORY_KEY);
+      const skills: BotArchiveSkill[] = core
+        .skillDirsOf(botId)
+        .filter(({ id }) => keys.includes(skillKey(id)))
+        .map(({ id, dir: skillDir }) => ({
+          ...core.skillMeta(skillDir, id),
+          files: readDirFiles(skillDir),
+        }));
+      const manifest: BotArchiveManifest = {
+        format: "sbot-bot-archive",
         version: 1,
         name: bot.name,
         role: bot.role,
         color: bot.color,
         shape: bot.shape,
-        rules: def.rules,
-        providers: def.providers,
-        skills: def.skills,
-        memory: [],
+        keys: [...keys],
+        providers: bot.providers
+          .filter((provider) => keys.includes(providerKey(provider.id)))
+          .map((provider) => providerToDefinition(provider, options.includeKey !== false)),
+        skills: skills.map(({ id, name, description }) => ({ id, name, description })),
       };
+      const rulesFile = path.join(dir, "AGENTS.md");
+      return encodeBotArchive({
+        manifest,
+        rules: includeRules && isFile(rulesFile) ? fs.readFileSync(rulesFile, "utf8") : "",
+        memory: includeMemory ? readDirFiles(path.join(dir, "memory")) : {},
+        skills,
+      });
     },
 
-    async importDefinition(botId: string, req: ImportDefinitionRequest): Promise<ImportDefinitionResult> {
-      const definition = req.definition;
-      if (!definition || definition.format !== "sbot-bot-definition" || definition.version !== 1) {
-        throw badRequest("导入内容不是有效的 Bot 定义", "invalid_definition");
-      }
-      const wanted = Array.isArray(req.keys) ? req.keys.map((key) => String(key)) : [];
-      if (wanted.length === 0) throw badRequest("未选择任何可导入内容", "nothing_selected");
-      const keys = wanted;
+    /** 把压缩包内选中的定义项并入已有 Bot：同名供应商 / Skill 整块替换，记忆逐文件覆盖并追加 */
+    async importDefinition(botId: string, archiveBuffer: Buffer, options: ImportArchiveOptions): Promise<ImportDefinitionResult> {
+      const archive = decodeBotArchive(archiveBuffer);
+      const manifest = archive.manifest;
+      const allowed = new Set(manifest.keys);
+      const keys = options.keys.filter((key) => allowed.has(key));
+      if (keys.length === 0) throw badRequest("未选择任何可导入内容", "nothing_selected");
       return core.withDefsLock(async () => {
         const bot = core.readBot(botId);
         const dir = core.botDirOf(botId);
         const imported: string[] = [];
-        if (keys.includes(RULES_KEY) && definition.rules) {
-          writeTextFileAtomic(path.join(dir, "AGENTS.md"), definition.rules);
+        if (keys.includes(RULES_KEY)) {
+          writeTextFileAtomic(path.join(dir, "AGENTS.md"), archive.rules);
           imported.push(RULES_KEY);
         }
-        for (const raw of definition.providers ?? []) {
+        if (keys.includes(MEMORY_KEY)) {
+          // 记忆逐文件合并：同路径以来源覆盖，新文件追加，目标其它记忆文件保留
+          const memoryDir = path.join(dir, "memory");
+          ensureDir(memoryDir);
+          writeDirFiles(memoryDir, archive.memory);
+          imported.push(MEMORY_KEY);
+        }
+        for (const raw of manifest.providers) {
           if (!keys.includes(providerKey(raw.id))) continue;
           const provider = core.storedProviderOf(raw);
           // 同名即视为同一供应商：整块用来源配置替换，包括凭据与模型清单
@@ -415,27 +448,27 @@ export function createInheritance(core: Core) {
           imported.push(providerKey(provider.id));
         }
         const skillsRoot = path.join(dir, "skills");
-        for (const skill of definition.skills ?? []) {
+        for (const skill of archive.skills) {
           if (!keys.includes(skillKey(skill.id))) continue;
           const sameName = core.skillDirsOf(botId).find(
             (item) => core.skillMeta(item.dir, item.id).name === skill.name,
           );
           const targetId = sameName ? sameName.id : skill.id;
           const skillDir = resolveInside(skillsRoot, targetId);
-          const plan = planSkillFiles(skillDir, skill.files ?? {});
           // 同名 Skill 直接替换，先清空避免残留旧文件
           fs.rmSync(skillDir, { recursive: true, force: true });
-          writeSkillFiles(plan);
+          writeDirFiles(skillDir, skill.files);
           imported.push(skillKey(targetId));
         }
-        if (req.applyModel) {
-          bot.modelRef = req.applyModel.modelRef && core.findModel(bot, req.applyModel.modelRef) ? req.applyModel.modelRef : "";
-          bot.thinking = req.applyModel.thinking;
+        if (options.applyModel) {
+          bot.modelRef = options.applyModel.modelRef && core.findModel(bot, options.applyModel.modelRef) ? options.applyModel.modelRef : "";
+          bot.thinking = options.applyModel.thinking;
         }
         writeBotJson(dir, bot);
         await core.afterProvidersChangedUnlocked(botId);
         if (imported.includes(RULES_KEY)) core.emitDefinition(botId, "rules");
-        if ((definition.skills ?? []).length > 0) core.emitDefinition(botId, "skills");
+        if (imported.includes(MEMORY_KEY)) core.emitDefinition(botId, "memory");
+        if (imported.some((key) => key.startsWith("skills:"))) core.emitDefinition(botId, "skills");
         core.emitDefinition(botId, "inheritance");
         logJson("info", "core.import_definition", { botId, keys: imported });
         const updated = core.readBot(botId);
@@ -445,35 +478,6 @@ export function createInheritance(core: Core) {
           skills: await core.skillViews(botId),
         };
       });
-    },
-
-    /** 按 keys 读取定义内容；includeKey=false 时清空供应商 API Key */
-    async definitionItemsOf(
-      botId: string,
-      keys: string[],
-      includeKey: boolean,
-    ): Promise<Pick<BotDefinitionExport, "rules" | "providers" | "skills">> {
-      const bot = core.readBot(botId);
-      const dir = core.botDirOf(botId);
-      const readFile = (fileName: string): string => {
-        const file = path.join(dir, fileName);
-        return isFile(file) ? fs.readFileSync(file, "utf8") : "";
-      };
-      const skills = core
-        .skillDirsOf(botId)
-        .filter(({ id }) => keys.includes(skillKey(id)))
-        .map(({ id, dir }) => {
-          const meta = core.skillMeta(dir, id);
-          return { id, name: meta.name, description: meta.description, files: readSkillFiles(dir) };
-        });
-      const providers = bot.providers
-        .filter((provider) => keys.includes(providerKey(provider.id)))
-        .map((provider) => providerToDefinition(provider, includeKey));
-      return {
-        rules: keys.includes(RULES_KEY) ? readFile("AGENTS.md") : "",
-        providers,
-        skills,
-      };
     },
 
     /** 导入的供应商定义 → 存储形状（未提供的字段用既有默认值） */
