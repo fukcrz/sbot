@@ -200,6 +200,25 @@ function workerTools(host: CoreHost, botId: string): ToolRegistration[] {
   ];
 }
 
+/** Bot 提示词里对 Worker 工具的一句话说明；未登记的新工具回退到自身描述首句 */
+const WORKER_TOOL_LABELS: Record<string, string> = {
+  read: "读文件（文本、图片）",
+  write: "写文件（覆盖或新建）",
+  edit: "按精确文本替换改文件",
+  bash: "执行 bash 命令",
+  powershell: "执行 PowerShell 命令",
+  list: "列目录，或列出其他 Bot（bots: true）",
+  session_list: "列当前 Bot 及其 Worker 会话",
+  session_read: "分页读取会话原始记录",
+  routine_list: "列 Routine 与运行时间",
+  routine_manage: "创建、修改、启停、删除或立即运行 Routine",
+  bot_config_read: "查看主模型、思考等级、心跳、供应商与模型",
+  bot_config_update: "修改配置、供应商与模型，或删除",
+  bot_reload: "重新加载 Bot 定义与配置（可指定 scopes）",
+  send_to_bot: "给其他 Bot 发消息",
+  ask_bot: "向其他 Bot 提问（可等回复）",
+};
+
 export const BOT_EXTENSION_NAME = "sbot-bot";
 
 /** Bot 主会话扩展：提问、发文件、Worker 管理与动态 system sections */
@@ -211,10 +230,12 @@ export function createBotExtension(host: CoreHost, botId: string): Extension {
     sections: [
       section("sbot-runtime", () => BOT_BASE_PROMPT),
       section("sbot-worker-tools", () => {
-        const lines = workerToolEntries().map((tool) => `- ${tool.name}：${tool.description}`);
+        const lines = workerToolEntries().map(
+          (tool) => `- ${tool.name}：${WORKER_TOOL_LABELS[tool.name] ?? tool.description.split("。")[0] + "。"}`,
+        );
         return [
           "## Worker 能做什么",
-          "你自己的工具只有 ask_user、send_files 和 worker_*，下面这些工具由 Worker 执行，需要时派 Worker 去做，不要因为你的工具里没有就说做不到：",
+          "你的工具只有 ask_user、send_files 和 worker_*；下面这些工具由 Worker 执行，需要时派 Worker 去做，不要因为自己的工具里没有就说做不到：",
           ...lines,
         ].join("\n");
       }),
