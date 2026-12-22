@@ -58,3 +58,12 @@
 - [x] 文档同步（产品规则、技术方案、接口契约、UI 设计、未确认业务规则、运行验证记录、验收记录）
 - [x] 实跑验证：真实后端 + mock SSE 两 Bot 往返、显式通知、peer Worker 汇报、用户 Worker 不变、流式抑制、重启、幂等；桌面与移动截图验收
 - [x] `npm run typecheck`、`npm run build`
+
+## 结构化提问超时（2026-12-22）
+
+- [x] protocol/runtime：`questionTimeout` 配置、`sbot.question_timeout` 持久化超时任务、过期 entry 与 `message.expired` 事件、超时后向 Bot 提交隐藏内部输入通知、重启恢复开放提问的超时
+- [x] runtime：用户文字回复（非唤醒/非其他 Bot）视为已回答，回答后不再超时
+- [x] bot-core/backend：`bot.json` 保存 `questionTimeout`，`GET/PUT /api/bots/:id/question-timeout`，Bot 摘要与 `bot_config_read/update` 同步
+- [x] web：Bot 主页「提问超时」面板、过期提问禁用选项与「已超时未回答」标注、过期不再计入待交互
+- [x] 文档同步（产品规则、接口契约、未确认业务规则）
+- [x] 实跑验证：真实后端 + mock SSE 超时过期与通知、文字回复不超时、重启保持；桌面截图验收

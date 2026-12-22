@@ -6,6 +6,7 @@ import type {
   ProviderAuthMethod,
   ProviderHeader,
   ProviderModel,
+  QuestionTimeout,
   Shape,
   ThinkingLevel,
 } from "@sbot/protocol";
@@ -56,6 +57,8 @@ export interface StoredBot {
   heartbeat: Heartbeat;
   /** Bot 级上下文压缩阈值；旧数据缺省时使用 compactionOf 的默认值 */
   compaction?: CompactionThresholds;
+  /** 结构化提问的超时时长；旧数据缺省时使用 questionTimeoutOf 的默认值 */
+  questionTimeout?: QuestionTimeout;
   providers: StoredProvider[];
   parentId: string;
   links: string[];
@@ -103,6 +106,13 @@ export function compactionOf(bot: StoredBot): CompactionThresholds {
   };
 }
 
+/** 提问超时默认值（分钟） */
+export const DEFAULT_QUESTION_TIMEOUT_MINUTES = 30;
+
+export function questionTimeoutOf(bot: StoredBot): QuestionTimeout {
+  return { minutes: bot.questionTimeout?.minutes ?? DEFAULT_QUESTION_TIMEOUT_MINUTES };
+}
+
 export const MEMORY_CORE = ["MEMORY.md"] as const;
 
 export const DEFAULT_RULES = "";
@@ -141,6 +151,7 @@ export function defaultBot(id: string, input: { name: string; role?: string; col
     thinking: "low",
     heartbeat: { enabled: false, minutes: DEFAULT_HEARTBEAT_MINUTES },
     compaction: { botTokens: DEFAULT_COMPACTION_BOT_TOKENS, workerTokens: DEFAULT_COMPACTION_WORKER_TOKENS },
+    questionTimeout: { minutes: DEFAULT_QUESTION_TIMEOUT_MINUTES },
     providers: [],
     parentId: "",
     links: [],

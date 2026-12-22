@@ -144,7 +144,8 @@ function MessageList({
         const live =
           m.role === "bot" &&
           i === messages.length - 1 &&
-          (bot.status === "running" || !!(m.question && !m.question.answered));
+          (bot.status === "running" ||
+            !!(m.question && !m.question.answered && !m.question.expired));
         const replyable =
           !m.streaming && !m.id.startsWith("stream:") && !!m.text.trim();
         return (

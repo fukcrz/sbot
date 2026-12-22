@@ -43,6 +43,7 @@ export type RuntimeEvent = Extract<
       | "message.delta"
       | "message.done"
       | "message.answered"
+      | "message.expired"
       | "bot.status"
       | "provider.login";
   }
@@ -106,6 +107,8 @@ export interface OpenBotRuntimeOptions {
   onRunFailure?: (failure: { reason: string; detail?: string; conversationId: string }) => void;
   /** 上下文压缩触发阈值（tokens）：Bot 主会话与 Worker 会话分别配置；未提供时使用默认值 500K / 300K */
   compaction?: { botTokens: number; workerTokens: number };
+  /** 结构化提问超时分钟数；未提供时使用默认值 30 */
+  questionTimeout?: number;
 }
 
 export interface ResumeResult {
@@ -150,8 +153,10 @@ export interface BotRuntime {
   /** 更新 Bot 主会话与 Worker 会话的上下文压缩阈值，并同步到现有会话 */
   configureCompaction(input: { botTokens: number; workerTokens: number }): Promise<void>;
   submitInput(input: BotInputDraft): Promise<{ submissionId: string; messageId?: string }>;
-  /** 追加一条结构化提问消息（Bot 工具用），返回消息 id */
+  /** 结构化提问（Bot 工具用），返回消息 id */
   appendQuestion(input: { question: string; choices: string[] }): Promise<{ messageId: string }>;
+  /** 提问超时分钟数（只影响之后发出的提问） */
+  configureQuestionTimeout(minutes: number): void;
   /** 追加一条无 model 的系统状态消息（run 失败、恢复提示等），不进入模型上下文 */
   appendSystemStatus(text: string): Promise<{ messageId: string }>;
   /** 追加一条 Bot 主动消息（给用户的可见消息或 Bot 间回信记录，可带多个附件），不进入模型上下文 */

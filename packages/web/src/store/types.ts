@@ -32,6 +32,7 @@ export type PanelKey =
   | "routines"
   | "heartbeat"
   | "compaction"
+  | "questionTimeout"
   | "inherit"
   | "transfer"
   | "usage";
@@ -244,6 +245,7 @@ export interface AppState {
   deleteMemoryFile: (path: string) => Promise<void>;
   saveHeartbeat: (enabled: boolean, minutes: number) => Promise<void>;
   saveCompaction: (botTokens: number, workerTokens: number) => Promise<void>;
+  saveQuestionTimeout: (minutes: number) => Promise<void>;
 
   // loaders
   loadDefinition: (botId: string, key: "rules") => Promise<void>;

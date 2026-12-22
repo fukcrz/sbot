@@ -55,11 +55,13 @@ import type {
 import {
   AnswerEntry,
   BotMessageEntry,
+  ExpiredEntry,
   InternalInputEntry,
   QuestionEntry,
   SystemStatusEntry,
   UserMessageEntry,
   entryData,
+  answerMapOf,
   inputPeerOriginOf,
   projectAll,
   type PeerRef,
@@ -78,6 +80,7 @@ import {
 import { PendingDeleteStore } from "./pending-deletes.ts";
 import { WorkerDirectory } from "./worker-directory.ts";
 import { StreamProjector } from "./stream-projector.ts";
+import { createQuestionTimeoutTask, QUESTION_TIMEOUT_TASK_NAME, type QuestionTimeoutHost } from "./question-timeout.ts";
 import { withInternalEventMarker } from "./internal-input.ts";
 import { createLogger, redact, type Logger } from "./log.ts";
 
@@ -144,6 +147,10 @@ export class Runtime implements BotRuntime {
   private taskWatch: TaskGraphWatch | null = null;
   private graph: TaskGraph = { tasks: {} };
   private workerAnchorTask: ReturnType<typeof createWorkerAnchorTask>;
+  private questionTimeoutTask: ReturnType<typeof createQuestionTimeoutTask>;
+  private questionTimeoutMinutes = 30;
+  /** messageId → 超时任务 id */
+  private questionTasks = new Map<string, string>();
   private trackedTaskDefs = new Map<string, Task<never, never, never, never>>();
   /** 活跃 anchor 任务 id → Worker 会话 id */
   private anchorWorkers = new Map<string, string>();
@@ -166,6 +173,9 @@ export class Runtime implements BotRuntime {
       botTokens: options.compaction?.botTokens ?? DEFAULT_COMPACTION_BOT_TOKENS,
       workerTokens: options.compaction?.workerTokens ?? DEFAULT_COMPACTION_WORKER_TOKENS,
     };
+    if (typeof options.questionTimeout === "number" && options.questionTimeout > 0) {
+      this.questionTimeoutMinutes = options.questionTimeout;
+    }
     this.logger = createLogger({ botId: options.botId, component: "runtime" });
     this.providers = new ProviderManager({
       botId: options.botId,
@@ -228,6 +238,11 @@ export class Runtime implements BotRuntime {
       },
       logger: this.logger,
     });
+    const questionTimeoutHost: QuestionTimeoutHost = {
+      questionState: (messageId) => this.questionStateOf(messageId),
+      expireQuestion: (messageId) => this.expireQuestion(messageId),
+    };
+    this.questionTimeoutTask = createQuestionTimeoutTask(questionTimeoutHost);
   }
 
   // ------------------------------------------------------------------
@@ -243,6 +258,117 @@ export class Runtime implements BotRuntime {
     await this.openHarness();
   }
 
+  /** 更新提问超时分钟数；只影响之后发出的提问 */
+  configureQuestionTimeout(minutes: number): void {
+    if (Number.isFinite(minutes) && minutes > 0) this.questionTimeoutMinutes = minutes;
+  }
+
+  /** 提问状态：已回答、已过期或仍待回答（重读 transcript，供超时任务判定） */
+  private async questionStateOf(messageId: string): Promise<"answered" | "expired" | "open"> {
+    const entries = await this.allRootEntries();
+    const id = this.questionIdOf(entries, messageId);
+    if (!id) return "expired";
+    const hasExpired = entries.some((entry) => {
+      if (entry.kind !== ExpiredEntry.kind) return false;
+      return entryData<{ messageId?: string }>(entry)?.messageId === id;
+    });
+    if (hasExpired) return "expired";
+    // 已回答：显式 answer entry，或提问之后用户直接发过消息（文字回复）
+    return answerMapOf(entries).has(id) ? "answered" : "open";
+  }
+
+  /** 按字符串或数字形式在 transcript 中找到提问 entry 的真实 id */
+  private questionIdOf(entries: readonly EntryRecord[], messageId: string): string | null {
+    const direct = entries.find((entry) => entry.kind === QuestionEntry.kind && String(entry.id) === messageId);
+    if (direct) return String(direct.id);
+    const idNum = Number(messageId);
+    if (!Number.isFinite(idNum)) return null;
+    const match = entries.find((entry) => entry.kind === QuestionEntry.kind && Number(entry.id) === idNum);
+    return match ? String(match.id) : null;
+  }
+
+  /** 提问到期：追加过期标记、通知事件，并向 Bot 提交隐藏的内部输入告知超时 */
+  private async expireQuestion(messageId: string): Promise<void> {
+    const root = this.requireRoot();
+    const entries = await this.allRootEntries();
+    const id = this.questionIdOf(entries, messageId);
+    if (!id) return;
+    const already = entries.some(
+      (entry) => entry.kind === ExpiredEntry.kind && entryData<{ messageId?: string }>(entry)?.messageId === id,
+    );
+    if (already) return;
+    const question = entries.find((entry) => String(entry.id) === id);
+    const data = question ? entryData<{ question?: string }>(question) : undefined;
+    const now = Date.now();
+    await root.commit((tx) => tx.appendEntry(ExpiredEntry, root.id, { data: { messageId: id, time: now } }), ROOT);
+    this.emit({ type: "message.expired", botId: this.botId, messageId: id });
+    const text = `提问已超时未回答：「${data?.question ?? ""}」`;
+    await root.submit(
+      {
+        type: "input",
+        content: withInternalEventMarker("提问超时", text),
+        requestId: `question-timeout:${id}`,
+        onAbort: "keep",
+        entry: { kind: InternalInputEntry.kind, data: { from: "system", time: now } },
+      },
+      ROOT,
+    );
+  }
+
+  /** 为提问启动超时任务；返回任务 id（未注册任务定义或时间无效时为 undefined） */
+  private async startQuestionTimeout(messageId: string, time: number): Promise<string | undefined> {
+    const minutes = this.questionTimeoutMinutes;
+    if (!Number.isFinite(minutes) || minutes <= 0) return undefined;
+    const until = (Number.isFinite(time) ? time : Date.now()) + minutes * 60_000;
+    try {
+      const { taskId } = await this.createBackgroundTask({
+        taskName: QUESTION_TIMEOUT_TASK_NAME,
+        input: { messageId, until },
+        key: `question:${messageId}`,
+      });
+      this.questionTasks.set(messageId, taskId);
+      return taskId;
+    } catch (err) {
+      this.logger.warn("start question timeout failed", { messageId, error: err });
+      return undefined;
+    }
+  }
+
+  /** 恢复时为仍未回答、未过期的历史提问补建超时任务 */
+  private async ensureQuestionTimeouts(): Promise<void> {
+    let entries: EntryRecord[];
+    try {
+      entries = await this.allRootEntries();
+    } catch (err) {
+      this.logger.warn("scan questions for timeout failed", { error: err });
+      return;
+    }
+    const answered = new Set<string>();
+    const expired = new Set<string>();
+    const questions: Array<{ id: string; time: number }> = [];
+    for (const entry of entries) {
+      if (entry.kind === AnswerEntry.kind) {
+        const id = entryData<{ messageId?: string }>(entry)?.messageId;
+        if (id) answered.add(id);
+        continue;
+      }
+      if (entry.kind === ExpiredEntry.kind) {
+        const id = entryData<{ messageId?: string }>(entry)?.messageId;
+        if (id) expired.add(id);
+        continue;
+      }
+      if (entry.kind === QuestionEntry.kind) {
+        const data = entryData<{ time?: number }>(entry);
+        questions.push({ id: String(entry.id), time: Number(data?.time ?? Date.now()) });
+      }
+    }
+    for (const question of questions) {
+      if (answered.has(question.id) || expired.has(question.id)) continue;
+      if (this.questionTasks.has(question.id)) continue;
+      await this.startQuestionTimeout(question.id, question.time);
+    }
+  }
+
   private installRuntimeTasks(): void {
     const snapshot = this.options.registry.snapshot();
     const tasks: Task<never, never, never, never>[] = [];
@@ -250,7 +376,9 @@ export class Runtime implements BotRuntime {
       if (snapshot.task(name)) return; // 已由 bot-core 的扩展注册
       tasks.push(def);
     };
+    this.trackedTaskDefs.set(QUESTION_TIMEOUT_TASK_NAME, this.questionTimeoutTask as unknown as Task<never, never, never, never>);
     addIfAbsent(WORKER_ANCHOR_NAME, this.workerAnchorTask as unknown as Task<never, never, never, never>);
+    addIfAbsent(QUESTION_TIMEOUT_TASK_NAME, this.questionTimeoutTask as unknown as Task<never, never, never, never>);
     for (const [name, def] of Object.entries(this.options.taskDefs ?? {})) {
       if (!def || typeof def !== "object") continue;
       const candidate = def as { definition?: { name?: string; phases?: unknown } };
@@ -367,6 +495,7 @@ export class Runtime implements BotRuntime {
     await this.refreshGraph();
     this.pruneAnchorWorkers();
     this.refreshStatus();
+    await this.ensureQuestionTimeouts();
     let failedTasks = 0;
     try {
       const inspection = await harness.inspect(ROOT);
@@ -608,14 +737,17 @@ export class Runtime implements BotRuntime {
 
   async appendQuestion(input: { question: string; choices: string[] }): Promise<{ messageId: string }> {
     const root = this.requireRoot();
+    const time = Date.now();
     const entry = await root.commit(
       (tx) =>
         tx.appendEntry(QuestionEntry, root.id, {
-          data: { question: input.question, choices: input.choices.map(String), time: Date.now() },
+          data: { question: input.question, choices: input.choices.map(String), time },
         }),
       ROOT,
     );
-    return { messageId: String(entry.id) };
+    const messageId = String(entry.id);
+    await this.startQuestionTimeout(messageId, time);
+    return { messageId };
   }
 
   async appendSystemStatus(text: string): Promise<{ messageId: string }> {
@@ -663,23 +795,20 @@ export class Runtime implements BotRuntime {
   async answerQuestion(messageId: string, choice: string, requestId?: string): Promise<void> {
     const root = this.requireRoot();
     const entries = await this.allRootEntries();
-    const question = entries.find((e) => String(e.id) === messageId && e.kind === QuestionEntry.kind);
-    if (!question) {
-      const idNum = Number(messageId);
-      if (!Number.isFinite(idNum)) throw new Error(`提问消息不存在：${messageId}`);
-      const match = entries.find((e) => Number(e.id) === idNum && e.kind === QuestionEntry.kind);
-      if (!match) throw new Error(`提问消息不存在：${messageId}`);
-    }
-    const answered = entries.some((e) => {
-      if (e.kind !== AnswerEntry.kind) return false;
-      const data = entryData<{ messageId?: string }>(e);
-      return data?.messageId === messageId || data?.messageId === String(Number(messageId));
-    });
-    if (answered) return;
+    const id = this.questionIdOf(entries, messageId);
+    if (!id) throw new Error(`提问消息不存在：${messageId}`);
+    if (answerMapOf(entries).has(id)) return;
     await root.commit(
-      (tx) => tx.appendEntry(AnswerEntry, root.id, { data: { messageId, choice, time: Date.now() } }),
+      (tx) => tx.appendEntry(AnswerEntry, root.id, { data: { messageId: id, choice, time: Date.now() } }),
       ROOT,
     );
+    const taskId = this.questionTasks.get(id);
+    this.questionTasks.delete(id);
+    if (taskId) {
+      await this.abortTask(taskId).catch((err) => {
+        this.logger.warn("abort question timeout task failed", { messageId: id, taskId, error: err });
+      });
+    }
     const answerRequestId = requestId ?? `answer:${messageId}`;
     await root.submit(
       {

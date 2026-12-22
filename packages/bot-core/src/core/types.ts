@@ -5,6 +5,7 @@ import type {
   Attachment,
   BotSummary,
   CompactionThresholds,
+  QuestionTimeout,
   CreateBotRequest,
   CreateProviderRequest,
   Heartbeat,
@@ -120,6 +121,7 @@ export interface Core {
   listRoutines(botId: string): Promise<RoutineView[]>;
   getHeartbeat(botId: string): Promise<Heartbeat>;
   saveCompaction(botId: string, input: CompactionThresholds): Promise<CompactionThresholds>;
+  saveQuestionTimeout(botId: string, input: QuestionTimeout): Promise<QuestionTimeout>;
   findProvider(bot: StoredBot, providerId: string): StoredProvider;
   removeProvider(bot: StoredBot, providerId: string): StoredProvider;
   removeModel(bot: StoredBot, providerId: string, modelId: string): StoredProvider["models"][number];

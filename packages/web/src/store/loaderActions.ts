@@ -45,6 +45,7 @@ export function createLoaderActions(env: BotEnv) {
           break;
         case "heartbeat":
         case "compaction":
+        case "questionTimeout":
           break;
       }
     },

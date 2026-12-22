@@ -140,6 +140,25 @@ export function createBotProfileActions(env: BotEnv) {
       }
     },
 
+    saveQuestionTimeout: async (minutes: number) => {
+      const c = ctx();
+      if (!c) return;
+      try {
+        const questionTimeout = await api.saveQuestionTimeout(
+          serverRef(c.server),
+          c.bot.id,
+          { minutes },
+        );
+        set((s) => {
+          const bot = findBot(s, c.serverId, c.bot.id);
+          if (bot) bot.questionTimeout = questionTimeout;
+        });
+        get().showToast("已保存");
+      } catch (error) {
+        fail(error);
+      }
+    },
+
     saveCompaction: async (botTokens: number, workerTokens: number) => {
       const c = ctx();
       if (!c) return;

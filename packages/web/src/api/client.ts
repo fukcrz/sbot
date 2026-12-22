@@ -20,6 +20,7 @@ import type {
   ProviderAuthMethod,
   ProviderModelInput,
   ProviderView,
+  QuestionTimeout,
   RoutineView,
   SendMessageRequest,
   SaveFrpRequest,
@@ -255,6 +256,17 @@ export async function saveHeartbeat(
   return apiFetch(server, Routes.heartbeat(botId), {
     method: "PUT",
     json: heartbeat,
+  });
+}
+
+export async function saveQuestionTimeout(
+  server: ServerRef,
+  botId: string,
+  questionTimeout: QuestionTimeout,
+): Promise<QuestionTimeout> {
+  return apiFetch(server, Routes.questionTimeout(botId), {
+    method: "PUT",
+    json: questionTimeout,
   });
 }
 

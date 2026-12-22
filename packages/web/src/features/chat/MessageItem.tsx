@@ -400,7 +400,7 @@ export function MessageItem({
     wake || (m.peer ? (m.peer.direction === "in" ? `来自 ${m.peer.name} 的消息` : `回复 ${m.peer.name}`) : "");
   const peerMessage = m.role === "bot" && !!peerWake;
   const pendingQuestion =
-    m.role === "bot" && live && !!m.question && !m.question.answered;
+    m.role === "bot" && live && !!m.question && !m.question.answered && !m.question.expired;
   const tools: ReactNode = chat ? (
     <MessageTools onCopy={onCopy} onReply={onReply} />
   ) : null;
@@ -486,12 +486,14 @@ export function MessageItem({
               <button
                 key={choice}
                 className="secondary choice"
+                disabled={m.question?.expired}
                 onClick={() => onChooseAnswer(m.id, choice)}
               >
                 {choice}
               </button>
             ))}
           </div>
+          {m.question.expired && <div className="expiredNote">已超时未回答</div>}
         </div>
       )}
     </article>

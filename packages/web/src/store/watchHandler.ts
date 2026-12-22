@@ -85,6 +85,11 @@ const EVENT_APPLIERS: {
     const message = bot?.messages.find((m) => m.id === event.messageId);
     if (message?.question) message.question.answered = true;
   },
+  "message.expired": ({ srv }, event) => {
+    const bot = findInServer(srv, event.botId);
+    const message = bot?.messages.find((m) => m.id === event.messageId);
+    if (message?.question) message.question.expired = true;
+  },
   "definition.changed": () => {
     // 需要重新拉取面板数据，由调用方在 set 之后按 scope 刷新
   },

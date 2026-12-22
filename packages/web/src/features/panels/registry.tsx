@@ -13,6 +13,7 @@ import {
   RoutinesPanel,
   HeartbeatPanel,
   CompactionPanel,
+  QuestionTimeoutPanel,
 } from "./KnowledgePanels";
 import { InheritPanel, TransferPanel } from "./TransferPanels";
 import { UsagePanel } from "./UsagePanel";
@@ -37,6 +38,7 @@ export const PANEL_DEFS: Record<PanelKey, PanelDef> = {
   routines: { title: "Routine", render: () => <RoutinesPanel /> },
   heartbeat: { title: "心跳", render: () => <HeartbeatPanel /> },
   compaction: { title: "上下文压缩", render: () => <CompactionPanel /> },
+  questionTimeout: { title: "提问超时", render: () => <QuestionTimeoutPanel /> },
   inherit: { title: "继承关系", render: () => <InheritPanel /> },
   transfer: { title: "导入与导出", render: () => <TransferPanel /> },
   usage: { title: "用量统计", render: () => <UsagePanel /> },

@@ -62,12 +62,13 @@ function configTools(host: CoreHost, botId: string): ToolRegistration[] {
     defineTool({
       name: "bot_config_update",
       description:
-        "修改 Bot 配置。可改：model（『供应商/模型』）、thinking、heartbeat、compaction（botTokens 与 workerTokens 压缩阈值）、新增/修改 provider、新增/修改 providerModel、deleteProvider、deleteProviderModel。",
+        "修改 Bot 配置。可改：model（『供应商/模型』）、thinking、heartbeat、compaction（botTokens 与 workerTokens 压缩阈值）、questionTimeout（提问超时分钟数）、新增/修改 provider、新增/修改 providerModel、deleteProvider、deleteProviderModel。",
       parameters: obj({
         model: opt(str()),
         thinking: opt(str()),
         heartbeat: opt(obj({ enabled: bool(), minutes: num() })),
         compaction: opt(obj({ botTokens: num(), workerTokens: num() })),
+        questionTimeout: opt(obj({ minutes: num() })),
         provider: opt(
           obj({
             id: opt(str()),
@@ -101,6 +102,7 @@ function configTools(host: CoreHost, botId: string): ToolRegistration[] {
             ...(args.thinking !== undefined ? { thinking: args.thinking } : {}),
             ...(args.heartbeat !== undefined ? { heartbeat: args.heartbeat } : {}),
             ...(args.compaction !== undefined ? { compaction: args.compaction } : {}),
+            ...(args.questionTimeout !== undefined ? { questionTimeout: args.questionTimeout } : {}),
             ...(args.provider !== undefined ? { provider: args.provider } : {}),
             ...(args.providerModel !== undefined ? { providerModel: args.providerModel } : {}),
             ...(args.deleteProvider !== undefined ? { deleteProvider: args.deleteProvider } : {}),

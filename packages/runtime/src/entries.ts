@@ -59,6 +59,10 @@ export const QuestionEntry = defineEntry<JsonValue>("sbot.question");
 export type AnswerData = { messageId: string; choice: string; time: number };
 export const AnswerEntry = defineEntry<JsonValue>("sbot.answer");
 
+/** 提问超时未回答，标记为过期（追加式，不改旧 entry） */
+export type ExpiredData = { messageId: string; time: number };
+export const ExpiredEntry = defineEntry<JsonValue>("sbot.question_expired");
+
 /** Bot 主会话失败的系统状态消息（无 model，不进入模型上下文） */
 export type SystemStatusData = { text: string; time: number; reason?: string };
 export const SystemStatusEntry = defineEntry<JsonValue>("sbot.system_status");
@@ -182,7 +186,7 @@ export class RunSourceTracker {
 export function projectEntry(
   entry: EntryRecord,
   answers: Map<string, string>,
-  options?: { suppressAssistant?: boolean },
+  options?: { suppressAssistant?: boolean; expired?: ReadonlySet<string> },
 ): MessageView | null {
   const id = String(entry.id);
   switch (entry.kind) {
@@ -236,7 +240,11 @@ export function projectEntry(
         role: "bot",
         kind: "question",
         text: data?.question ?? "",
-        question: { choices, answered: answers.has(id) },
+        question: {
+          choices,
+          answered: answers.has(id),
+          ...(options?.expired?.has(id) ? { expired: true } : {}),
+        },
       };
     }
     case AnswerEntry.kind:
@@ -270,26 +278,70 @@ export function projectEntry(
   }
 }
 
+/** 用户直接发出的消息（不含唤醒与其他 Bot 消息），视为对之前提问的文字回复 */
+export function isUserReplyEntry(entry: EntryRecord): boolean {
+  if (entry.kind === ENTRY_KIND.user) return true;
+  if (entry.kind !== UserMessageEntry.kind) return false;
+  const from = entryData<UserMessageData>(entry)?.from ?? "user";
+  return from !== "wake" && from !== "bot";
+}
+
+/**
+ * 提问的已回答表：显式 answer entry，或提问之后出现了用户消息（用户用文字直接回复）。
+ * 后者让未点选项、直接打字的提问也能复位为已回答。
+ */
 export function answerMapOf(entries: readonly EntryRecord[]): Map<string, string> {
   const answers = new Map<string, string>();
+  let pending: string[] = [];
   for (const entry of entries) {
-    if (entry.kind !== AnswerEntry.kind) continue;
-    const data = entryData<AnswerData>(entry);
-    if (data && typeof data.messageId === "string" && typeof data.choice === "string") {
-      answers.set(data.messageId, data.choice);
+    if (entry.kind === AnswerEntry.kind) {
+      const data = entryData<AnswerData>(entry);
+      if (data && typeof data.messageId === "string" && typeof data.choice === "string") {
+        answers.set(data.messageId, data.choice);
+      }
+      continue;
+    }
+    if (entry.kind === QuestionEntry.kind) {
+      pending.push(String(entry.id));
+      continue;
+    }
+    if (entry.kind === ExpiredEntry.kind) {
+      const data = entryData<ExpiredData>(entry);
+      if (data && typeof data.messageId === "string") {
+        pending = pending.filter((id) => id !== data.messageId);
+      }
+      continue;
+    }
+    if (pending.length > 0 && isUserReplyEntry(entry)) {
+      for (const id of pending) {
+        if (!answers.has(id)) answers.set(id, "");
+      }
+      pending = [];
     }
   }
   return answers;
 }
 
+/** 已超时过期的提问 id 集合 */
+export function expiredSetOf(entries: readonly EntryRecord[]): Set<string> {
+  const expired = new Set<string>();
+  for (const entry of entries) {
+    if (entry.kind !== ExpiredEntry.kind) continue;
+    const data = entryData<ExpiredData>(entry);
+    if (data && typeof data.messageId === "string") expired.add(data.messageId);
+  }
+  return expired;
+}
+
 /** 从完整 transcript 投影全部用户可见消息（升序）。 */
 export function projectAll(entries: readonly EntryRecord[]): MessageView[] {
   const answers = answerMapOf(entries);
+  const expired = expiredSetOf(entries);
   const tracker = new RunSourceTracker();
   const out: MessageView[] = [];
   for (const entry of entries) {
     const peerOnly = tracker.observe(entry);
-    const view = projectEntry(entry, answers, { suppressAssistant: peerOnly });
+    const view = projectEntry(entry, answers, { suppressAssistant: peerOnly, expired });
     if (view) out.push(view);
   }
   return out;

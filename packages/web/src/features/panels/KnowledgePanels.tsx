@@ -343,6 +343,40 @@ export function HeartbeatPanel() {
   );
 }
 
+export function QuestionTimeoutPanel() {
+  const state = useAppStore();
+  const bot = currentBot(state);
+  const [minutes, setMinutes] = useState(String(bot?.questionTimeout?.minutes ?? 30));
+  useEffect(() => {
+    if (!bot) return;
+    setMinutes(String(bot.questionTimeout?.minutes ?? 30));
+  }, [bot?.id]);
+  if (!bot) return null;
+  return (
+    <>
+      <label className="field">
+        <span>超时（分钟）</span>
+        <input
+          name="questionTimeoutMinutes"
+          type="number"
+          required
+          min={1}
+          step={1}
+          value={minutes}
+          onChange={(e) => setMinutes(e.target.value)}
+        />
+      </label>
+      <button
+        type="button"
+        className="primary"
+        onClick={() => void state.saveQuestionTimeout(Number(minutes))}
+      >
+        保存
+      </button>
+    </>
+  );
+}
+
 export function CompactionPanel() {
   const state = useAppStore();
   const bot = currentBot(state);

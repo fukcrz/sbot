@@ -859,6 +859,15 @@ article:has(.gallery:not(.single)) {
   outline: 1px solid var(--accent);
   background: var(--hover);
 }
+.choice:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.expiredNote {
+  margin-top: 8px;
+  color: var(--muted);
+  font-size: 13px;
+}
 .file {
   border: 1px solid var(--stroke);
   border-radius: 14px;

@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { type RuntimeProviderInput } from "@sbot/runtime";
 import type { BotSummary, MemoryFileView, ProviderView, RoutineView, SkillView } from "@sbot/protocol";
-import { type StoredBot, type StoredProvider, compactionOf } from "../botData.ts";
+import { type StoredBot, type StoredProvider, compactionOf, questionTimeoutOf } from "../botData.ts";
 import type { DefinitionScope } from "../host.ts";
 import { parseSkillMeta } from "../skillMeta.ts";
 import { errMessage, isDirectory, isFile, listFilesRecursive, logJson } from "../util.ts";
@@ -19,6 +19,9 @@ export function createViews(core: Core) {
     findSkillDirs(root: string): Array<{ id: string; dir: string }> {
       const out: Array<{ id: string; dir: string }> = [];
       if (!isDirectory(root)) return out;
+      // Skill 目录可以是符号链接/目录联接（与其它工具共享同一份），Dirent.isDirectory() 对它们返回 false
+      const isDirEntry = (entry: fs.Dirent, full: string): boolean =>
+        entry.isDirectory() || (entry.isSymbolicLink() && isDirectory(full));
       const walk = (dir: string, rel: string, depth: number): void => {
         if (depth > 4) return;
         if (isFile(path.join(dir, "SKILL.md"))) {
@@ -33,13 +36,15 @@ export function createViews(core: Core) {
           return;
         }
         for (const entry of entries) {
-          if (!entry.isDirectory() || entry.name.startsWith(".")) continue;
-          walk(path.join(dir, entry.name), rel ? `${rel}/${entry.name}` : entry.name, depth + 1);
+          const full = path.join(dir, entry.name);
+          if (!isDirEntry(entry, full) || entry.name.startsWith(".")) continue;
+          walk(full, rel ? `${rel}/${entry.name}` : entry.name, depth + 1);
         }
       };
       for (const entry of fs.readdirSync(root, { withFileTypes: true })) {
-        if (!entry.isDirectory() || entry.name.startsWith(".")) continue;
-        walk(path.join(root, entry.name), entry.name, 0);
+        const full = path.join(root, entry.name);
+        if (!isDirEntry(entry, full) || entry.name.startsWith(".")) continue;
+        walk(full, entry.name, 0);
       }
       return out.sort((a, b) => a.id.localeCompare(b.id));
     },
@@ -161,6 +166,7 @@ export function createViews(core: Core) {
         links: [...bot.links],
         heartbeat: { ...bot.heartbeat },
         compaction: compactionOf(bot),
+        questionTimeout: questionTimeoutOf(bot),
         counts: {
           memory: core.memoryNames(bot.id).length,
           skills: core.skillDirsOf(bot.id).length,

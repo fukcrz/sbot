@@ -103,5 +103,6 @@ export function createDefinitions(core: Core) {
     async getHeartbeat(botId: string): Promise<Heartbeat> {
       return { ...core.readBot(botId).heartbeat };
     },
+
   };
 }

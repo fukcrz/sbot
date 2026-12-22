@@ -117,6 +117,12 @@ export function HomePanel() {
           value={`${Math.round((bot.compaction?.botTokens ?? 500000) / 1000)}K / ${Math.round((bot.compaction?.workerTokens ?? 300000) / 1000)}K`}
           onClick={() => state.goPanel("compaction")}
         />
+        <Row
+          symbol="history"
+          title="提问超时"
+          value={`${bot.questionTimeout?.minutes ?? 30} 分钟`}
+          onClick={() => state.goPanel("questionTimeout")}
+        />
       </div>
       <div className="group">
         <Row

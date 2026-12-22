@@ -1,11 +1,11 @@
 /** Bot 配置文本、重载与 bot_config_update 补丁 */
-import type { Attachment, CompactionThresholds } from "@sbot/protocol";
-import { THINKING_LEVELS, compactionOf, writeBotJson, type StoredBot, type StoredProvider } from "../botData.ts";
+import type { Attachment, CompactionThresholds, QuestionTimeout } from "@sbot/protocol";
+import { THINKING_LEVELS, compactionOf, questionTimeoutOf, writeBotJson, type StoredBot, type StoredProvider } from "../botData.ts";
 import type { Heartbeat } from "@sbot/protocol";
 import type { ConfigUpdatePatch } from "../host.ts";
 import { badRequest, logJson, newId, notFound } from "../util.ts";
 import type { Core } from "./types.ts";
-import { personHeartbeat, validateCompaction, validateHeartbeat } from "./shared.ts";
+import { personHeartbeat, validateCompaction, validateHeartbeat, validateQuestionTimeout } from "./shared.ts";
 
 export function createConfig(core: Core) {
 /**
@@ -109,6 +109,7 @@ function setModelNote(bot: StoredBot, spec: string): string {
       lines.push(`心跳：${personHeartbeat(bot.heartbeat)}`);
       const compaction = compactionOf(bot);
       lines.push(`上下文压缩阈值：Bot ${compaction.botTokens} tokens，Worker ${compaction.workerTokens} tokens`);
+      lines.push(`提问超时：${questionTimeoutOf(bot).minutes} 分钟`);
       lines.push("供应商：");
       if (bot.providers.length === 0) lines.push("- （无）");
       for (const provider of bot.providers) {
@@ -188,6 +189,13 @@ function setModelNote(bot: StoredBot, spec: string): string {
           note(`上下文压缩阈值：Bot ${compaction.botTokens} tokens，Worker ${compaction.workerTokens} tokens`);
         }
         const compactionChanged = JSON.stringify(compactionOf(bot)) !== compactionBefore;
+        const questionTimeoutBefore = JSON.stringify(questionTimeoutOf(bot));
+        if (patch.questionTimeout) {
+          const questionTimeout = validateQuestionTimeout(patch.questionTimeout);
+          bot.questionTimeout = questionTimeout;
+          note(`提问超时：${questionTimeout.minutes} 分钟`);
+        }
+        const questionTimeoutChanged = JSON.stringify(questionTimeoutOf(bot)) !== questionTimeoutBefore;
         writeBotJson(core.botDirOf(botId), bot);
         const providersTouched = !!(patch.provider || patch.providerModel || patch.deleteProviderModel || patch.deleteProvider);
         if (providersTouched) await core.afterProvidersChangedUnlocked(botId);
@@ -196,7 +204,7 @@ function setModelNote(bot: StoredBot, spec: string): string {
           await core.scheduleHeartbeatTaskUnlocked(botId, bot, true);
           core.emitDefinition(botId, "heartbeat");
         }
-        if (!providersTouched || heartbeatChanged || compactionChanged) core.emitBotUpdated(botId);
+        if (!providersTouched || heartbeatChanged || compactionChanged || questionTimeoutChanged) core.emitBotUpdated(botId);
         return notes.length > 0 ? notes.join("；") : "未做任何修改";
       });
     },
@@ -209,6 +217,17 @@ function setModelNote(bot: StoredBot, spec: string): string {
         await core.applyRootConfig(botId);
         core.emitBotUpdated(botId);
         return compactionOf(bot);
+      });
+    },
+
+    async saveQuestionTimeout(botId: string, input: QuestionTimeout): Promise<QuestionTimeout> {
+      return core.withDefsLock(async () => {
+        const bot = core.readBot(botId);
+        bot.questionTimeout = validateQuestionTimeout(input);
+        writeBotJson(core.botDirOf(botId), bot);
+        core.handles.get(botId)?.runtime.configureQuestionTimeout(bot.questionTimeout.minutes);
+        core.emitBotUpdated(botId);
+        return questionTimeoutOf(bot);
       });
     },
 

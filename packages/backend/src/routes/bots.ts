@@ -157,6 +157,15 @@ export function registerBotRoutes(app: FastifyInstance, service: SbotService): v
     });
   });
 
+  app.get<{ Params: BotParams }>("/api/bots/:botId/question-timeout", async (req) =>
+    service.getBot(req.params.botId).questionTimeout,
+  );
+
+  app.put<{ Params: BotParams }>("/api/bots/:botId/question-timeout", async (req) => {
+    const body = requireObject(req.body, "请求体");
+    return service.saveQuestionTimeout(req.params.botId, { minutes: Number(body.minutes) });
+  });
+
   app.put<{ Params: BotParams }>("/api/bots/:botId/model", async (req) => {
     const body = requireObject(req.body, "请求体");
     const input: { modelRef?: string; thinking?: ThinkingLevel } = {};

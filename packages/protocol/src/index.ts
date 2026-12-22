@@ -71,6 +71,11 @@ export interface CompactionThresholds {
   workerTokens: number;
 }
 
+/** 结构化提问等待用户回复的超时时长（分钟）；超时后提问过期并通知 Bot */
+export interface QuestionTimeout {
+  minutes: number;
+}
+
 export interface RoutineView {
   id: string;
   name: string;
@@ -121,6 +126,7 @@ export interface BotSummary {
   links: string[];
   heartbeat: Heartbeat;
   compaction: CompactionThresholds;
+  questionTimeout: QuestionTimeout;
   counts: {
     memory: number;
     skills: number;
@@ -240,6 +246,8 @@ export interface MessageView {
   question?: {
     choices: string[];
     answered: boolean;
+    /** 超时未回复，提问已过期 */
+    expired?: boolean;
   };
 }
 
@@ -441,6 +449,7 @@ export type WatchEvent =
   | { seq: number; type: "message.delta"; botId: string; messageId: string; delta: string }
   | { seq: number; type: "message.done"; botId: string; messageId: string; message: MessageView }
   | { seq: number; type: "message.answered"; botId: string; messageId: string; choice: string }
+  | { seq: number; type: "message.expired"; botId: string; messageId: string }
   | {
       seq: number;
       type: "definition.changed";
@@ -466,6 +475,7 @@ export const Routes = {
   routines: (botId: string) => `/api/bots/${botId}/routines`,
   heartbeat: (botId: string) => `/api/bots/${botId}/heartbeat`,
   compaction: (botId: string) => `/api/bots/${botId}/compaction`,
+  questionTimeout: (botId: string) => `/api/bots/${botId}/question-timeout`,
   providers: (botId: string) => `/api/bots/${botId}/providers`,
   provider: (botId: string, providerId: string) => `/api/bots/${botId}/providers/${providerId}`,
   providerAuth: (botId: string, providerId: string) => `/api/bots/${botId}/providers/${providerId}/auth`,

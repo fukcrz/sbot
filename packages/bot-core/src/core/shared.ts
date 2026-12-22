@@ -1,7 +1,7 @@
 /** core 内部共享常量与纯函数 */
 import fs from "node:fs";
 import path from "node:path";
-import type { Attachment, CompactionThresholds, Heartbeat, ProviderAuthMethod } from "@sbot/protocol";
+import type { Attachment, CompactionThresholds, Heartbeat, ProviderAuthMethod, QuestionTimeout } from "@sbot/protocol";
 import { MEMORY_CORE } from "../botData.ts";
 import { badRequest, listFilesRecursive } from "../util.ts";
 
@@ -10,6 +10,9 @@ export const AUTH_METHODS: ProviderAuthMethod[] = ["api_key", "oauth", "none"];
 /** 心跳间隔（分钟）允许范围 */
 export const HEARTBEAT_MINUTES_MIN = 1;
 export const HEARTBEAT_MINUTES_MAX = 10080;
+/** 提问超时时长（分钟）允许范围 */
+export const QUESTION_TIMEOUT_MINUTES_MIN = 1;
+export const QUESTION_TIMEOUT_MINUTES_MAX = 10080;
 /** 引用回复保存的原文快照上限（字符），超出部分截断加省略号 */
 export const QUOTE_MAX_CHARS = 2000;
 /** 侧栏最后消息预览上限（字符），超出部分截断加省略号 */
@@ -62,6 +65,15 @@ export function validateCompaction(input: CompactionThresholds): CompactionThres
   if (!Number.isSafeInteger(botTokens) || botTokens <= 0) throw badRequest("Bot 压缩阈值必须是正整数");
   if (!Number.isSafeInteger(workerTokens) || workerTokens <= 0) throw badRequest("Worker 压缩阈值必须是正整数");
   return { botTokens, workerTokens };
+}
+
+/** 提问超时的唯一校验点（保存设置、bot_config_update 共用） */
+export function validateQuestionTimeout(input: QuestionTimeout): QuestionTimeout {
+  const minutes = Number(input?.minutes);
+  if (!Number.isInteger(minutes) || minutes < QUESTION_TIMEOUT_MINUTES_MIN || minutes > QUESTION_TIMEOUT_MINUTES_MAX) {
+    throw badRequest(`提问超时必须是 ${QUESTION_TIMEOUT_MINUTES_MIN} 到 ${QUESTION_TIMEOUT_MINUTES_MAX} 的整数分钟`);
+  }
+  return { minutes };
 }
 
 /** 侧栏消息预览：正文为空时退回附件文件名 */

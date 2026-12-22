@@ -42,6 +42,7 @@ const EVENT_CHECKS: Record<WatchEvent["type"], (e: Record<string, unknown>) => b
     isString(e.botId) && isString(e.messageId) && isObject(e.message) && isString(e.message.id),
   "message.answered": (e) =>
     isString(e.botId) && isString(e.messageId) && isString(e.choice),
+  "message.expired": (e) => isString(e.botId) && isString(e.messageId),
   "definition.changed": (e) => isString(e.botId) && isString(e.scope),
   "provider.login": (e) =>
     isString(e.botId) &&
