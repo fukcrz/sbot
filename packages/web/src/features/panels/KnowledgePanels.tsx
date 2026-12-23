@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Icon } from "../../components/Icon";
+import { formatDateTime } from "../../lib/utils";
 import { CustomSelect } from "../../components/CustomSelect";
 import { DialogShell } from "../../components/DialogShell";
 import { currentBot, useAppStore } from "../../store/appStore";
@@ -275,9 +276,9 @@ export function RoutinesPanel() {
                 <small>{r.schedule}</small>
                 {(r.lastRun || r.nextRun) && (
                   <small>
-                    {r.lastRun ? `上次 ${r.lastRun}` : ""}
+                    {r.lastRun ? `上次 ${formatDateTime(r.lastRun)}` : ""}
                     {r.lastRun && r.nextRun ? " · " : ""}
-                    {r.nextRun ? `下次 ${r.nextRun}` : ""}
+                    {r.nextRun ? `下次 ${formatDateTime(r.nextRun)}` : ""}
                   </small>
                 )}
               </span>
