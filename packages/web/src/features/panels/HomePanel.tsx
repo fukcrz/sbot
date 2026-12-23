@@ -120,7 +120,7 @@ export function HomePanel() {
         <Row
           symbol="history"
           title="提问超时"
-          value={`${bot.questionTimeout?.minutes ?? 30} 分钟`}
+          value={`${bot.questionTimeout?.minutes ?? 10} 分钟`}
           onClick={() => state.goPanel("questionTimeout")}
         />
       </div>

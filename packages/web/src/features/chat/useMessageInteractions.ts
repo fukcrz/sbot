@@ -17,7 +17,12 @@ export function useMessageInteractions(bot: Bot | null) {
   const longPressed = useRef(false);
 
   const copyMessage = async (message: MessageView) => {
-    const text = message.text || "";
+    const text =
+      message.text ||
+      (message.attachments ?? [])
+        .map((att) => att.path)
+        .filter(Boolean)
+        .join("\n");
     try {
       if (navigator.clipboard?.writeText)
         await navigator.clipboard.writeText(text);
@@ -37,19 +42,29 @@ export function useMessageInteractions(bot: Bot | null) {
   };
 
   const quoteMessage = (message: MessageView) => {
-    if (!bot || !message.text.trim()) return;
+    if (!bot) return;
+    const text = message.text.trim()
+      ? message.text.length > QUOTE_PREVIEW_MAX
+        ? `${message.text.slice(0, QUOTE_PREVIEW_MAX)}…`
+        : message.text
+      : "";
+    const attachments = (message.attachments ?? []).map((att) => ({
+      name: att.name,
+      kind: att.kind,
+      path: att.path,
+    }));
+    if (!text && attachments.length === 0) return;
     setBotQuote(bot.id, {
       id: message.id,
       role: message.role === "user" ? "user" : "bot",
-      text:
-        message.text.length > QUOTE_PREVIEW_MAX
-          ? `${message.text.slice(0, QUOTE_PREVIEW_MAX)}…`
-          : message.text,
+      text,
+      ...(attachments.length ? { attachments } : {}),
     });
   };
 
   const startLongPress = (message: MessageView) => {
-    if (message.role === "system" || !message.text.trim()) return;
+    if (message.role === "system") return;
+    if (!message.text.trim() && !(message.attachments?.length ?? 0)) return;
     longPressed.current = false;
     longPressTimer.current = setTimeout(() => {
       longPressed.current = true;

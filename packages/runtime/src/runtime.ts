@@ -1596,12 +1596,14 @@ function internalLabelOf(input: BotInputDraft): string | undefined {
   return undefined;
 }
 
-/** 引用回复的模型可见文本：标明作者，原文逐行加 `> `；引用自己的话时第二人称。 */
+/** 引用回复的模型可见文本：标明作者，原文逐行加 `> `，附件给出名称与路径；引用自己的话时第二人称。 */
 function quoteTextFor(quote: MessageQuote, text: string): string {
-  const quoted = quote.text
-    .split("\n")
-    .map((line) => `> ${line}`)
-    .join("\n");
-  const head = `用户引用了以下消息\n作者：${quote.role === "user" ? "用户" : "你（你自己之前说过的话）"}\n${quoted}\n用户回复：\n${text}`;
+  const lines = [
+    ...(quote.text ? quote.text.split("\n").map((line) => `> ${line}`) : []),
+    ...(quote.attachments ?? []).map(
+      (att) => `[附件] ${att.name}（${att.kind || "未知类型"}）路径：${att.path}`,
+    ),
+  ].join("\n");
+  const head = `用户引用了以下消息\n作者：${quote.role === "user" ? "用户" : "你（你自己之前说过的话）"}\n${lines}\n用户回复：\n${text}`;
   return head;
 }

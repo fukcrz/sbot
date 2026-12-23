@@ -759,7 +759,8 @@ article[data-flash] .msgMedia {
   opacity: 0;
   pointer-events: none;
 }
-.bubbleRow .tools {
+.bubbleRow .tools,
+.attachBlock .tools {
   bottom: auto;
   top: 50%;
   transform: translateY(-50%);
@@ -774,13 +775,35 @@ article[data-flash] .msgMedia {
   margin-left: 0;
   margin-right: 6px;
 }
+.attachBlock {
+  position: relative;
+}
+.attachBlock::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 100%;
+  width: 72px;
+}
+.out .attachBlock::before {
+  left: auto;
+  right: 100%;
+}
+.out .attachBlock .tools {
+  left: auto;
+  right: 100%;
+  margin-left: 0;
+  margin-right: 6px;
+}
 .tools:focus-within {
   opacity: 1;
   pointer-events: auto;
 }
 @media (hover: hover) and (pointer: fine) {
   article:hover > .tools,
-  article:hover .bubbleRow .tools {
+  article:hover .bubbleRow .tools,
+  article:hover .attachBlock .tools {
     opacity: 1;
     pointer-events: auto;
   }
@@ -898,7 +921,8 @@ article:has(.gallery:not(.single)) {
   stroke-width: 1.6;
 }
 /* 同一条消息里正文气泡与文件卡片之间，和消息之间保持相同间距 */
-.msgRow + .file {
+.msgRow + .file,
+.msgRow + .attachBlock .file {
   margin-top: 16px;
 }
 #composer {
@@ -1006,6 +1030,23 @@ article:has(.gallery:not(.single)) {
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
+}
+.quoteFile {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.quoteFile > svg {
+  flex: none;
+  width: 13px;
+  height: 13px;
+  opacity: 0.6;
+}
+.quoteFileName {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 .composerTools {
   display: flex;
@@ -2241,13 +2282,16 @@ footer {
   .msgAvatar {
     font-size: 22px;
   }
-  .bubbleRow::before {
+  .bubbleRow::before,
+  .attachBlock::before {
     display: none;
   }
   /* 触屏没有 hover：长按展开的操作直接排在消息下方，避免溢出屏幕 */
   .tools,
   .bubbleRow .tools,
-  .out .bubbleRow .tools {
+  .out .bubbleRow .tools,
+  .attachBlock .tools,
+  .out .attachBlock .tools {
     position: static;
     transform: none;
     left: auto;
@@ -2259,11 +2303,14 @@ footer {
     pointer-events: auto;
     display: none;
   }
-  article.toolsOpen .bubbleRow .tools {
+  article.toolsOpen .bubbleRow .tools,
+  article.toolsOpen .attachBlock .tools {
     display: flex;
   }
   .out article.toolsOpen .bubbleRow .tools,
-  .out.toolsOpen .bubbleRow .tools {
+  .out.toolsOpen .bubbleRow .tools,
+  .out article.toolsOpen .attachBlock .tools,
+  .out.toolsOpen .attachBlock .tools {
     justify-content: flex-end;
   }
   #composer {

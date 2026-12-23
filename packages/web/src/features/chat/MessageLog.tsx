@@ -147,7 +147,9 @@ function MessageList({
           (bot.status === "running" ||
             !!(m.question && !m.question.answered && !m.question.expired));
         const replyable =
-          !m.streaming && !m.id.startsWith("stream:") && !!m.text.trim();
+          !m.streaming &&
+          !m.id.startsWith("stream:") &&
+          (!!m.text.trim() || !!m.attachments?.length);
         return (
           <MessageItem
             key={m.id || i}

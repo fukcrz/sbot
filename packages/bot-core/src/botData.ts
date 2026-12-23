@@ -107,7 +107,7 @@ export function compactionOf(bot: StoredBot): CompactionThresholds {
 }
 
 /** 提问超时默认值（分钟） */
-export const DEFAULT_QUESTION_TIMEOUT_MINUTES = 30;
+export const DEFAULT_QUESTION_TIMEOUT_MINUTES = 10;
 
 export function questionTimeoutOf(bot: StoredBot): QuestionTimeout {
   return { minutes: bot.questionTimeout?.minutes ?? DEFAULT_QUESTION_TIMEOUT_MINUTES };

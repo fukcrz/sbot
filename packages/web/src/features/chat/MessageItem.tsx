@@ -40,7 +40,13 @@ function QuoteBlock({ quote }: { quote: MessageQuote }) {
           {quote.role === "user" ? "你" : "Bot"}
         </span>
       </div>
-      <span className="quoteText">{quote.text}</span>
+      {quote.text && <span className="quoteText">{quote.text}</span>}
+      {quote.attachments?.map((att, index) => (
+        <span className="quoteFile" key={index}>
+          <Icon name="file-text" />
+          <span className="quoteFileName">{att.name}</span>
+        </span>
+      ))}
     </div>
   );
 }
@@ -404,6 +410,7 @@ export function MessageItem({
   const tools: ReactNode = chat ? (
     <MessageTools onCopy={onCopy} onReply={onReply} />
   ) : null;
+  const hasTextBubble = chat && !!m.text;
 
   return (
     <article
@@ -472,12 +479,15 @@ export function MessageItem({
         ))
       )}
       {m.attachments && m.attachments.length > 0 && (
-        <MessageAttachments
-          attachments={m.attachments}
-          onOpen={onOpenViewer}
-          canOpenFolder={canOpenFolder}
-          onOpenFolder={onOpenFolder}
-        />
+        <div className="attachBlock">
+          <MessageAttachments
+            attachments={m.attachments}
+            onOpen={onOpenViewer}
+            canOpenFolder={canOpenFolder}
+            onOpenFolder={onOpenFolder}
+          />
+          {!hasTextBubble && tools}
+        </div>
       )}
       {m.question && !m.question.answered && (
         <div className="question">

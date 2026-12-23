@@ -216,11 +216,19 @@ export type MessageKind = "message" | "question" | "answer";
 
 export type QuoteRole = "user" | "bot";
 
-/** 引用回复：被引用消息的作者、摘要与消息 id（仅用于界面展示原始消息片段） */
+/** 引用快照里的附件：只保留展示名、类型与模型可用的路径 */
+export interface QuotedAttachment {
+  name: string;
+  kind: string;
+  path: string;
+}
+
+/** 引用回复：被引用消息的作者、摘要、附件快照与消息 id（仅用于界面展示原始消息片段） */
 export interface MessageQuote {
   id: string;
   role: QuoteRole;
   text: string;
+  attachments?: QuotedAttachment[];
 }
 
 /** Bot 间消息：方向与对端 Bot，用于单行协作展示及未读/通知排除 */

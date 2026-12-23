@@ -45,7 +45,13 @@ export function ComposerQuote({
             <Icon name="x" />
           </button>
         </div>
-        <span className="quoteText">{quote.text}</span>
+        {quote.text && <span className="quoteText">{quote.text}</span>}
+        {quote.attachments?.map((att, index) => (
+          <span className="quoteFile" key={index}>
+            <Icon name="file-text" />
+            <span className="quoteFileName">{att.name}</span>
+          </span>
+        ))}
       </div>
     </div>
   );

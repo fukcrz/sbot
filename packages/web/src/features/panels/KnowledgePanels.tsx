@@ -346,10 +346,10 @@ export function HeartbeatPanel() {
 export function QuestionTimeoutPanel() {
   const state = useAppStore();
   const bot = currentBot(state);
-  const [minutes, setMinutes] = useState(String(bot?.questionTimeout?.minutes ?? 30));
+  const [minutes, setMinutes] = useState(String(bot?.questionTimeout?.minutes ?? 10));
   useEffect(() => {
     if (!bot) return;
-    setMinutes(String(bot.questionTimeout?.minutes ?? 30));
+    setMinutes(String(bot.questionTimeout?.minutes ?? 10));
   }, [bot?.id]);
   if (!bot) return null;
   return (
