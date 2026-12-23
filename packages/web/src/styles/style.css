@@ -1789,6 +1789,8 @@ footer {
   padding: 9px 16px;
   border-radius: 18px;
   max-width: 90%;
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 #settingsModal {
   width: min(900px, calc(100vw - 48px));
@@ -2346,6 +2348,10 @@ footer {
   #messages {
     padding: 14px 12px;
   }
+  /* 移动端消息区禁止横向滚动，长内容自身换行或在内部横向滚动 */
+  #log {
+    overflow-x: hidden;
+  }
   article {
     max-width: calc(100% - 40px);
   }
@@ -2361,6 +2367,13 @@ footer {
     bottom: max(10px, env(safe-area-inset-bottom));
     padding: 9px;
     border-radius: 20px;
+  }
+  /* 多行输入：输入框按可视高度限高，标题栏与发送按钮始终在可视区内 */
+  #prompt {
+    max-height: min(180px, calc(var(--app-height, 100dvh) / var(--scale, 1) - 170px));
+    font-size: 16px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
   }
   /* 键盘弹出时底部安全区被键盘盖住（iOS 仍报 34px），输入框直接贴键盘 */
   body:has(#prompt:focus) #composer {
@@ -2389,6 +2402,10 @@ footer {
   }
   .composerTools {
     gap: 3px;
+    flex-wrap: nowrap;
+  }
+  .composerTools .grow {
+    min-width: 0;
   }
   .gallery {
     --gallery-h: 120px;
@@ -2494,17 +2511,71 @@ footer {
 }
 .systemNoteBody {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 6px;
   padding: 6px 12px;
   border-radius: 12px;
   font-size: 12px;
+  line-height: 1.5;
   color: var(--muted);
   background: color-mix(in srgb, var(--muted) 10%, transparent);
-  text-align: center;
+  text-align: left;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .systemNoteBody svg {
   flex: none;
+  margin-top: 1px;
+}
+.systemNoteBody .systemNoteText {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.systemNoteBody .systemNoteHead {
+  display: inline;
+}
+.systemNoteBody .systemNoteDetail {
+  display: inline;
+  overflow-wrap: anywhere;
+}
+.systemNoteBody .systemNoteToggle {
+  display: none;
+}
+@media (max-width: 720px) {
+  /* 移动端失败通知：默认只留摘要，详情折叠在「查看详情」后，展开后仍在屏内换行 */
+  .systemNote {
+    max-width: calc(100% - 16px);
+  }
+  .systemNoteBody {
+    padding: 8px 12px;
+  }
+  .systemNoteBody .systemNoteHead {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .systemNoteBody .systemNoteHead > span {
+    flex: 1;
+    min-width: 0;
+  }
+  .systemNoteBody .systemNoteToggle {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    min-height: 0;
+    padding: 0;
+    color: var(--accent);
+    font-size: 12px;
+  }
+  .systemNoteBody .systemNoteDetail {
+    display: none;
+    margin-top: 6px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .systemNoteBody.open .systemNoteDetail {
+    display: block;
+  }
 }
 /* 唤醒输入（定时任务 / 心跳 / 启动检查）：居中事件条，详情按需展开 */
 .wakeNote {
@@ -2832,6 +2903,8 @@ footer {
 }
 .frpError {
   max-width: 420px;
+  min-width: 0;
+  overflow-wrap: anywhere;
   font-size: 12px;
   color: var(--red);
   text-align: right;

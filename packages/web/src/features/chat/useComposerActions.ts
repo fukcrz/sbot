@@ -3,6 +3,15 @@ import { useAppStore } from "../../store/appStore";
 import { fileKind, fileURL, hasUsableModelNotice } from "../../lib/utils";
 import type { Bot, PreviewItem } from "../../types";
 
+/** 移动端（窄屏或触屏粗指针）：Enter 只换行，发送走发送按钮 */
+function isMobileInput(): boolean {
+  if (typeof window === "undefined") return false;
+  return (
+    window.innerWidth <= 720 ||
+    window.matchMedia("(hover: none) and (pointer: coarse)").matches
+  );
+}
+
 /** 输入框高度自适应、发送/回车/粘贴/附件预览等交互与快捷键 */
 export function useComposerActions(
   bot: Bot | null,
@@ -41,6 +50,8 @@ export function useComposerActions(
   };
 
   const onPromptKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    // 移动端软键盘的 Enter 是换行键，不拦截发送；桌面端保持原发送/换行快捷键
+    if (isMobileInput()) return;
     const sendMode = useAppStore.getState().settings.send;
     if (
       e.key === "Enter" &&

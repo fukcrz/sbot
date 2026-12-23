@@ -604,6 +604,51 @@ function PeerMessage({ wake, text }: { wake: string; text: string }) {
   );
 }
 
+/** 失败系统消息：拆成摘要与详情（运行时格式：Bot 运行失败：<摘要>（<详情>）） */
+function splitFailure(text: string): { summary: string; detail: string } | null {
+  const prefix = "Bot 运行失败：";
+  if (!text.startsWith(prefix)) return null;
+  const rest = text.slice(prefix.length);
+  const start = rest.indexOf("（");
+  const end = rest.lastIndexOf("）");
+  if (start < 0 || end <= start) return { summary: rest, detail: "" };
+  return { summary: rest.slice(0, start), detail: rest.slice(start + 1, end) };
+}
+
+/** 系统通知条：桌面端保持完整文本；移动端失败通知默认只显示摘要，详情按需展开 */
+function SystemNote({ text }: { text: string }) {
+  const [open, setOpen] = useState(false);
+  const failure = splitFailure(text);
+  if (!failure || !failure.detail) {
+    return (
+      <div className="systemNoteBody">
+        <Icon name="info" />
+        <span className="systemNoteText">{text}</span>
+      </div>
+    );
+  }
+  const { summary, detail } = failure;
+  return (
+    <div className={`systemNoteBody${open ? " open" : ""}`}>
+      <Icon name="info" />
+      <div className="systemNoteText">
+        <div className="systemNoteHead">
+          <span>{`Bot 运行失败：${summary}`}</span>
+          <button
+            type="button"
+            className="systemNoteToggle"
+            aria-expanded={open}
+            onClick={() => setOpen((v) => !v)}
+          >
+            {open ? "收起" : "查看详情"}
+          </button>
+        </div>
+        <span className="systemNoteDetail">{`（${detail}）`}</span>
+      </div>
+    </div>
+  );
+}
+
 export interface MessageItemProps {
   message: MessageView;
   index: number;
@@ -701,10 +746,7 @@ export function MessageItem({
       ) : (
         m.text &&
         (m.role === "system" ? (
-          <div className="systemNoteBody">
-            <Icon name="info" />
-            <span>{m.text}</span>
-          </div>
+          <SystemNote text={m.text} />
         ) : (
           <>
             {pendingQuestion && (

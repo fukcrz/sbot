@@ -27,6 +27,7 @@ export function ChatComposer({
           rows={1}
           id="prompt"
           aria-label="消息"
+          enterKeyHint="enter"
           ref={actions.promptRef}
           placeholder={bot ? `给 ${bot.name} 发消息` : ""}
           value={actions.draft}
