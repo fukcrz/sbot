@@ -667,6 +667,7 @@ export function MessageItem({
 
   return (
     <article
+      data-id={m.id}
       data-index={index}
       className={[
         m.role === "system"

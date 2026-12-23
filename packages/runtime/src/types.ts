@@ -9,8 +9,8 @@ import type {
   Attachment,
   BotStatus,
   MessageQuote,
-  MessageView,
   MessagesPage,
+  MessageView,
   ProviderAuthMethod,
   ProviderHeader,
   ProviderLoginState,
@@ -182,7 +182,9 @@ export interface BotRuntime {
   /** 标记提问已答并向 Bot 提交所选文本 */
   answerQuestion(messageId: string, choice: string, requestId?: string): Promise<void>;
   abortRoot(): Promise<void>;
-  listMessages(input: { before?: string; limit?: number }): Promise<MessagesPage>;
+  listMessages(input: { before?: string; around?: string; limit?: number }): Promise<MessagesPage>;
+  /** 搜索全部历史消息（文本与附件名，大小写不敏感）；空查询返回最新 limit 条 */
+  searchMessages(input: { query: string; limit?: number }): Promise<MessageView[]>;
 
   // ---- 状态 ----
   getStatus(): { status: BotStatus; workers: number };

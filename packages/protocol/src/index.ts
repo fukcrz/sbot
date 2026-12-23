@@ -261,7 +261,15 @@ export interface MessageView {
 
 export interface MessagesPage {
   items: MessageView[];
+  /** 返回窗口之前还有更早的消息 */
   hasMore: boolean;
+  /** 返回窗口之后还有更新的消息 */
+  hasNewer: boolean;
+}
+
+/** 消息搜索结果（按时间升序，最多返回请求的 limit 条最新命中） */
+export interface MessageSearchResult {
+  items: MessageView[];
 }
 
 /** 发送消息时的附件引用 */
@@ -504,6 +512,7 @@ export const Routes = {
   exportBot: (botId: string) => `/api/bots/${botId}/export`,
   importDefinition: (botId: string) => `/api/bots/${botId}/import`,
   messages: (botId: string) => `/api/bots/${botId}/messages`,
+  searchMessages: (botId: string) => `/api/bots/${botId}/messages/search`,
   answer: (botId: string, messageId: string) => `/api/bots/${botId}/messages/${messageId}/answer`,
   abort: (botId: string) => `/api/bots/${botId}/abort`,
   files: (botId: string) => `/api/bots/${botId}/files`,

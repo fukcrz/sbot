@@ -16,6 +16,7 @@ import type {
   LoginStartResponse,
   MemoryFileView,
   MessagesPage,
+  MessageView,
   ProviderAuthMethod,
   ProviderModelInput,
   ProviderView,
@@ -204,8 +205,12 @@ export class BotCoreService implements SbotService, CoreHost, TaskHost {
     return this.core.importDefinition(botId, archive, options);
   }
 
-  listMessages(botId: string, options: { before?: string; limit?: number }): Promise<MessagesPage> {
+  listMessages(botId: string, options: { before?: string; around?: string; limit?: number }): Promise<MessagesPage> {
     return this.core.listMessages(botId, options);
+  }
+
+  searchMessages(botId: string, options: { query: string; limit?: number }): Promise<MessageView[]> {
+    return this.core.searchMessages(botId, options);
   }
 
   sendMessage(botId: string, req: SendMessageRequest): Promise<SendMessageResponse> {

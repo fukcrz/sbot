@@ -56,7 +56,8 @@ const EVENT_APPLIERS: {
     const bot = findInServer(srv, event.botId);
     if (!bot) return;
     const message = normalizeMessage(srv, event.message);
-    if (bot.messagesLoaded) upsertMessage(bot, message);
+    // 正在看搜索跳转得到的旧窗口时，新消息不属于这个窗口，等回到最新时一并拉取
+    if (bot.messagesLoaded && !bot.hasNewer) upsertMessage(bot, message);
     const peer = isPeerBotMessage(message);
     if (!peer) updateLastMessage(bot, message);
     const isCurrent = s.currentServerId === serverId && srv.active === event.botId;
@@ -77,7 +78,7 @@ const EVENT_APPLIERS: {
     if (event.messageId !== message.id) {
       bot.messages = bot.messages.filter((m) => m.id !== event.messageId);
     }
-    if (bot.messagesLoaded) upsertMessage(bot, message);
+    if (bot.messagesLoaded && !bot.hasNewer) upsertMessage(bot, message);
     if (!isPeerBotMessage(message)) updateLastMessage(bot, message);
   },
   "message.answered": ({ srv }, event) => {

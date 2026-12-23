@@ -35,7 +35,7 @@ export function MessageLog({
   waiting,
   logRef,
   onScroll,
-  onLoadMore,
+  onReturnToLatest,
 }: {
   bot: Bot | null;
   servers: Server[];
@@ -43,8 +43,8 @@ export function MessageLog({
   waiting: boolean;
   logRef: RefObject<HTMLDivElement | null>;
   onScroll: (e: UIEvent<HTMLDivElement>) => void;
-  /** 加载更早消息（由外层把 store 动作包上滚动位置补偿） */
-  onLoadMore: () => void;
+  /** 脱离最新窗口时回到最新一页并贴底 */
+  onReturnToLatest: () => void;
 }) {
   const openModal = useAppStore((s) => s.openModal);
   const openViewer = useAppStore((s) => s.openViewer);
@@ -73,15 +73,11 @@ export function MessageLog({
   return (
     <div id="log" ref={logRef} onScroll={onScroll}>
       <div id="messages">
-        {bot?.hasMore && (
-          <button
-            type="button"
-            className="secondary full loadMoreRow"
-            disabled={bot.loadingMore}
-            onClick={onLoadMore}
-          >
-            {bot.loadingMore ? "加载中" : "加载更早消息"}
-          </button>
+        {bot?.loadingMore && (
+          <div className="historyLoading" role="status">
+            <span className="spinner" aria-hidden="true" />
+            <span>加载中</span>
+          </div>
         )}
         {!bot ? (
           <div className="empty stack">
@@ -131,6 +127,23 @@ export function MessageLog({
           <div className="empty">加载中</div>
         ) : (
           <div className="empty">还没有消息，发条消息吧</div>
+        )}
+        {bot?.hasNewer && (
+          <button
+            type="button"
+            className="secondary full historyNewer"
+            disabled={bot.loadingNewer}
+            onClick={onReturnToLatest}
+          >
+            {bot.loadingNewer ? (
+              <>
+                <span className="spinner" aria-hidden="true" />
+                加载中
+              </>
+            ) : (
+              "回到最新消息"
+            )}
+          </button>
         )}
       </div>
       {menu && (

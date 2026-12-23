@@ -17,6 +17,7 @@ import type {
   MemoryFileView,
   MessageQuote,
   MessagesPage,
+  MessageView,
   ProviderAuthMethod,
   ProviderDefinition,
   ProviderModelInput,
@@ -183,7 +184,8 @@ export interface Core {
   exportBot(botId: string, options: { includeKey?: boolean; keys?: string[] }): Promise<Buffer>;
   importDefinition(botId: string, archive: Buffer, options: ImportArchiveOptions): Promise<ImportDefinitionResult>;
   storedProviderOf(raw: ProviderDefinition): StoredProvider;
-  listMessages(botId: string, options: { before?: string; limit?: number }): Promise<MessagesPage>;
+  listMessages(botId: string, options: { before?: string; around?: string; limit?: number }): Promise<MessagesPage>;
+  searchMessages(botId: string, options: { query: string; limit?: number }): Promise<MessageView[]>;
   sendMessage(botId: string, req: SendMessageRequest): Promise<SendMessageResponse>;
   resolveQuote(botId: string, messageId: string | undefined, attachmentPath?: string): Promise<MessageQuote | undefined>;
   attachmentFromRecord(botId: string, record: StoredBot["attachments"][string]): Attachment;

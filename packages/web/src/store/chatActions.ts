@@ -15,6 +15,9 @@ import {
 import * as api from "../api/client";
 import { fileKind, kindFromName, uid } from "../lib/utils";
 
+/** 消息分页大小：加载最新一页、加载更早与释放历史都按这一页保留 */
+const MESSAGE_PAGE_SIZE = 50;
+
 /** 在途消息加载：命中同一 Bot 的请求时返回同一个 Promise，调用方 await 到真实结果 */
 const loadingMessages = new Map<string, Promise<void>>();
 
@@ -74,24 +77,47 @@ export function createChatActions(set: StoreSet, get: StoreGet) {
       const page = await api.listMessages(
         serverRef(located.server),
         botId,
-        { limit: 50 },
+        { limit: MESSAGE_PAGE_SIZE },
       );
       const latest = page.items.map((m) =>
         normalizeMessage(located.server, m),
       );
       set((s) => {
         const bot = findBot(s, serverId, botId);
-        if (!bot || !bot.messagesLoaded) return;
+        if (!bot || !bot.messagesLoaded || bot.hasNewer) return;
         // 已加载的更早消息按 id 保留，快照只用来补齐与更新，不重排本地已有顺序
         const known = new Set(latest.map((m) => m.id));
         const local = bot.messages.filter((m) => !known.has(m.id));
         bot.messages = local;
         for (const m of latest) upsertMessage(bot, m);
-        bot.hasMore = page.hasMore;
       });
     } catch {
       // 静默失败：watch 事件或下次加载会补齐
     }
+  };
+
+  /** 丢弃脱离的旧窗口，重新拉取最新一页 */
+  const fetchLatest = async (
+    server: Server,
+    serverId: string,
+    botId: string,
+  ): Promise<void> => {
+    const page = await api.listMessages(serverRef(server), botId, {
+      limit: MESSAGE_PAGE_SIZE,
+    });
+    const items = page.items.map((m) => normalizeMessage(server, m));
+    set((s) => {
+      const b = findBot(s, serverId, botId);
+      if (!b) return;
+      const streaming = b.messages.filter(
+        (m) => m.streaming && !items.some((item) => item.id === m.id),
+      );
+      b.messages = [...items, ...streaming];
+      b.hasMore = page.hasMore;
+      b.hasNewer = false;
+      b.messagesLoaded = true;
+      b.loadingMore = false;
+    });
   };
 
   const clearDraft = (serverId: string, botId: string, uploading: boolean) =>
@@ -158,12 +184,16 @@ export function createChatActions(set: StoreSet, get: StoreGet) {
       };
       set((s) => {
         const b = findBot(s, serverId, botId);
-        if (b && b.messagesLoaded) {
+        if (b && b.messagesLoaded && !b.hasNewer) {
           upsertMessage(b, message);
           updateLastMessage(b, message);
         }
       });
-      void mergeLatest(serverId, botId);
+      if (findBot(get(), serverId, botId)?.hasNewer) {
+        void fetchLatest(server, serverId, botId).catch(() => {});
+      } else {
+        void mergeLatest(serverId, botId);
+      }
     } catch (error) {
       restoreDraft(serverId, botId, { text, files, quote });
       fail(error);
@@ -217,7 +247,7 @@ export function createChatActions(set: StoreSet, get: StoreGet) {
       const task = (async () => {
         try {
           const page = await api.listMessages(serverRef(server), botId, {
-            limit: 50,
+            limit: MESSAGE_PAGE_SIZE,
           });
           const items = page.items.map((m) => normalizeMessage(server, m));
           set((s) => {
@@ -228,8 +258,10 @@ export function createChatActions(set: StoreSet, get: StoreGet) {
             );
             bot.messages = [...items, ...streaming];
             bot.hasMore = page.hasMore;
+            bot.hasNewer = false;
             bot.messagesLoaded = true;
             bot.loadingMore = false;
+            bot.loadingNewer = false;
           });
         } catch (error) {
           fail(error);
@@ -258,7 +290,7 @@ export function createChatActions(set: StoreSet, get: StoreGet) {
         try {
           const page = await api.listMessages(serverRef(server), botId, {
             before: bot.messages[0].id,
-            limit: 50,
+            limit: MESSAGE_PAGE_SIZE,
           });
           const items = page.items.map((m) => normalizeMessage(server, m));
           set((s) => {
@@ -287,6 +319,79 @@ export function createChatActions(set: StoreSet, get: StoreGet) {
         loadingMessages.delete(key);
       }
     },
+
+    jumpToMessage: async (botId: string, messageId: string) => {
+      const located = locateBot(get(), botId);
+      if (!located) return;
+      const { bot, server, serverId } = located;
+      if (bot.messages.some((m) => m.id === messageId)) {
+        set((s) => {
+          const b = findBot(s, serverId, botId);
+          if (b) b.pendingJumpId = messageId;
+        });
+        return;
+      }
+      try {
+        const page = await api.listMessages(serverRef(server), botId, {
+          around: messageId,
+          limit: MESSAGE_PAGE_SIZE,
+        });
+        const items = page.items.map((m) => normalizeMessage(server, m));
+        if (!items.some((m) => m.id === messageId)) return;
+        set((s) => {
+          const b = findBot(s, serverId, botId);
+          if (!b) return;
+          const streaming = b.messages.filter(
+            (m) => m.streaming && !items.some((item) => item.id === m.id),
+          );
+          b.messages = [...items, ...streaming];
+          b.hasMore = page.hasMore;
+          b.hasNewer = page.hasNewer;
+          b.messagesLoaded = true;
+          b.loadingMore = false;
+          b.pendingJumpId = messageId;
+        });
+      } catch (error) {
+        fail(error);
+      }
+    },
+
+    clearPendingJump: (botId: string) =>
+      set((s) => {
+        const located = locateBot(s, botId);
+        if (located) located.bot.pendingJumpId = undefined;
+      }),
+
+    returnToLatest: async (botId: string) => {
+      const located = locateBot(get(), botId);
+      if (!located) return;
+      const { bot, server, serverId } = located;
+      if (bot.loadingNewer) return;
+      set((s) => {
+        const b = findBot(s, serverId, botId);
+        if (b) b.loadingNewer = true;
+      });
+      try {
+        await fetchLatest(server, serverId, botId);
+      } catch (error) {
+        fail(error);
+      } finally {
+        set((s) => {
+          const b = findBot(s, serverId, botId);
+          if (b) b.loadingNewer = false;
+        });
+      }
+    },
+
+    releaseHistory: (botId: string) =>
+      set((s) => {
+        const located = locateBot(s, botId);
+        if (!located) return;
+        const b = located.bot;
+        if (b.hasNewer || b.messages.length <= MESSAGE_PAGE_SIZE) return;
+        b.messages = b.messages.slice(-MESSAGE_PAGE_SIZE);
+        b.hasMore = true;
+      }),
 
     sendMessage: doSend,
 

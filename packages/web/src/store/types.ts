@@ -256,6 +256,13 @@ export interface AppState {
   loadInheritance: (botId: string) => Promise<void>;
   loadMessages: (botId: string) => Promise<void>;
   loadMoreMessages: (botId: string) => Promise<void>;
+  /** 从搜索命中跳转：目标未加载时先取以它为中心的窗口，再由消息区滚到并高亮 */
+  jumpToMessage: (botId: string, messageId: string) => Promise<void>;
+  clearPendingJump: (botId: string) => void;
+  /** 脱离最新消息窗口后回到最新一页 */
+  returnToLatest: (botId: string) => Promise<void>;
+  /** 正在看最新且长时间未上看历史时，把较早的已加载消息释放回分页状态 */
+  releaseHistory: (botId: string) => void;
   loadUsage: (botId: string, range: UsageRange) => Promise<void>;
   getTransferItems: (
     serverId: string,

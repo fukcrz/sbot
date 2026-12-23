@@ -2599,8 +2599,35 @@ footer {
   width: 14px;
   height: 14px;
 }
-.loadMoreRow {
-  margin-bottom: 16px;
+.historyLoading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 6px 0 16px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.historyNewer {
+  margin-top: 16px;
+}
+.spinner {
+  width: 14px;
+  height: 14px;
+  border: 2px solid color-mix(in srgb, var(--ink) 18%, transparent);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: historySpin 0.8s linear infinite;
+}
+@keyframes historySpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .spinner {
+    animation: none;
+  }
 }
 .loginHint {
   display: block;

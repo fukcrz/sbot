@@ -13,13 +13,26 @@ const SEND_MESSAGE_BODY = objectBody({
 });
 
 export function registerMessageRoutes(app: FastifyInstance, service: SbotService): void {
-  app.get<{ Params: BotParams; Querystring: { before?: string; limit?: string } }>(
+  app.get<{ Params: BotParams; Querystring: { before?: string; around?: string; limit?: string } }>(
     "/api/bots/:botId/messages",
     async (req) => {
       return service.listMessages(req.params.botId, {
         before: req.query.before || undefined,
+        around: req.query.around || undefined,
         limit: parseLimit(req.query.limit),
       });
+    },
+  );
+
+  app.get<{ Params: BotParams; Querystring: { q?: string; limit?: string } }>(
+    "/api/bots/:botId/messages/search",
+    async (req) => {
+      const items = await service.searchMessages(req.params.botId, {
+        query: typeof req.query.q === "string" ? req.query.q : "",
+        limit: parseLimit(req.query.limit),
+      });
+      req.log.info({ botId: req.params.botId, query: req.query.q ?? "", hits: items.length }, "messages searched");
+      return { items };
     },
   );
 

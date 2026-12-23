@@ -12,8 +12,14 @@ import type { Bot, MessageView } from "../../types";
 
 /** 底部阈值：距底不足这个像素数就认为用户在看最新消息（自动滚动会跟随） */
 const NEAR_BOTTOM_PX = 60;
+/** 顶部阈值：距顶不足这个像素数就自动加载更早消息 */
+const NEAR_TOP_PX = 80;
 /** 平滑滚动的兜底时长：滚到近底会提前结束，流式内容把目标撑远时靠它收尾 */
 const SMOOTH_SETTLE_MS = 900;
+/** 与 store 的消息分页大小一致：释放历史时保留最新一页 */
+const PAGE_SIZE = 50;
+/** 贴着底部不看历史达到这个时长后释放较早的已加载消息 */
+const HISTORY_RELEASE_MS = 30_000;
 
 export function useChatScroll(
   bot: Bot | null,
@@ -29,10 +35,11 @@ export function useChatScroll(
   hasNew: boolean;
   /** 平滑滚回底部（尊重 prefers-reduced-motion），期间暂停流式自动跟随 */
   scrollToBottom: () => void;
-  /** 加载更早消息：记下当前阅读锚点，前插提交后补回 scrollTop，保持阅读位置 */
-  loadHistory: (load: () => Promise<unknown>) => void;
 } {
   const logRef = useRef<HTMLDivElement>(null);
+  const loadMoreMessages = useAppStore((s) => s.loadMoreMessages);
+  const releaseHistory = useAppStore((s) => s.releaseHistory);
+  const clearPendingJump = useAppStore((s) => s.clearPendingJump);
   const nearBottom = useRef(true);
   // 平滑回底期间暂停自动跟随，避免动画被 scrollTop = scrollHeight 打断
   const smooth = useRef(false);
@@ -58,6 +65,24 @@ export function useChatScroll(
       smoothTimer.current = null;
     }
   };
+
+  // 加载更早消息：记下当前阅读锚点，前插提交后补回 scrollTop，保持阅读位置
+  function loadOlder() {
+    if (!bot || !bot.hasMore || bot.loadingMore || !messages.length) return;
+    const log = logRef.current;
+    const box = log?.querySelector("#messages");
+    const first = box?.querySelector('article[data-index="0"]');
+    pendingPrepend.current =
+      box && first
+        ? {
+            id: messages[0].id,
+            offset:
+              first.getBoundingClientRect().top -
+              box.getBoundingClientRect().top,
+          }
+        : null;
+    void loadMoreMessages(bot.id).catch(() => {});
+  }
 
   useEffect(() => {
     endSmooth();
@@ -94,6 +119,66 @@ export function useChatScroll(
       log.removeEventListener("pointerdown", cancel);
     };
   }, []);
+
+  // 搜索命中跳转：窗口切换或定位后滚到目标消息并高亮，之后清掉标记
+  useEffect(() => {
+    const target = bot?.pendingJumpId;
+    if (!target) return;
+    if (!messages.some((m) => m.id === target)) return;
+    const log = logRef.current;
+    const box = log?.querySelector("#messages");
+    if (!log || !box) return;
+    const item = [...box.querySelectorAll<HTMLElement>("article")].find(
+      (el) => el.dataset.id === target,
+    );
+    if (!item) return;
+    endSmooth();
+    nearBottom.current = false;
+    syncAtBottom(false);
+    syncHasNew(false);
+    prepended.current = true;
+    item.scrollIntoView({ block: "center" });
+    delete item.dataset.flash;
+    void item.offsetWidth;
+    item.dataset.flash = "";
+    clearPendingJump(bot.id);
+  }, [messages, bot?.id, bot?.pendingJumpId, clearPendingJump]);
+
+  // 贴着底部且不在看历史一段时间后，把较早的已加载消息释放回分页状态
+  useEffect(() => {
+    if (!bot || !bot.messagesLoaded || bot.hasNewer || !atBottom) return;
+    if (messages.length <= PAGE_SIZE) return;
+    const timer = window.setTimeout(() => {
+      const log = logRef.current;
+      const box = log?.querySelector("#messages");
+      if (!log || !box) return;
+      const articles = [...box.querySelectorAll<HTMLElement>("article")];
+      if (articles.length <= PAGE_SIZE) return;
+      // 保留的最新一页撑不满视口时不释放，避免反复加载与释放
+      const keptHeight = articles
+        .slice(-PAGE_SIZE)
+        .reduce((sum, el) => sum + el.offsetHeight, 0);
+      if (keptHeight <= log.clientHeight) return;
+      releaseHistory(bot.id);
+    }, HISTORY_RELEASE_MS);
+    return () => window.clearTimeout(timer);
+  }, [
+    bot?.id,
+    bot?.messagesLoaded,
+    bot?.hasNewer,
+    atBottom,
+    messages.length,
+    releaseHistory,
+  ]);
+
+  // 消息不满一屏且还有更早消息时补加载，避免没有滚动条无法触发上滑加载
+  useEffect(() => {
+    if (!bot || !bot.messagesLoaded || !bot.hasMore || bot.loadingMore) return;
+    const log = logRef.current;
+    if (!log || messages.length === 0) return;
+    if (log.scrollHeight > log.clientHeight + NEAR_TOP_PX) return;
+    loadOlder();
+  }, [messages, bot?.messagesLoaded, bot?.hasMore, bot?.loadingMore, bot?.id]);
 
   // Bot 起跑时先只出头像（空文本的流式占位），这一帧不追底部；占位开始出字才滚动
   const avatarOnly =
@@ -203,6 +288,7 @@ export function useChatScroll(
       if (smooth.current) endSmooth();
       syncHasNew(false);
     }
+    if (el.scrollTop <= NEAR_TOP_PX) loadOlder();
   };
 
   // 发送前把自动滚动重新钉在底部
@@ -240,22 +326,6 @@ export function useChatScroll(
     log.scrollTo({ top: log.scrollHeight, behavior: "smooth" });
   };
 
-  const loadHistory = (load: () => Promise<unknown>) => {
-    const log = logRef.current;
-    const box = log?.querySelector("#messages");
-    const first = box?.querySelector('article[data-index="0"]');
-    pendingPrepend.current =
-      box && first && messages.length
-        ? {
-            id: messages[0].id,
-            offset:
-              first.getBoundingClientRect().top -
-              box.getBoundingClientRect().top,
-          }
-        : null;
-    void Promise.resolve(load()).catch(() => {});
-  };
-
   return {
     logRef,
     onScroll,
@@ -263,7 +333,6 @@ export function useChatScroll(
     atBottom,
     hasNew,
     scrollToBottom,
-    loadHistory,
   };
 }
 

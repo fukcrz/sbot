@@ -1,7 +1,7 @@
 /** 消息、引用、附件与用量 */
 import fs from "node:fs";
 import path from "node:path";
-import type { AnswerQuestionRequest, Attachment, MessageQuote, MessagesPage, SendMessageRequest, SendMessageResponse, UsageRange, UsageSummary } from "@sbot/protocol";
+import type { AnswerQuestionRequest, Attachment, MessageQuote, MessagesPage, MessageView, SendMessageRequest, SendMessageResponse, UsageRange, UsageSummary } from "@sbot/protocol";
 import { writeBotJson, type StoredBot } from "../botData.ts";
 import type { UploadFileInput, RegisterFileRequest } from "../service.ts";
 import { badRequest, classifyKind, ensureDir, isFile, newId, notFound, resolveInside, resolveRealInside, sanitizeFileName } from "../util.ts";
@@ -10,8 +10,12 @@ import { QUOTE_MAX_CHARS } from "./shared.ts";
 
 export function createMessages(core: Core) {
   return {
-    async listMessages(botId: string, options: { before?: string; limit?: number }): Promise<MessagesPage> {
+    async listMessages(botId: string, options: { before?: string; around?: string; limit?: number }): Promise<MessagesPage> {
       return core.runtimeOf(botId).listMessages(options ?? {});
+    },
+
+    async searchMessages(botId: string, options: { query: string; limit?: number }): Promise<MessageView[]> {
+      return core.runtimeOf(botId).searchMessages(options);
     },
 
     async sendMessage(botId: string, req: SendMessageRequest): Promise<SendMessageResponse> {

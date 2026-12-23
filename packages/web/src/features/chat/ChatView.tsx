@@ -17,10 +17,16 @@ export function ChatView() {
     bot.status === "running" &&
     !messages.some((m) => m.streaming) &&
     !(lastMessage && lastMessage.role === "bot");
-  const { logRef, onScroll, follow, atBottom, hasNew, scrollToBottom, loadHistory } =
+  const { logRef, onScroll, follow, atBottom, hasNew, scrollToBottom } =
     useChatScroll(bot, messages, lastMessage);
-  const loadMoreMessages = useAppStore((s) => s.loadMoreMessages);
+  const returnToLatest = useAppStore((s) => s.returnToLatest);
   const dragActive = useFileIntake(bot);
+  const backToLatest = () => {
+    if (!bot) return;
+    follow();
+    if (bot.hasNewer) void returnToLatest(bot.id);
+    else scrollToBottom();
+  };
 
   return (
     <main>
@@ -32,18 +38,16 @@ export function ChatView() {
         waiting={waiting}
         logRef={logRef}
         onScroll={onScroll}
-        onLoadMore={() => {
-          if (bot) loadHistory(() => loadMoreMessages(bot.id));
-        }}
+        onReturnToLatest={backToLatest}
       />
       {bot && !atBottom && messages.length > 0 && (
         <div className="jumpWrap">
           <button
             type="button"
             className="ib jumpBottom"
-            title="回到底部"
-            aria-label="回到底部"
-            onClick={scrollToBottom}
+            title={bot.hasNewer ? "回到最新" : "回到底部"}
+            aria-label={bot.hasNewer ? "回到最新" : "回到底部"}
+            onClick={backToLatest}
           >
             <Icon name="arrow-down" />
             {hasNew && <span className="jumpDot" aria-hidden="true" />}

@@ -1,5 +1,8 @@
-import { useState } from "react";
-import { useAppStore, currentBot } from "../store/appStore";
+import { useEffect, useState } from "react";
+import { currentBot, currentServer, useAppStore } from "../store/appStore";
+import { errorText, serverRef } from "../store/helpers";
+import * as api from "../api/client";
+import type { MessageView } from "../types";
 import {
   AddProviderDialog,
   AddModelDialog,
@@ -47,34 +50,41 @@ function ConfirmDialog({
 
 function SearchChatDialog() {
   const bot = useAppStore(currentBot);
+  const server = useAppStore(currentServer);
   const closeModal = useAppStore((s) => s.closeModal);
+  const jumpToMessage = useAppStore((s) => s.jumpToMessage);
+  const showToast = useAppStore((s) => s.showToast);
   const [query, setQuery] = useState("");
-  const q = query.trim().toLowerCase();
-  const hits = (bot?.messages || [])
-    .map((m, i) => {
-      const txt = [m.text, ...(m.attachments || []).map((a) => a.name)]
-        .filter(Boolean)
-        .join(" ");
-      return {
-        txt,
-        time: formatDateTime(m.time),
-        index: i,
-        match: txt.toLowerCase().includes(q),
-      };
-    })
-    .filter((item) => item.match && item.txt);
+  const [hits, setHits] = useState<MessageView[]>([]);
+  const [searching, setSearching] = useState(true);
 
-  const jump = (index: number) => {
-    closeModal();
-    const a = document.querySelector<HTMLElement>(
-      `article[data-index="${index}"]`,
-    );
-    if (!a) return;
-    a.scrollIntoView({ block: "center", behavior: "smooth" });
-    delete a.dataset.flash;
-    void a.offsetWidth;
-    a.dataset.flash = "";
-  };
+  // 搜索全部历史消息（含未加载到当前窗口的），输入停顿后再请求
+  useEffect(() => {
+    if (!bot || !server) return;
+    let cancelled = false;
+    setSearching(true);
+    const timer = window.setTimeout(async () => {
+      try {
+        const items = await api.searchMessages(
+          serverRef(server),
+          bot.id,
+          query.trim(),
+        );
+        if (!cancelled) setHits(items);
+      } catch (error) {
+        if (!cancelled) {
+          setHits([]);
+          showToast(errorText(error));
+        }
+      } finally {
+        if (!cancelled) setSearching(false);
+      }
+    }, 150);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [bot?.id, server?.id, query, showToast]);
 
   return (
     <DialogShell title="搜索对话" hideFooter>
@@ -87,17 +97,30 @@ function SearchChatDialog() {
         onChange={(e) => setQuery(e.target.value)}
       />
       <div id="hits" className="group">
-        {hits.length ? (
-          hits.map((h) => (
-            <button
-              key={h.index}
-              className="row"
-              onClick={() => jump(h.index)}
-            >
-              <span className="grow cut">{h.txt || "[图片]"}</span>
-              <small>{h.time}</small>
-            </button>
-          ))
+        {searching ? (
+          <div className="empty">搜索中</div>
+        ) : hits.length ? (
+          hits.map((m) => {
+            const txt = [
+              m.text,
+              ...(m.attachments || []).map((a) => a.name),
+            ]
+              .filter(Boolean)
+              .join(" ");
+            return (
+              <button
+                key={m.id}
+                className="row"
+                onClick={() => {
+                  if (bot) void jumpToMessage(bot.id, m.id);
+                  closeModal();
+                }}
+              >
+                <span className="grow cut">{txt || "[图片]"}</span>
+                <small>{formatDateTime(m.time)}</small>
+              </button>
+            );
+          })
         ) : (
           <div className="empty">没有匹配消息，换个关键词</div>
         )}

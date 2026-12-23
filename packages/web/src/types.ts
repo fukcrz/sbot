@@ -98,7 +98,11 @@ export interface Bot extends Omit<BotSummary, "status" | "thinking"> {
   messages: MessageView[];
   messagesLoaded?: boolean;
   hasMore?: boolean;
+  hasNewer?: boolean;
   loadingMore?: boolean;
+  loadingNewer?: boolean;
+  /** 搜索命中跳转的目标消息 id，滚动到并高亮后清除 */
+  pendingJumpId?: string;
 
   defs: { rules?: string };
   providers: ProviderView[];

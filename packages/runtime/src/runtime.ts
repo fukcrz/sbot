@@ -861,17 +861,43 @@ export class Runtime implements BotRuntime {
     }
   }
 
-  async listMessages(input: { before?: string; limit?: number }): Promise<MessagesPage> {
+  async listMessages(input: { before?: string; around?: string; limit?: number }): Promise<MessagesPage> {
     const entries = await this.allRootEntries();
     const all = projectAll(entries);
     const limit = Math.max(1, Math.min(500, input.limit ?? 50));
-    let list = all;
+    if (input.around) {
+      const idx = all.findIndex((m) => m.id === input.around);
+      if (idx >= 0) {
+        const start = Math.max(0, Math.min(idx - Math.floor((limit - 1) / 2), all.length - limit));
+        const end = Math.min(all.length, start + limit);
+        return {
+          items: all.slice(start, end),
+          hasMore: start > 0,
+          hasNewer: end < all.length,
+        };
+      }
+      // 游标不存在时按未指定处理，返回最新一页
+    }
+    let end = all.length;
     if (input.before) {
       const idx = all.findIndex((m) => m.id === input.before);
-      if (idx >= 0) list = all.slice(0, idx);
+      if (idx >= 0) end = idx;
     }
-    const hasMore = list.length > limit;
-    return { items: hasMore ? list.slice(list.length - limit) : list, hasMore };
+    const start = Math.max(0, end - limit);
+    return { items: all.slice(start, end), hasMore: start > 0, hasNewer: end < all.length };
+  }
+
+  async searchMessages(input: { query: string; limit?: number }): Promise<MessageView[]> {
+    const entries = await this.allRootEntries();
+    const all = projectAll(entries);
+    const limit = Math.max(1, Math.min(500, input.limit ?? 200));
+    const q = input.query.trim().toLowerCase();
+    if (!q) return all.slice(-limit);
+    const hits = all.filter((m) => {
+      const haystack = [m.text, ...(m.attachments ?? []).map((a) => a.name)].filter(Boolean).join(" ");
+      return haystack.toLowerCase().includes(q);
+    });
+    return hits.slice(-limit);
   }
 
   async getMessage(messageId: string): Promise<MessageView | null> {

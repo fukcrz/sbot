@@ -17,6 +17,7 @@ import type {
   LoginStartResponse,
   MemoryFileView,
   MessagesPage,
+  MessageView,
   ProviderAuthMethod,
   ProviderModelInput,
   ProviderView,
@@ -501,16 +502,31 @@ export async function importArchive(
 export async function listMessages(
   server: ServerRef,
   botId: string,
-  options: { before?: string; limit?: number } = {},
+  options: { before?: string; around?: string; limit?: number } = {},
 ): Promise<MessagesPage> {
   const params = new URLSearchParams();
   if (options.before) params.set("before", options.before);
+  if (options.around) params.set("around", options.around);
   if (options.limit) params.set("limit", String(options.limit));
   const query = params.toString();
   return apiFetch(
     server,
     `${Routes.messages(botId)}${query ? `?${query}` : ""}`,
   );
+}
+
+export async function searchMessages(
+  server: ServerRef,
+  botId: string,
+  query: string,
+): Promise<MessageView[]> {
+  const params = new URLSearchParams();
+  if (query) params.set("q", query);
+  const result = await apiFetch<{ items: MessageView[] }>(
+    server,
+    `${Routes.searchMessages(botId)}${query ? `?${params}` : ""}`,
+  );
+  return result.items;
 }
 
 export async function sendMessage(
