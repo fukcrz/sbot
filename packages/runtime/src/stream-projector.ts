@@ -7,12 +7,9 @@ import { ENTRY_KIND, LIVE_DOC_KEY } from "./kinds.ts";
 import {
   AnswerEntry,
   ExpiredEntry,
-  QuestionEntry,
   RunSourceTracker,
-  UserMessageEntry,
   entryData,
   extractAssistantText,
-  isUserReplyEntry,
   projectEntry,
 } from "./entries.ts";
 import { redact, type Logger } from "./log.ts";
@@ -59,8 +56,6 @@ export class StreamProjector {
   private knownEntries = new Set<string>();
   private answers = new Map<string, string>();
   private expired = new Set<string>();
-  /** 尚未得到回答的提问 id（按出现顺序） */
-  private pendingQuestions: string[] = [];
   private sources = new RunSourceTracker();
   private livePeerOnly = false;
   private streaming: { pendingId: string; text: string } | null = null;
@@ -74,7 +69,6 @@ export class StreamProjector {
   reset(): void {
     this.initialSyncDone = false;
     this.knownEntries.clear();
-    this.pendingQuestions = [];
     this.expired.clear();
     this.sources.reset();
     this.livePeerOnly = false;
@@ -154,7 +148,6 @@ export class StreamProjector {
       const data = entryData<{ messageId?: string; choice?: string }>(entry);
       if (data?.messageId && typeof data.choice === "string") {
         this.answers.set(data.messageId, data.choice);
-        this.pendingQuestions = this.pendingQuestions.filter((id) => id !== data.messageId);
         if (!initial) {
           this.host.emit({
             type: "message.answered",
@@ -170,28 +163,11 @@ export class StreamProjector {
       const data = entryData<{ messageId?: string }>(entry);
       if (data?.messageId) {
         this.expired.add(data.messageId);
-        this.pendingQuestions = this.pendingQuestions.filter((id) => id !== data.messageId);
         if (!initial) {
           this.host.emit({ type: "message.expired", botId: this.host.botId, messageId: data.messageId });
         }
       }
       return;
-    }
-    // 用户直接发出的文字消息视为对之前待回答提问的回复
-    if (this.pendingQuestions.length > 0 && isUserReplyEntry(entry)) {
-      const ids = this.pendingQuestions;
-      this.pendingQuestions = [];
-      for (const id of ids) {
-        if (this.answers.has(id)) continue;
-        this.answers.set(id, "");
-        if (!initial) {
-          this.host.emit({ type: "message.answered", botId: this.host.botId, messageId: id, choice: "" });
-        }
-      }
-    }
-    if (entry.kind === QuestionEntry.kind) {
-      const id = String(entry.id);
-      if (!this.answers.has(id) && !this.expired.has(id)) this.pendingQuestions.push(id);
     }
 
     if (entry.kind === ENTRY_KIND.assistant) {

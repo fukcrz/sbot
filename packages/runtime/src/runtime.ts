@@ -273,7 +273,6 @@ export class Runtime implements BotRuntime {
       return entryData<{ messageId?: string }>(entry)?.messageId === id;
     });
     if (hasExpired) return "expired";
-    // 已回答：显式 answer entry，或提问之后用户直接发过消息（文字回复）
     return answerMapOf(entries).has(id) ? "answered" : "open";
   }
 
@@ -302,7 +301,7 @@ export class Runtime implements BotRuntime {
     const now = Date.now();
     await root.commit((tx) => tx.appendEntry(ExpiredEntry, root.id, { data: { messageId: id, time: now } }), ROOT);
     this.emit({ type: "message.expired", botId: this.botId, messageId: id });
-    const text = `提问已超时未回答：「${data?.question ?? ""}」`;
+    const text = `提问已超时未回答：「${data?.question ?? ""}」（若用户已用文字回复过，可忽略本提醒）`;
     await root.submit(
       {
         type: "input",

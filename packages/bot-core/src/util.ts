@@ -58,14 +58,19 @@ export function writeTextFileAtomic(file: string, text: string): void {
   fs.renameSync(tmp, file);
 }
 
-export function copyDirRecursive(src: string, dest: string): void {
-  ensureDir(dest);
-  for (const entry of fs.readdirSync(src, { withFileTypes: true })) {
-    const from = path.join(src, entry.name);
-    const to = path.join(dest, entry.name);
-    if (entry.isDirectory()) copyDirRecursive(from, to);
-    else if (entry.isFile()) fs.copyFileSync(from, to);
-  }
+export function copyDirRecursive(src: string, dest: string, skip?: (rel: string) => boolean): void {
+  const walk = (from: string, to: string, rel: string): void => {
+    ensureDir(to);
+    for (const entry of fs.readdirSync(from, { withFileTypes: true })) {
+      const childRel = rel ? `${rel}/${entry.name}` : entry.name;
+      if (skip?.(childRel)) continue;
+      const srcPath = path.join(from, entry.name);
+      const destPath = path.join(to, entry.name);
+      if (entry.isDirectory()) walk(srcPath, destPath, childRel);
+      else if (entry.isFile()) fs.copyFileSync(srcPath, destPath);
+    }
+  };
+  walk(src, dest, "");
 }
 
 /** 列出目录下所有文件（相对路径，/ 分隔），忽略不存在 */
@@ -80,6 +85,17 @@ export function listFilesRecursive(root: string, prefix = ""): string[] {
     else if (entry.isFile()) out.push(rel);
   }
   return out;
+}
+
+/** Skill 运行期数据（顶层 data/ 与 tmp* 项）不属于 Skill 定义，读取、导出与继承都跳过 */
+export function isSkillRuntimeData(rel: string): boolean {
+  const top = rel.split("/")[0];
+  return top === "data" || top.startsWith("tmp");
+}
+
+/** 列出 Skill 目录里的定义文件（相对路径，/ 分隔），跳过运行期数据 */
+export function listSkillFiles(root: string): string[] {
+  return listFilesRecursive(root).filter((rel) => !isSkillRuntimeData(rel));
 }
 
 /**

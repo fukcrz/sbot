@@ -278,45 +278,17 @@ export function projectEntry(
   }
 }
 
-/** 用户直接发出的消息（不含唤醒与其他 Bot 消息），视为对之前提问的文字回复 */
-export function isUserReplyEntry(entry: EntryRecord): boolean {
-  if (entry.kind === ENTRY_KIND.user) return true;
-  if (entry.kind !== UserMessageEntry.kind) return false;
-  const from = entryData<UserMessageData>(entry)?.from ?? "user";
-  return from !== "wake" && from !== "bot";
-}
-
 /**
- * 提问的已回答表：显式 answer entry，或提问之后出现了用户消息（用户用文字直接回复）。
- * 后者让未点选项、直接打字的提问也能复位为已回答。
+ * 提问的已回答表：只认显式 answer entry。用户发文字不一定是在回答该提问，
+ * 是否算答复由 Bot 结合上下文判断，不在这里猜。
  */
 export function answerMapOf(entries: readonly EntryRecord[]): Map<string, string> {
   const answers = new Map<string, string>();
-  let pending: string[] = [];
   for (const entry of entries) {
-    if (entry.kind === AnswerEntry.kind) {
-      const data = entryData<AnswerData>(entry);
-      if (data && typeof data.messageId === "string" && typeof data.choice === "string") {
-        answers.set(data.messageId, data.choice);
-      }
-      continue;
-    }
-    if (entry.kind === QuestionEntry.kind) {
-      pending.push(String(entry.id));
-      continue;
-    }
-    if (entry.kind === ExpiredEntry.kind) {
-      const data = entryData<ExpiredData>(entry);
-      if (data && typeof data.messageId === "string") {
-        pending = pending.filter((id) => id !== data.messageId);
-      }
-      continue;
-    }
-    if (pending.length > 0 && isUserReplyEntry(entry)) {
-      for (const id of pending) {
-        if (!answers.has(id)) answers.set(id, "");
-      }
-      pending = [];
+    if (entry.kind !== AnswerEntry.kind) continue;
+    const data = entryData<AnswerData>(entry);
+    if (data && typeof data.messageId === "string" && typeof data.choice === "string") {
+      answers.set(data.messageId, data.choice);
     }
   }
   return answers;
