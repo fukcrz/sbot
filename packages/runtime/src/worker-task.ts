@@ -19,6 +19,7 @@ import { InternalInputEntry, extractText, firstModelMessage } from "./entries.ts
 import { withInternalEventMarker } from "./internal-input.ts";
 import { ENTRY_KIND } from "./kinds.ts";
 import type { Logger } from "./log.ts";
+import type { WorkerNote } from "./types.ts";
 
 export const WORKER_ANCHOR_NAME = "sbot.worker.anchor";
 
@@ -38,6 +39,7 @@ export interface WorkerMeta {
   updatedAt: string;
   cwd?: string;
   lastStatus?: string;
+  note?: WorkerNote;
 }
 
 export type WorkerIndexState = { workers: { [key: string]: JsonValue } };
@@ -46,6 +48,19 @@ export type WorkerIndexState = { workers: { [key: string]: JsonValue } };
  * 从 WorkerIndexDoc 的持久化 JsonValue 解析 WorkerMeta（边界只校验这一次）。
  * 形状不符返回 null，调用方跳过坏数据，不抛错。
  */
+export function parseWorkerNote(value: JsonValue | undefined): WorkerNote | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const raw = value as Record<string, JsonValue>;
+  const note: WorkerNote = {};
+  if (typeof raw.focus === "string" && raw.focus.trim() !== "") note.focus = raw.focus;
+  if (Array.isArray(raw.paths)) {
+    const paths = raw.paths.filter((item): item is string => typeof item === "string" && item.trim() !== "");
+    if (paths.length > 0) note.paths = paths;
+  }
+  if (typeof raw.blockers === "string" && raw.blockers.trim() !== "") note.blockers = raw.blockers;
+  return Object.keys(note).length > 0 ? note : null;
+}
+
 export function parseWorkerMeta(value: JsonValue | undefined): WorkerMeta | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const raw = value as Record<string, JsonValue>;
@@ -53,6 +68,7 @@ export function parseWorkerMeta(value: JsonValue | undefined): WorkerMeta | null
   if (!conversationId) return null;
   const createdAt = typeof raw.createdAt === "string" ? raw.createdAt : "";
   const updatedAt = typeof raw.updatedAt === "string" ? raw.updatedAt : createdAt;
+  const note = parseWorkerNote(raw.note);
   return {
     conversationId,
     title: typeof raw.title === "string" && raw.title !== "" ? raw.title : "Worker",
@@ -61,6 +77,7 @@ export function parseWorkerMeta(value: JsonValue | undefined): WorkerMeta | null
     ...(typeof raw.anchorTaskId === "string" ? { anchorTaskId: raw.anchorTaskId } : {}),
     ...(typeof raw.cwd === "string" ? { cwd: raw.cwd } : {}),
     ...(typeof raw.lastStatus === "string" ? { lastStatus: raw.lastStatus } : {}),
+    ...(note ? { note } : {}),
   };
 }
 
@@ -147,7 +164,7 @@ export async function registerWorkerMeta(
     createdAt: meta.createdAt ?? existing?.createdAt ?? now,
     updatedAt: now,
     ...(meta.cwd ?? existing?.cwd ? { cwd: meta.cwd ?? existing?.cwd } : {}),
-  };
+  } as unknown as JsonValue;
   draft.workers = workers;
 }
 
@@ -156,7 +173,7 @@ export async function updateWorkerMetaStatus(tx: Tx, conversationId: string, sta
   const workers = (draft.workers ?? {}) as Record<string, JsonValue>;
   const existing = parseWorkerMeta(workers[conversationId]);
   if (!existing) return;
-  workers[conversationId] = { ...existing, lastStatus: status, updatedAt: new Date().toISOString() };
+  workers[conversationId] = { ...existing, lastStatus: status, updatedAt: new Date().toISOString() } as unknown as JsonValue;
   draft.workers = workers;
 }
 

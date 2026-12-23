@@ -14,6 +14,7 @@ import { workerBasePrompt } from "./prompts.ts";
 import { sharedBotPromptSections } from "./sharedPrompts.ts";
 import { fail, ok } from "./toolResult.ts";
 import { TOOL_NAME_PROBE, extensionToolNames } from "./toolNames.ts";
+import { formatOtherBot, formatWorkerInfo } from "./infoFormat.ts";
 import { badRequest, isDirectory } from "./util.ts";
 
 export const WORKER_EXTENSION_NAME = "sbot-worker";
@@ -49,7 +50,7 @@ function configTools(host: CoreHost, botId: string): ToolRegistration[] {
   return [
     defineTool({
       name: "bot_config_read",
-      description: "查看 Bot 的主模型、思考等级、心跳、供应商与模型清单（API Key 打码）。",
+      description: "查看 Bot 的标签、主模型、思考等级、心跳、供应商与模型清单（API Key 打码）。",
       parameters: obj({}),
       execute: async () => {
         try {
@@ -62,8 +63,9 @@ function configTools(host: CoreHost, botId: string): ToolRegistration[] {
     defineTool({
       name: "bot_config_update",
       description:
-        "修改 Bot 配置。可改：model（『供应商/模型』）、thinking、heartbeat、compaction（botTokens 与 workerTokens 压缩阈值）、questionTimeout（提问超时分钟数）、新增/修改 provider、新增/修改 providerModel、deleteProvider、deleteProviderModel。",
+        "修改 Bot 配置。可改：role（标签，供其他 Bot 发现能力）、model（『供应商/模型』）、thinking、heartbeat、compaction（botTokens 与 workerTokens 压缩阈值）、questionTimeout（提问超时分钟数）、新增/修改 provider、新增/修改 providerModel、deleteProvider、deleteProviderModel。",
       parameters: obj({
+        role: opt(str()),
         model: opt(str()),
         thinking: opt(str()),
         heartbeat: opt(obj({ enabled: bool(), minutes: num() })),
@@ -98,6 +100,7 @@ function configTools(host: CoreHost, botId: string): ToolRegistration[] {
       execute: async (args) => {
         try {
           const patch = {
+            ...(args.role !== undefined ? { role: args.role } : {}),
             ...(args.model !== undefined ? { model: args.model } : {}),
             ...(args.thinking !== undefined ? { thinking: args.thinking } : {}),
             ...(args.heartbeat !== undefined ? { heartbeat: args.heartbeat } : {}),
@@ -132,6 +135,81 @@ function botToBotTools(host: CoreHost, botId: string): ToolRegistration[] {
           if (message === "") throw badRequest("消息内容为空");
           await host.sendBotMessage(botId, target, message, `bot-msg:${botId}:${target}:${api.callId}`);
           return ok(`已发送给 Bot ${target}`);
+        } catch (error) {
+          return fail(error);
+        }
+      },
+    }),
+  ];
+}
+
+function peerWorkerTools(host: CoreHost, botId: string): ToolRegistration[] {
+  return [
+    defineTool({
+      name: "worker_list",
+      description: "列出当前 Bot 的 Worker（可按状态或标题关键字过滤），包含状态、进度与协作备注。",
+      parameters: obj({ status: opt(str()), query: opt(str()), limit: opt(num()) }),
+      execute: async (args) => {
+        try {
+          let workers = await host.runtimeOf(botId).listWorkers();
+          if (args.status) workers = workers.filter((worker) => worker.status === args.status);
+          if (args.query) {
+            const q = args.query.toLowerCase();
+            workers = workers.filter((worker) => worker.title.toLowerCase().includes(q) || worker.conversationId.toLowerCase().includes(q));
+          }
+          workers = workers.slice(0, Math.max(1, Math.floor(args.limit ?? 20)));
+          return ok(workers.length === 0 ? "没有 Worker。" : workers.map(formatWorkerInfo).join("\n"));
+        } catch (error) {
+          return fail(error);
+        }
+      },
+    }),
+    defineTool({
+      name: "worker_status",
+      description: "查看当前 Bot 某个 Worker 的状态、进度、工作目录与协作备注。",
+      parameters: obj({ workerId: str() }),
+      execute: async (args) => {
+        try {
+          const worker = await host.runtimeOf(botId).getWorker(args.workerId.trim());
+          if (!worker) throw badRequest(`找不到 Worker：${args.workerId}`, "not_found");
+          return ok(`${formatWorkerInfo(worker)}\n最后活跃：${worker.lastActiveAt ?? "未知"}`);
+        } catch (error) {
+          return fail(error);
+        }
+      },
+    }),
+    defineTool({
+      name: "message_worker",
+      description:
+        "给同一 Bot 的另一个 Worker 发消息（信息同步、避让文件、请求协助）。不能改变对方的任务安排；对方运行中会在当前工具轮结束后收到，保留原任务与进度。需要决策或协商不成时用 ask_bot 找 Bot。",
+      parameters: obj({ workerId: str(), message: str() }),
+      execute: async (args, api) => {
+        try {
+          const from = String(api.conversationId);
+          const target = args.workerId.trim();
+          const message = args.message.trim();
+          if (target === "") throw badRequest("workerId 不能为空");
+          if (target === from) throw badRequest("不能给自己发消息");
+          if (message === "") throw badRequest("消息内容为空");
+          await host.runtimeOf(botId).sendPeerWorkerMessage(from, target, message, `worker-peer:${from}:${target}:${api.callId}`);
+          return ok(`已发送给 Worker ${target}`);
+        } catch (error) {
+          return fail(error);
+        }
+      },
+    }),
+    defineTool({
+      name: "worker_note",
+      description: "更新自己的协作备注（供 Bot 和同 Bot 其他 Worker 查看）：focus 当前重点、paths 正在改动的路径范围、blockers 卡点。只传要改的字段，传空串或空数组清除。",
+      parameters: obj({ focus: opt(str()), paths: opt(arr(str())), blockers: opt(str()) }),
+      execute: async (args, api) => {
+        try {
+          const patch: { focus?: string; paths?: string[]; blockers?: string } = {};
+          if (args.focus !== undefined) patch.focus = args.focus;
+          if (args.paths !== undefined) patch.paths = args.paths;
+          if (args.blockers !== undefined) patch.blockers = args.blockers;
+          await host.runtimeOf(botId).setWorkerNote(String(api.conversationId), patch);
+          return ok(Object.keys(patch).length > 0 ? "已更新协作备注。" : "协作备注未改动。");
         } catch (error) {
           return fail(error);
         }
@@ -195,13 +273,13 @@ export function workerToolNames(): string[] {
 function listTool(host: CoreHost, botId: string): ToolRegistration {
   return defineTool({
     name: "list",
-    description: "列出目录内容，或列出同一后端上的其他 Bot。",
+    description: "列出目录内容，或列出同一后端上的其他 Bot（含标签、状态与活跃 Worker 数）。",
     parameters: obj({ path: opt(str()), bots: opt(bool()) }),
     execute: async (args, api) => {
       try {
         if (args.bots) {
           const bots = host.listOtherBots(botId);
-          return ok(bots.length ? bots.map((bot) => `${bot.id}  ${bot.name}${bot.role ? `  ${bot.role}` : ""}`).join("\n") : "没有其他 Bot。");
+          return ok(bots.length ? bots.map(formatOtherBot).join("\n") : "没有其他 Bot。");
         }
         const dir = path.resolve(api.env?.cwd ?? host.botDirOf(botId), args.path ?? ".");
         if (!isDirectory(dir)) throw badRequest(`目录不存在：${dir}`, "not_found");
@@ -266,7 +344,13 @@ export function createWorkerExtension(host: CoreHost, botId: string): Extension 
       section("sbot-worker-runtime", async (input) => {
         const botDir = host.botDirOf(botId);
         const worker = await host.runtimeOf(botId).getWorker(String(input.conversationId)).catch(() => null);
-        return workerBasePrompt({ cwd: worker?.cwd ?? botDir, botDir, powershell: process.platform === "win32" });
+        return workerBasePrompt({
+          cwd: worker?.cwd ?? botDir,
+          botDir,
+          powershell: process.platform === "win32",
+          workerId: String(input.conversationId),
+          title: worker?.title ?? "",
+        });
       }),
       ...sharedBotPromptSections(host, botId),
     ],
@@ -280,6 +364,7 @@ export function createWorkerExtension(host: CoreHost, botId: string): Extension 
       ...configTools(host, botId),
       botReload(host),
       ...botToBotTools(host, botId),
+      ...peerWorkerTools(host, botId),
       askBot(host, botId),
     ],
   });

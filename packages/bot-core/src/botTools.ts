@@ -9,6 +9,7 @@ import { BOT_BASE_PROMPT, localTimeText, platformText } from "./prompts.ts";
 import { sharedBotPromptSections } from "./sharedPrompts.ts";
 import { fail, ok } from "./toolResult.ts";
 import { TOOL_NAME_PROBE, extensionToolNames } from "./toolNames.ts";
+import { formatWorkerInfo, formatOtherBot } from "./infoFormat.ts";
 import { badRequest, isDirectory } from "./util.ts";
 
 function readIfPresent(file: string): string | undefined {
@@ -142,22 +143,6 @@ function workerCreate(host: CoreHost, botId: string): ToolRegistration {
   });
 }
 
-function formatWorker(info: { conversationId: string; title: string; status: string; taskId?: string; cwd?: string; progress?: string }): string {
-  const label: Record<string, string> = {
-    running: "运行中",
-    sleeping: "等待中",
-    idle: "空闲",
-    completed: "已完成",
-    failed: "失败",
-    aborted: "已停止",
-  };
-  const line = `${info.conversationId}  ${info.title || "（无标题）"}  ${label[info.status] ?? info.status}`;
-  const extra: string[] = [];
-  if (info.cwd) extra.push(`  目录：${info.cwd}`);
-  if (info.progress) extra.push(`  进度：${info.progress}`);
-  return extra.length > 0 ? `${line}\n${extra.join("\n")}` : line;
-}
-
 function workerTools(host: CoreHost, botId: string): ToolRegistration[] {
   const requireWorker = async (workerId: string) => {
     const runtime = host.runtimeOf(botId);
@@ -180,7 +165,7 @@ function workerTools(host: CoreHost, botId: string): ToolRegistration[] {
             workers = workers.filter((worker) => worker.title.toLowerCase().includes(q) || worker.conversationId.toLowerCase().includes(q));
           }
           workers = workers.slice(0, Math.max(1, Math.floor(args.limit ?? 20)));
-          return ok(workers.length === 0 ? "没有 Worker。" : workers.map(formatWorker).join("\n"));
+          return ok(workers.length === 0 ? "没有 Worker。" : workers.map(formatWorkerInfo).join("\n"));
         } catch (error) {
           return fail(error);
         }
@@ -193,7 +178,7 @@ function workerTools(host: CoreHost, botId: string): ToolRegistration[] {
       execute: async (args) => {
         try {
           const { worker } = await requireWorker(args.workerId);
-          return ok(`${formatWorker(worker)}\ntaskId: ${worker.taskId ?? "（无）"}\n最后活跃：${worker.lastActiveAt ?? "未知"}`);
+          return ok(`${formatWorkerInfo(worker)}\ntaskId: ${worker.taskId ?? "（无）"}\n最后活跃：${worker.lastActiveAt ?? "未知"}`);
         } catch (error) {
           return fail(error);
         }
@@ -288,7 +273,7 @@ export function createBotExtension(host: CoreHost, botId: string): Extension {
         ];
         const others = host.listOtherBots(botId);
         if (others.length === 0) lines.push("- （无）");
-        for (const bot of others) lines.push(`- ${bot.id}  ${bot.name}${bot.role ? `  ${bot.role}` : ""}`);
+        for (const bot of others) lines.push(formatOtherBot(bot));
         return lines.join("\n");
       }),
     ],

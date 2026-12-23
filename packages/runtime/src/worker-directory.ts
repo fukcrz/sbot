@@ -10,13 +10,14 @@ import type {
 } from "@earendil-works/pi-durable";
 import { LiveDoc } from "@earendil-works/pi-durable";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import type { WorkerInfo } from "./types.ts";
+import type { WorkerInfo, WorkerNote } from "./types.ts";
 import { LIVE_DOC_KEY, ENTRY_KIND } from "./kinds.ts";
 import { extractAssistantText, firstModelMessage } from "./entries.ts";
 import { redact, type Logger } from "./log.ts";
 import {
   WORKER_ANCHOR_NAME,
   WorkerIndexDoc,
+  parseWorkerMeta,
   readLastAssistantText,
   workerMetaMap,
   type LastAssistantAnswer,
@@ -95,6 +96,41 @@ export class WorkerDirectory {
     const harness = this.host.requireHarness();
     const conv = await harness.conversation(Number(workerId) as unknown as ConversationId, ROOT);
     return readLastAssistantText(conv, ROOT, options);
+  }
+
+  /** 更新 Worker 协作备注：只覆盖传入字段，空串/空数组清除对应字段 */
+  async setNote(conversationId: string, note: WorkerNote): Promise<void> {
+    const existing = await this.metaOf(conversationId);
+    if (!existing) throw new Error(`找不到 Worker：${conversationId}`);
+    const next: WorkerNote = { ...(existing.note ?? {}) };
+    if (note.focus !== undefined) {
+      const focus = note.focus.trim();
+      if (focus === "") delete next.focus;
+      else next.focus = focus;
+    }
+    if (note.paths !== undefined) {
+      const paths = note.paths.map((item) => item.trim()).filter((item) => item !== "");
+      if (paths.length === 0) delete next.paths;
+      else next.paths = paths;
+    }
+    if (note.blockers !== undefined) {
+      const blockers = note.blockers.trim();
+      if (blockers === "") delete next.blockers;
+      else next.blockers = blockers;
+    }
+    await this.host.requireRoot().commit(async (tx) => {
+      const draft = await tx.doc(WorkerIndexDoc);
+      const workers = { ...((draft.workers ?? {}) as Record<string, JsonValue>) };
+      const raw = workers[conversationId];
+      const meta = parseWorkerMeta(raw);
+      if (!meta) return;
+      const { note: _old, ...rest } = meta;
+      workers[conversationId] = {
+        ...rest,
+        ...(Object.keys(next).length > 0 ? { note: next as unknown as JsonValue } : {}),
+      } as unknown as JsonValue;
+      draft.workers = workers;
+    }, ROOT);
   }
 
   /** 删除 Worker 成功后，从 WorkerIndexDoc 移除其元数据（失败只记日志） */
@@ -186,6 +222,7 @@ export class WorkerDirectory {
       ...(lastActiveAt ? { lastActiveAt } : {}),
       ...(meta.cwd ? { cwd: meta.cwd } : {}),
       ...(progress ? { progress } : {}),
+      ...(meta.note ? { note: meta.note } : {}),
     };
   }
 

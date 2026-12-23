@@ -49,6 +49,15 @@ export type RuntimeEvent = Extract<
   }
 >;
 
+export interface WorkerNote {
+  /** 当前目标一句话 */
+  focus?: string;
+  /** 正在改动的路径范围，用于同行避让 */
+  paths?: string[];
+  /** 卡在谁或什么上 */
+  blockers?: string;
+}
+
 export interface WorkerInfo {
   conversationId: string;
   taskId?: string;
@@ -59,6 +68,8 @@ export interface WorkerInfo {
   cwd?: string;
   /** 一句话进度：当前轮次、正在执行的工具、最近一段输出（已截断，供 Bot 直接读取） */
   progress?: string;
+  /** Worker 主动维护的协作备注（供 Bot 与同 Bot 其他 Worker 查看） */
+  note?: WorkerNote;
 }
 
 export interface BotInputDraft {
@@ -197,6 +208,15 @@ export interface BotRuntime {
   ): Promise<void>;
   /** 当前 Bot 主会话轮次的输入是否全部来自同一个其他 Bot；是则返回该发送者 */
   currentPeerOrigin(): Promise<{ botId: string; name: string } | null>;
+  /** 给同一 Bot 的另一个 Worker 发消息；不当作 Bot 的 ask_bot 回复，运行中以 steer 并入，空闲时续跑 */
+  sendPeerWorkerMessage(
+    fromWorkerId: string,
+    toWorkerId: string,
+    text: string,
+    requestId?: string,
+  ): Promise<void>;
+  /** 更新某个 Worker 的协作备注（只改传入的字段；空串/空数组清除） */
+  setWorkerNote(conversationId: string, note: WorkerNote): Promise<void>;
   abortWorker(conversationId: string): Promise<void>;
   deleteWorker(conversationId: string): Promise<void>;
   listWorkers(): Promise<WorkerInfo[]>;

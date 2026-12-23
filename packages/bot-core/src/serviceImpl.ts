@@ -316,7 +316,7 @@ export class BotCoreService implements SbotService, CoreHost, TaskHost {
     return this.core.runRoutineNow(botId, id);
   }
 
-  listOtherBots(botId: string): Array<{ id: string; name: string; role: string }> {
+  listOtherBots(botId: string): Array<{ id: string; name: string; role: string; status: "running" | "idle"; workers: number }> {
     return this.core.listOtherBots(botId);
   }
 

@@ -51,6 +51,7 @@ import type {
   RuntimeEvent,
   RuntimeProviderInput,
   WorkerInfo,
+  WorkerNote,
 } from "./types.ts";
 import {
   AnswerEntry,
@@ -1184,6 +1185,70 @@ export class Runtime implements BotRuntime {
       ...(requestId ? { requestId } : {}),
       ...(peerOrigin ? { peerOrigin } : {}),
     });
+  }
+
+  /**
+   * 同 Bot 内 Worker 直接发消息：不当作 Bot 的 ask_bot 回复信号（停在 ask_bot 时也不投 signal），
+   * 运行中以 steer 并入当前 run，空闲时按原会话续跑；正文带发送方来源标记。
+   */
+  async sendPeerWorkerMessage(
+    fromWorkerId: string,
+    toWorkerId: string,
+    text: string,
+    requestId?: string,
+  ): Promise<void> {
+    const from = String(fromWorkerId);
+    const to = String(toWorkerId);
+    if (from === to) throw new Error("不能给自己发消息");
+    const sender = await this.directory.get(from);
+    const target = await this.directory.get(to);
+    if (!sender) throw new Error(`找不到 Worker：${from}`);
+    if (!target) throw new Error(`找不到 Worker：${to}`);
+    const content = withInternalEventMarker(
+      `来自 Worker 标题 ${sender.title}（会话 ${from}）的消息 · 回复用 message_worker`,
+      text,
+    );
+    const harness = this.requireHarness();
+    const convNum = Number(to);
+    if (!Number.isFinite(convNum)) throw new Error(`无效的 Worker 会话：${to}`);
+    const live = await harness
+      .snapshot(LiveDoc, convNum as unknown as ConversationId, ROOT)
+      .catch(() => undefined);
+    if (live?.run) {
+      const handle = await harness.conversation(convNum as unknown as ConversationId, ROOT);
+      if (handle) {
+        try {
+          await handle.submit(
+            {
+              type: "input",
+              content,
+              ...(requestId ? { requestId } : {}),
+              whenBusy: "steer",
+              whenIdle: "reject",
+            },
+            ROOT,
+          );
+          this.logger.info("worker peer message delivered as steer", { fromWorkerId: from, toWorkerId: to });
+          return;
+        } catch (err) {
+          if (!(err instanceof ConversationIdle)) throw err;
+        }
+      }
+    }
+    await this.createAnchorTask({
+      conversationId: to,
+      title: target.title || "Worker",
+      message: content,
+      workerExtensions: this.options.workerExtensions,
+      workerTools: this.options.workerTools,
+      ...(requestId ? { requestId } : {}),
+    });
+    this.logger.info("worker peer message delivered as anchor", { fromWorkerId: from, toWorkerId: to });
+  }
+
+  async setWorkerNote(conversationId: string, note: WorkerNote): Promise<void> {
+    await this.directory.setNote(conversationId, note);
+    this.logger.info("worker note updated", { conversationId });
   }
 
   async abortWorker(conversationId: string): Promise<void> {

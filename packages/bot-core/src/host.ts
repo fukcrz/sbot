@@ -17,6 +17,8 @@ export interface ConfigUpdatePatch {
   providerId?: string;
   modelId?: string;
   thinking?: ThinkingLevel;
+  /** 标签（能力/专长关键词，供其他 Bot 发现时参考） */
+  role?: string;
   heartbeat?: Heartbeat;
   compaction?: CompactionThresholds;
   questionTimeout?: QuestionTimeout;
@@ -74,8 +76,8 @@ export interface CoreHost {
   deleteRoutine(botId: string, id: string): Promise<void>;
   runRoutineNow(botId: string, id: string): Promise<void>;
 
-  /** 同一后端上的其他 Bot（公开身份） */
-  listOtherBots(botId: string): Array<{ id: string; name: string; role: string }>;
+  /** 同一后端上的其他 Bot（公开身份、标签与当前运行态） */
+  listOtherBots(botId: string): Array<{ id: string; name: string; role: string; status: "running" | "idle"; workers: number }>;
   sendBotMessage(fromBotId: string, toBotId: string, message: string, requestId?: string): Promise<void>;
   /** 把 Bot 目录内的多个文件登记为附件并发给用户（单个文件不存在时整次失败） */
   sendFilesToUser(botId: string, input: { paths: string[]; text?: string }): Promise<Attachment[]>;

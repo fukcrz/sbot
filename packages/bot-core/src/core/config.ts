@@ -104,6 +104,7 @@ function setModelNote(bot: StoredBot, spec: string): string {
       const bot = core.readBot(botId);
       const lines: string[] = [];
       const found = core.findModel(bot, bot.modelRef);
+      lines.push(`标签：${bot.role || "（无）"}`);
       lines.push(`主模型：${found ? `${found.provider.name}/${found.model.name}（${found.model.model}）` : "未设置"}`);
       lines.push(`思考等级：${bot.thinking}`);
       lines.push(`心跳：${personHeartbeat(bot.heartbeat)}`);
@@ -177,6 +178,10 @@ function setModelNote(bot: StoredBot, spec: string): string {
           bot.thinking = patch.thinking;
           note(`思考等级已设为 ${patch.thinking}`);
         }
+        if (patch.role !== undefined) {
+          bot.role = patch.role;
+          note(`标签已更新：${patch.role || "（空）"}`);
+        }
         if (patch.model !== undefined) note(setModelNote(bot, patch.model));
         if (patch.providerId && patch.modelId) note(setModelNote(bot, `${patch.providerId}/${patch.modelId}`));
         const heartbeatBefore = `${bot.heartbeat.enabled}:${bot.heartbeat.minutes}`;
@@ -231,12 +236,25 @@ function setModelNote(bot: StoredBot, spec: string): string {
       });
     },
 
-    listOtherBots(botId: string): Array<{ id: string; name: string; role: string }> {
+    listOtherBots(botId: string): Array<{ id: string; name: string; role: string; status: "running" | "idle"; workers: number }> {
       return core.allBotIds()
         .filter((id) => id !== botId)
         .map((id) => core.readBotOrNull(id))
         .filter((bot): bot is StoredBot => !!bot)
-        .map((bot) => ({ id: bot.id, name: bot.name, role: bot.role ?? "" }))
+        .map((bot) => {
+          let status: "running" | "idle" = "idle";
+          let workers = 0;
+          try {
+            const value = core.handles.get(bot.id)?.runtime.getStatus();
+            if (value) {
+              status = value.status;
+              workers = value.workers;
+            }
+          } catch (error) {
+            logJson("warn", "core.other_bot_status_failed", { botId: bot.id, error: error instanceof Error ? error.message : String(error) });
+          }
+          return { id: bot.id, name: bot.name, role: bot.role ?? "", status, workers };
+        })
         .sort((a, b) => a.name.localeCompare(b.name));
     },
 

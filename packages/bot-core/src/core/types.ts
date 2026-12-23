@@ -162,7 +162,7 @@ export interface Core {
   describeConfig(botId: string): Promise<string>;
   reloadBot(botId: string, scopes?: string[]): Promise<string>;
   applyConfigUpdate(botId: string, patch: ConfigUpdatePatch): Promise<string>;
-  listOtherBots(botId: string): Array<{ id: string; name: string; role: string }>;
+  listOtherBots(botId: string): Array<{ id: string; name: string; role: string; status: "running" | "idle"; workers: number }>;
   sendBotMessage(fromBotId: string, toBotId: string, message: string, requestId?: string): Promise<void>;
   sendFilesToUser(botId: string, input: { paths: string[]; text?: string }): Promise<Attachment[]>;
   listBots(): BotSummary[];

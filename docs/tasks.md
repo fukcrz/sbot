@@ -67,3 +67,11 @@
 - [x] web：Bot 主页「提问超时」面板、过期提问禁用选项与「已超时未回答」标注、过期不再计入待交互
 - [x] 文档同步（产品规则、接口契约、未确认业务规则）
 - [x] 实跑验证：真实后端 + mock SSE 超时过期与通知、文字回复仍过期、显式回答不过期、重启保持；桌面截图验收
+
+## 发现信息与 Worker 同行协作
+
+- [x] Bot 发现：复用标签（role），其他 Bot 清单补状态与活跃 Worker 数；`sbot-env` 与 Worker `list(bots:true)` 同源；`bot_config_update` 可改标签
+- [x] Worker 同行：`worker_list`/`worker_status`/`message_worker`/`worker_note`；`sendPeerWorkerMessage` 来源标记与不当作 `ask_bot` 回复；`WorkerInfo.note` 持久化
+- [x] 提示词与文档同步（产品规则、技术方案、未确认业务规则）
+- [x] 实跑验证：真实后端 + mock SSE 两 Bot 四 Worker 的发现、标签修改、备注、互发与回复、停在 `ask_bot`
+- [x] `npm run typecheck`、`npm run build`
