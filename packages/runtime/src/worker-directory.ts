@@ -219,6 +219,7 @@ export class WorkerDirectory {
       ...(taskId ? { taskId } : {}),
       title: meta.title,
       status,
+      ...(meta.createdAt ? { createdAt: meta.createdAt } : {}),
       ...(lastActiveAt ? { lastActiveAt } : {}),
       ...(meta.cwd ? { cwd: meta.cwd } : {}),
       ...(progress ? { progress } : {}),

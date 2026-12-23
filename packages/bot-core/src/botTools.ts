@@ -5,11 +5,12 @@ import { defineExtension, defineTool, section, type Extension, type ToolRegistra
 import { arr, num, obj, opt, str } from "@earendil-works/pi-schema";
 import { THINKING_LEVELS, type StoredBot } from "./botData.ts";
 import type { CoreHost } from "./host.ts";
-import { BOT_BASE_PROMPT, localTimeText, platformText } from "./prompts.ts";
+import { BOT_BASE_PROMPT, platformText } from "./prompts.ts";
+import { localTimeText } from "@sbot/runtime";
 import { sharedBotPromptSections } from "./sharedPrompts.ts";
 import { fail, ok } from "./toolResult.ts";
 import { TOOL_NAME_PROBE, extensionToolNames } from "./toolNames.ts";
-import { formatWorkerInfo, formatOtherBot } from "./infoFormat.ts";
+import { formatWorkerInfo, formatOtherBot, timeText } from "./infoFormat.ts";
 import { badRequest, isDirectory } from "./util.ts";
 
 function readIfPresent(file: string): string | undefined {
@@ -135,7 +136,7 @@ function workerCreate(host: CoreHost, botId: string): ToolRegistration {
           message: task,
           ...(peerOrigin ? { peerOrigin } : {}),
         });
-        return ok(`已创建 Worker ${conversationId}（${title}），执行完成后会通知你。`);
+        return ok(`已创建 Worker ${conversationId}（${title}），执行完成后会通知你。\n发送时间：${localTimeText()}`);
       } catch (error) {
         return fail(error);
       }
@@ -178,7 +179,7 @@ function workerTools(host: CoreHost, botId: string): ToolRegistration[] {
       execute: async (args) => {
         try {
           const { worker } = await requireWorker(args.workerId);
-          return ok(`${formatWorkerInfo(worker)}\ntaskId: ${worker.taskId ?? "（无）"}\n最后活跃：${worker.lastActiveAt ?? "未知"}`);
+          return ok(`${formatWorkerInfo(worker)}\ntaskId: ${worker.taskId ?? "（无）"}\n创建：${timeText(worker.createdAt)}\n最后活跃：${timeText(worker.lastActiveAt)}`);
         } catch (error) {
           return fail(error);
         }
@@ -195,7 +196,7 @@ function workerTools(host: CoreHost, botId: string): ToolRegistration[] {
           const { runtime, worker } = await requireWorker(args.workerId);
           const peerOrigin = await runtime.currentPeerOrigin();
           await runtime.sendWorkerMessage(worker.conversationId, message, undefined, peerOrigin ?? undefined);
-          return ok(`已发送给 Worker ${worker.conversationId}`);
+          return ok(`已发送给 Worker ${worker.conversationId}\n发送时间：${localTimeText()}`);
         } catch (error) {
           return fail(error);
         }

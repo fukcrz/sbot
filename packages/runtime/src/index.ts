@@ -30,3 +30,4 @@ export { deleteWorkerRows } from "./delete-worker.ts";
 export { QUESTION_TIMEOUT_TASK_NAME } from "./question-timeout.ts";
 export type { QuestionTimeoutHost, QuestionTimeoutInput, QuestionTimeoutResult } from "./question-timeout.ts";
 export { redact } from "./log.ts";
+export { localTimeText } from "./time.ts";

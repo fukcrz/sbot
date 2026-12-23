@@ -14,7 +14,7 @@ import { workerBasePrompt } from "./prompts.ts";
 import { sharedBotPromptSections } from "./sharedPrompts.ts";
 import { fail, ok } from "./toolResult.ts";
 import { TOOL_NAME_PROBE, extensionToolNames } from "./toolNames.ts";
-import { formatOtherBot, formatWorkerInfo } from "./infoFormat.ts";
+import { formatOtherBot, formatWorkerInfo, timeText } from "./infoFormat.ts";
 import { badRequest, isDirectory } from "./util.ts";
 
 export const WORKER_EXTENSION_NAME = "sbot-worker";
@@ -172,7 +172,7 @@ function peerWorkerTools(host: CoreHost, botId: string): ToolRegistration[] {
         try {
           const worker = await host.runtimeOf(botId).getWorker(args.workerId.trim());
           if (!worker) throw badRequest(`找不到 Worker：${args.workerId}`, "not_found");
-          return ok(`${formatWorkerInfo(worker)}\n最后活跃：${worker.lastActiveAt ?? "未知"}`);
+          return ok(`${formatWorkerInfo(worker)}\n创建：${timeText(worker.createdAt)}\n最后活跃：${timeText(worker.lastActiveAt)}`);
         } catch (error) {
           return fail(error);
         }

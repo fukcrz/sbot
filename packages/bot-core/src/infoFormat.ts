@@ -1,5 +1,12 @@
 /** 给模型看的 Worker 与其他 Bot 摘要文本（Bot 与 Worker 工具共用）。 */
 import type { WorkerInfo } from "@sbot/runtime";
+import { localTimeText } from "@sbot/runtime";
+
+/** 把 ISO 时间戳转成统一的本地时间文本；无效或缺失返回「未知」。 */
+export function timeText(iso?: string): string {
+  const ms = iso ? Date.parse(iso) : NaN;
+  return Number.isFinite(ms) ? localTimeText(new Date(ms)) : "未知";
+}
 
 const WORKER_STATUS_LABEL: Record<string, string> = {
   running: "运行中",

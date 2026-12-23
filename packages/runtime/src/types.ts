@@ -63,6 +63,7 @@ export interface WorkerInfo {
   taskId?: string;
   title: string;
   status: "running" | "sleeping" | "idle" | "completed" | "failed" | "aborted";
+  createdAt?: string;
   lastActiveAt?: string;
   /** Worker 的工作目录（创建时指定；未指定则为 Bot 目录） */
   cwd?: string;
