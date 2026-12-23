@@ -142,6 +142,9 @@ export function createChatActions(set: StoreSet, get: StoreGet) {
         text,
         attachments: inputs.length ? inputs : undefined,
         ...(quote ? { quoteMessageId: quote.id } : {}),
+        ...(quote && !quote.text && quote.attachments?.length === 1
+          ? { quoteAttachmentPath: quote.attachments[0].path }
+          : {}),
         requestId: uid(),
       });
       const message: MessageView = {

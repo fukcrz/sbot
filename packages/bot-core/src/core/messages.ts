@@ -23,7 +23,7 @@ export function createMessages(core: Core) {
       for (const input of inputs) {
         attachments.push(await core.resolveAttachmentInput(bot, input));
       }
-      const quote = await core.resolveQuote(botId, req.quoteMessageId);
+      const quote = await core.resolveQuote(botId, req.quoteMessageId, req.quoteAttachmentPath);
       const result = await core.runtimeOf(botId).submitInput({
         text,
         attachments,
@@ -35,26 +35,30 @@ export function createMessages(core: Core) {
       return { accepted: true, messageId: result.messageId ?? "" };
     },
 
-    /** 引用回复：按消息 id 取被引用消息的作者、文本与附件摘要快照。 */
-    async resolveQuote(botId: string, messageId: string | undefined): Promise<MessageQuote | undefined> {
+    /** 引用回复：按消息 id 取被引用消息的作者、文本与附件摘要快照；给 attachmentPath 时只引用该附件。 */
+    async resolveQuote(botId: string, messageId: string | undefined, attachmentPath?: string): Promise<MessageQuote | undefined> {
       if (!messageId) return undefined;
       const message = await core.runtimeOf(botId).getMessage(messageId);
       if (!message) throw notFound(`引用的消息不存在：${messageId}`, "quoted_message_not_found");
       if (message.role !== "user" && message.role !== "bot") {
         throw badRequest("只能引用用户消息或 Bot 消息", "quote_unsupported");
       }
-      const attachments = (message.attachments ?? []).map((att) => ({
+      const all = (message.attachments ?? []).map((att) => ({
         name: att.name,
         kind: att.kind,
         path: att.path,
       }));
-      if (message.text.trim() === "" && attachments.length === 0) {
+      const attachments = attachmentPath === undefined ? all : all.filter((att) => att.path === attachmentPath);
+      if (attachmentPath !== undefined && attachments.length === 0) {
+        throw badRequest("被引用的附件不存在", "quote_attachment_not_found");
+      }
+      if (attachmentPath === undefined && message.text.trim() === "" && attachments.length === 0) {
         throw badRequest("被引用的消息没有文字或附件", "quote_empty");
       }
       return {
         id: message.id,
         role: message.role,
-        text: message.text.length > QUOTE_MAX_CHARS ? `${message.text.slice(0, QUOTE_MAX_CHARS)}…` : message.text,
+        text: attachmentPath === undefined ? (message.text.length > QUOTE_MAX_CHARS ? `${message.text.slice(0, QUOTE_MAX_CHARS)}…` : message.text) : "",
         ...(attachments.length ? { attachments } : {}),
       };
     },

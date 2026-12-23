@@ -7,7 +7,7 @@ import {
   type PointerEvent,
 } from "react";
 import { useAppStore } from "../../store/appStore";
-import type { Bot, MessageView } from "../../types";
+import type { Attachment, Bot, MessageView } from "../../types";
 
 /** 引用时保留在输入区的原文预览上限（字符） */
 const QUOTE_PREVIEW_MAX = 200;
@@ -27,6 +27,8 @@ export interface MessageMenuState {
   message: MessageView;
   /** 是否提供「引用回复」：流式中的消息只给「复制」 */
   canReply: boolean;
+  /** 针对某个文件附件（文件行）时的附件，缺省时为整条消息 */
+  file?: Attachment;
   /** 菜单贴着的位置（消息气泡或右键点） */
   anchor: MessageMenuAnchor;
 }
@@ -111,8 +113,19 @@ export function useMessageInteractions(bot: Bot | null) {
 
   const closeMenu = useCallback(() => setMenu(null), []);
 
-  const openMenu = (message: MessageView, anchor: MessageMenuAnchor) => {
-    setMenu({ message, canReply: canQuoteMessage(message), anchor });
+  const openMenu = (message: MessageView, anchor: MessageMenuAnchor, file?: Attachment) => {
+    setMenu({ message, canReply: canQuoteMessage(message), ...(file ? { file } : {}), anchor });
+  };
+
+  /** 只引用消息里的某一个文件附件 */
+  const quoteFile = (message: MessageView, att: Attachment) => {
+    if (!bot || !canQuoteMessage(message)) return;
+    setBotQuote(bot.id, {
+      id: message.id,
+      role: message.role === "user" ? "user" : "bot",
+      text: "",
+      attachments: [{ name: att.name, kind: att.kind, path: att.path }],
+    });
   };
 
   const stopPress = () => {
@@ -129,13 +142,17 @@ export function useMessageInteractions(bot: Bot | null) {
     if (e.pointerType === "mouse" || e.button !== 0) return;
     if (!operationable(message)) return;
     const element = e.currentTarget;
+    const fileRow = fileRowIn(element, e.target);
+    const fileIndex = fileRow ? Number(fileRow.dataset.fileIndex) : undefined;
     const anchor = anchorOf(element, e.target);
     setPressingId(message.id);
     const timer = setTimeout(() => {
       press.current = null;
       suppressClickOn.current = element;
       navigator.vibrate?.(10);
-      openMenu(message, anchor);
+      const file =
+        fileIndex !== undefined ? message.attachments?.[fileIndex] : undefined;
+      openMenu(message, anchor, file);
     }, LONG_PRESS_MS);
     press.current = { element, timer, x: e.clientX, y: e.clientY };
   };
@@ -159,7 +176,11 @@ export function useMessageInteractions(bot: Bot | null) {
     if (press.current) return;
     if (!operationable(message)) return;
     const { clientX: x, clientY: y } = e;
-    openMenu(message, { left: x, right: x, top: y, bottom: y });
+    const fileRow = fileRowIn(e.currentTarget, e.target);
+    const file = fileRow
+      ? message.attachments?.[Number(fileRow.dataset.fileIndex)]
+      : undefined;
+    openMenu(message, { left: x, right: x, top: y, bottom: y }, file);
   };
 
   useEffect(() => {
@@ -199,6 +220,7 @@ export function useMessageInteractions(bot: Bot | null) {
     closeMenu,
     copyMessage,
     quoteMessage,
+    quoteFile,
     onPressStart,
     onPressMove,
     onPressStop: stopPress,
@@ -206,11 +228,20 @@ export function useMessageInteractions(bot: Bot | null) {
   };
 }
 
-/** 菜单贴着被按的那块内容（气泡 / 协作预览行 / 附件块）摆放，避开手指位置 */
+/** 被按的位置在文件行内时返回该行 */
+function fileRowIn(article: Element, target: EventTarget | null) {
+  if (!(target instanceof Element)) return null;
+  const row = target.closest<HTMLElement>(".row.file");
+  return row && article.contains(row) && row.dataset.fileIndex !== undefined
+    ? row
+    : null;
+}
+
+/** 菜单贴着被按的那块内容（气泡 / 协作预览行 / 文件行 / 附件块）摆放，避开手指位置 */
 function anchorOf(article: Element, target: EventTarget | null): MessageMenuAnchor {
   const block =
     target instanceof Element
-      ? target.closest(".bubble, .peerRow, .attachBlock")
+      ? target.closest(".bubble, .peerRow, .row.file, .attachBlock")
       : null;
   const anchor =
     block && article.contains(block) ? block : article;

@@ -276,6 +276,8 @@ export interface SendMessageRequest {
   attachments?: AttachmentInput[];
   /** 引用回复：被引用消息的 id */
   quoteMessageId?: string;
+  /** 只引用被引用消息里的这一个附件（附件 path），此时引用块不带原文 */
+  quoteAttachmentPath?: string;
   requestId?: string;
 }
 

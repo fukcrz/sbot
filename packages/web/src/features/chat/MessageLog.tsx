@@ -10,12 +10,23 @@ import { currentServer, useAppStore } from "../../store/appStore";
 import { dayStamp } from "../../lib/utils";
 import { Avatar } from "../../components/Avatar";
 import { Icon } from "../../components/Icon";
-import { MessageItem, MessageMenu, Thinking } from "./MessageItem";
+import {
+  MessageItem,
+  MessageMenu,
+  Thinking,
+  previewKindOf,
+} from "./MessageItem";
 import {
   canQuoteMessage,
   useMessageInteractions,
 } from "./useMessageInteractions";
-import type { Bot, MessageView, PreviewItem, Server } from "../../types";
+import type {
+  Attachment,
+  Bot,
+  MessageView,
+  PreviewItem,
+  Server,
+} from "../../types";
 
 export function MessageLog({
   bot,
@@ -52,6 +63,7 @@ export function MessageLog({
     closeMenu,
     copyMessage,
     quoteMessage,
+    quoteFile,
     onPressStart,
     onPressMove,
     onPressStop,
@@ -107,6 +119,7 @@ export function MessageLog({
             onContextMenu={onMessageContextMenu}
             copyMessage={copyMessage}
             quoteMessage={quoteMessage}
+            quoteFile={quoteFile}
             openViewerItems={openViewer}
             onChooseAnswer={(messageId, choice) =>
               void chooseAnswer(bot.id, messageId, choice)
@@ -122,10 +135,28 @@ export function MessageLog({
       </div>
       {menu && (
         <MessageMenu
-          key={menu.message.id}
+          key={`${menu.message.id}:${menu.file?.id ?? ""}`}
           menu={menu}
           onCopy={() => void copyMessage(menu.message)}
-          onReply={() => quoteMessage(menu.message)}
+          onReply={() =>
+            menu.file
+              ? quoteFile(menu.message, menu.file)
+              : quoteMessage(menu.message)
+          }
+          onPreview={() => {
+            const file = menu.file;
+            const kind = file && previewKindOf(file);
+            if (file?.url && kind)
+              openViewer([{ url: file.url, kind, name: file.name }], 0);
+          }}
+          onDownload={() => {
+            const file = menu.file;
+            if (!file?.url) return;
+            const a = document.createElement("a");
+            a.href = file.url;
+            a.download = file.name;
+            a.click();
+          }}
           onClose={closeMenu}
         />
       )}
@@ -144,6 +175,7 @@ function MessageList({
   onContextMenu,
   copyMessage,
   quoteMessage,
+  quoteFile,
   openViewerItems,
   onChooseAnswer,
   canOpenFolder,
@@ -159,6 +191,7 @@ function MessageList({
   onContextMenu: (message: MessageView, e: MouseEvent<HTMLElement>) => void;
   copyMessage: (message: MessageView) => void;
   quoteMessage: (message: MessageView) => void;
+  quoteFile: (message: MessageView, att: Attachment) => void;
   openViewerItems: (items: PreviewItem[], index: number) => void;
   onChooseAnswer: (messageId: string, choice: string) => void;
   canOpenFolder: boolean;
@@ -190,6 +223,7 @@ function MessageList({
             onContextMenu={(e) => onContextMenu(m, e)}
             onCopy={() => copyMessage(m)}
             onReply={canQuoteMessage(m) ? () => quoteMessage(m) : null}
+            onReplyFile={canQuoteMessage(m) ? (att) => quoteFile(m, att) : null}
             onOpenViewer={openViewerItems}
             onChooseAnswer={onChooseAnswer}
             canOpenFolder={canOpenFolder}

@@ -185,7 +185,7 @@ export interface Core {
   storedProviderOf(raw: ProviderDefinition): StoredProvider;
   listMessages(botId: string, options: { before?: string; limit?: number }): Promise<MessagesPage>;
   sendMessage(botId: string, req: SendMessageRequest): Promise<SendMessageResponse>;
-  resolveQuote(botId: string, messageId: string | undefined): Promise<MessageQuote | undefined>;
+  resolveQuote(botId: string, messageId: string | undefined, attachmentPath?: string): Promise<MessageQuote | undefined>;
   attachmentFromRecord(botId: string, record: StoredBot["attachments"][string]): Attachment;
   resolveAttachmentInput(bot: StoredBot, input: NonNullable<SendMessageRequest["attachments"]>[number]): Promise<Attachment>;
   uploadFiles(botId: string, files: UploadFileInput[]): Promise<Attachment[]>;

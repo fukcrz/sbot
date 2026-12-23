@@ -8,6 +8,7 @@ const SEND_MESSAGE_BODY = objectBody({
   text: { type: "string" },
   attachments: { type: "array" },
   quoteMessageId: { type: "string" },
+  quoteAttachmentPath: { type: "string" },
   requestId: { type: "string" },
 });
 
@@ -30,9 +31,10 @@ export function registerMessageRoutes(app: FastifyInstance, service: SbotService
       if (typeof body.text !== "string") throw badRequest("text 必须是字符串");
       if (body.attachments !== undefined && !Array.isArray(body.attachments)) throw badRequest("attachments 必须是数组");
       if (body.quoteMessageId !== undefined && typeof body.quoteMessageId !== "string") throw badRequest("quoteMessageId 必须是字符串");
+      if (body.quoteAttachmentPath !== undefined && typeof body.quoteAttachmentPath !== "string") throw badRequest("quoteAttachmentPath 必须是字符串");
       if (body.attachments?.some((item) => item?.type === "local-path")) requireLocalClient(req);
       const result = await service.sendMessage(req.params.botId, body);
-      req.log.info({ botId: req.params.botId, messageId: result.messageId, attachments: body.attachments?.length ?? 0, quoteMessageId: body.quoteMessageId }, "message accepted");
+      req.log.info({ botId: req.params.botId, messageId: result.messageId, attachments: body.attachments?.length ?? 0, quoteMessageId: body.quoteMessageId, quoteAttachmentPath: body.quoteAttachmentPath }, "message accepted");
       return result;
     },
   );

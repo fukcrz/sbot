@@ -40,16 +40,66 @@ function MessageTools({
   );
 }
 
+/** 能直接预览的文件类型：PDF 与文本类 */
+export function previewKindOf(att: Attachment): "pdf" | "text" | null {
+  if (!att.url) return null;
+  if (att.kind === "pdf") return "pdf";
+  if (att.kind === "text" || isTextFileName(att.name || "")) return "text";
+  return null;
+}
+
+/** 文件行的菜单项：引用回复与预览/下载 */
+function FileMenuItems({
+  file,
+  canReply,
+  onReply,
+  onPreview,
+  onDownload,
+}: {
+  file: Attachment;
+  canReply: boolean;
+  onReply: () => void;
+  onPreview: () => void;
+  onDownload: () => void;
+}) {
+  const kind = previewKindOf(file);
+  return (
+    <>
+      {canReply && (
+        <button type="button" onClick={onReply}>
+          <Icon name="reply" />
+          <span>引用回复</span>
+        </button>
+      )}
+      {kind ? (
+        <button type="button" onClick={onPreview}>
+          <Icon name="eye" />
+          <span>预览</span>
+        </button>
+      ) : file.url ? (
+        <button type="button" onClick={onDownload}>
+          <Icon name="download" />
+          <span>下载</span>
+        </button>
+      ) : null}
+    </>
+  );
+}
+
 /** 消息操作浮层：移动端长按与桌面右键共用同一份菜单 */
 export function MessageMenu({
   menu,
   onCopy,
   onReply,
+  onPreview,
+  onDownload,
   onClose,
 }: {
   menu: MessageMenuState;
   onCopy: () => void;
   onReply: () => void;
+  onPreview: () => void;
+  onDownload: () => void;
   onClose: () => void;
 }) {
   const popRef = useRef<HTMLDivElement>(null);
@@ -131,27 +181,48 @@ export function MessageMenu({
         if (e.newState !== "open") onClose();
       }}
     >
-      <button
-        type="button"
-        onClick={() => {
-          onCopy();
-          onClose();
-        }}
-      >
-        <Icon name="copy" />
-        <span>复制</span>
-      </button>
-      {menu.canReply && (
-        <button
-          type="button"
-          onClick={() => {
+      {menu.file ? (
+        <FileMenuItems
+          file={menu.file}
+          canReply={menu.canReply}
+          onReply={() => {
             onReply();
             onClose();
           }}
-        >
-          <Icon name="reply" />
-          <span>引用回复</span>
-        </button>
+          onPreview={() => {
+            onPreview();
+            onClose();
+          }}
+          onDownload={() => {
+            onDownload();
+            onClose();
+          }}
+        />
+      ) : (
+        <>
+          <button
+            type="button"
+            onClick={() => {
+              onCopy();
+              onClose();
+            }}
+          >
+            <Icon name="copy" />
+            <span>复制</span>
+          </button>
+          {menu.canReply && (
+            <button
+              type="button"
+              onClick={() => {
+                onReply();
+                onClose();
+              }}
+            >
+              <Icon name="reply" />
+              <span>引用回复</span>
+            </button>
+          )}
+        </>
       )}
     </div>
   );
@@ -204,14 +275,18 @@ function MessageAttachments({
   onOpen,
   canOpenFolder,
   onOpenFolder,
+  onReplyFile,
 }: {
   attachments: Attachment[];
   onOpen: (items: PreviewItem[], index: number) => void;
   canOpenFolder: boolean;
   onOpenFolder: (path: string) => void;
+  onReplyFile: ((att: Attachment) => void) | null;
 }) {
   const images = attachments.filter((a) => a.kind === "image" && a.url);
-  const files = attachments.filter((a) => a.kind !== "image" || !a.url);
+  const files = attachments
+    .map((att, index) => ({ att, index }))
+    .filter(({ att }) => att.kind !== "image" || !att.url);
   return (
     <>
       {images.length > 0 && (
@@ -235,7 +310,7 @@ function MessageAttachments({
           ))}
         </div>
       )}
-      {files.map((att, index) =>
+      {files.map(({ att, index }) =>
         att.kind === "video" && att.url ? (
           <video
             key={att.id || index}
@@ -252,7 +327,7 @@ function MessageAttachments({
             src={att.url}
           />
         ) : att.kind === "pdf" && att.url ? (
-          <div key={att.id || index} className="row file">
+          <div key={att.id || index} className="row file" data-file-index={index}>
             <button
               type="button"
               className="fileOpen"
@@ -263,6 +338,17 @@ function MessageAttachments({
               <Icon name="file-text" />
               <span className="grow">{att.name}</span>
             </button>
+            {onReplyFile && (
+              <button
+                type="button"
+                className="ib fileAction"
+                title="引用回复"
+                aria-label="引用回复"
+                onClick={() => onReplyFile(att)}
+              >
+                <Icon name="reply" />
+              </button>
+            )}
             <FileFolderAction
               path={att.path}
               canOpenFolder={canOpenFolder}
@@ -281,7 +367,7 @@ function MessageAttachments({
             </button>
           </div>
         ) : att.url && (att.kind === "text" || isTextFileName(att.name || "")) ? (
-          <div key={att.id || index} className="row file">
+          <div key={att.id || index} className="row file" data-file-index={index}>
             <button
               type="button"
               className="fileOpen"
@@ -292,6 +378,17 @@ function MessageAttachments({
               <Icon name="file-text" />
               <span className="grow">{att.name}</span>
             </button>
+            {onReplyFile && (
+              <button
+                type="button"
+                className="ib fileAction"
+                title="引用回复"
+                aria-label="引用回复"
+                onClick={() => onReplyFile(att)}
+              >
+                <Icon name="reply" />
+              </button>
+            )}
             <FileFolderAction
               path={att.path}
               canOpenFolder={canOpenFolder}
@@ -310,7 +407,7 @@ function MessageAttachments({
             </button>
           </div>
         ) : att.url ? (
-          <div key={att.id || index} className="row file">
+          <div key={att.id || index} className="row file" data-file-index={index}>
             <a
               className="fileOpen"
               href={att.url}
@@ -319,6 +416,17 @@ function MessageAttachments({
               <Icon name="file-text" />
               <span className="grow">{att.name}</span>
             </a>
+            {onReplyFile && (
+              <button
+                type="button"
+                className="ib fileAction"
+                title="引用回复"
+                aria-label="引用回复"
+                onClick={() => onReplyFile(att)}
+              >
+                <Icon name="reply" />
+              </button>
+            )}
             <FileFolderAction
               path={att.path}
               canOpenFolder={canOpenFolder}
@@ -335,11 +443,22 @@ function MessageAttachments({
             </a>
           </div>
         ) : (
-          <div key={att.id || index} className="row file">
+          <div key={att.id || index} className="row file" data-file-index={index}>
             <span className="fileOpen">
               <Icon name="file-text" />
               <span className="grow">{att.name}</span>
             </span>
+            {onReplyFile && (
+              <button
+                type="button"
+                className="ib fileAction"
+                title="引用回复"
+                aria-label="引用回复"
+                onClick={() => onReplyFile(att)}
+              >
+                <Icon name="reply" />
+              </button>
+            )}
             <FileFolderAction
               path={att.path}
               canOpenFolder={canOpenFolder}
@@ -502,6 +621,8 @@ export interface MessageItemProps {
   onContextMenu: (e: MouseEvent<HTMLElement>) => void;
   onCopy: () => void;
   onReply: (() => void) | null;
+  /** 文件行引用回复：只引用该文件 */
+  onReplyFile: ((att: Attachment) => void) | null;
   onOpenViewer: (items: PreviewItem[], index: number) => void;
   onChooseAnswer: (messageId: string, choice: string) => void;
   canOpenFolder: boolean;
@@ -522,6 +643,7 @@ export function MessageItem({
   onContextMenu,
   onCopy,
   onReply,
+  onReplyFile,
   onOpenViewer,
   onChooseAnswer,
   canOpenFolder,
@@ -617,6 +739,7 @@ export function MessageItem({
             onOpen={onOpenViewer}
             canOpenFolder={canOpenFolder}
             onOpenFolder={onOpenFolder}
+            onReplyFile={onReplyFile}
           />
           {!hasTextBubble && tools}
         </div>

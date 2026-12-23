@@ -810,7 +810,8 @@ article[data-flash] .msgMedia {
 }
 /* 触屏没有 hover：行内按钮不显示、不占位，操作走长按菜单 */
 @media (hover: none) {
-  .tools {
+  .tools,
+  .row.file .fileAction {
     display: none;
   }
 }
