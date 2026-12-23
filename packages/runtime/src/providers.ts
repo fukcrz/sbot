@@ -452,6 +452,16 @@ export class ProviderManager {
     return null;
   }
 
+  /** 把会话里存下的 ModelRef（provider 为带 Bot 前缀的供应商 id）转成展示文本「供应商名/模型名」；找不到返回 undefined。 */
+  describeModelRef(ref: { provider?: string; modelId?: string } | undefined): string | undefined {
+    const providerId = ref?.provider ? this.stripPrefix(ref.provider) : "";
+    const input = providerId ? this.getInput(providerId) : undefined;
+    const modelId = ref?.modelId ?? "";
+    if (!input || modelId === "") return undefined;
+    const model = input.models.find((m) => m.model === modelId) ?? input.models.find((m) => m.id === modelId);
+    return `${input.name}/${model ? model.name || model.model : modelId}`;
+  }
+
   startLogin(providerId: string): { loginState: ProviderLoginState; authUrl?: string; instructions?: string } {
     const input = this.getInput(providerId);
     if (!input) throw new Error(`供应商不存在：${providerId}`);

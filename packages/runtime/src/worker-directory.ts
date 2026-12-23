@@ -8,7 +8,7 @@ import type {
   TaskId,
   TaskRecord,
 } from "@earendil-works/pi-durable";
-import { LiveDoc } from "@earendil-works/pi-durable";
+import { AgentDoc, LiveDoc } from "@earendil-works/pi-durable";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { WorkerInfo, WorkerNote } from "./types.ts";
 import { LIVE_DOC_KEY, ENTRY_KIND } from "./kinds.ts";
@@ -44,6 +44,8 @@ export interface WorkerDirectoryHost {
   isPendingDelete(conversationId: string): boolean;
   /** 该 anchor 任务对应的 Worker 会话 id（用于按 Worker 去重计数） */
   workerIdForTask(taskId: string): string | undefined;
+  /** 把会话 `pi.agent` 存下的模型引用转成展示文本（供应商名/模型名）；引用失效返回 undefined */
+  describeModel(ref: { provider?: string; modelId?: string } | undefined): string | undefined;
   logger: Logger;
 }
 
@@ -214,6 +216,8 @@ export class WorkerDirectory {
     else if (meta.lastStatus === "completed") status = "completed";
     const progress =
       status === "running" || status === "sleeping" ? await this.progressOf(meta.conversationId) : undefined;
+    const agentDoc = await harness.snapshot(AgentDoc, convId, ROOT).catch(() => undefined);
+    const model = this.host.describeModel(agentDoc?.model);
     return {
       conversationId: meta.conversationId,
       ...(taskId ? { taskId } : {}),
@@ -224,6 +228,7 @@ export class WorkerDirectory {
       ...(meta.cwd ? { cwd: meta.cwd } : {}),
       ...(progress ? { progress } : {}),
       ...(meta.note ? { note: meta.note } : {}),
+      ...(model ? { model } : {}),
     };
   }
 

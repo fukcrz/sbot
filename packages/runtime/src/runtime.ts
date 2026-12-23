@@ -7,6 +7,7 @@ import type { JsonValue } from "@earendil-works/chord/json";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import {
+  AgentDoc,
   ConversationIdle,
   Harness,
   LiveDoc,
@@ -211,6 +212,7 @@ export class Runtime implements BotRuntime {
       rootConversationId: () => this.rootConversationId,
       isPendingDelete: (conversationId) => this.pendingStore.has(conversationId),
       workerIdForTask: (taskId) => this.anchorWorkers.get(taskId),
+      describeModel: (ref) => this.providers.describeModelRef(ref),
       logger: this.logger,
     });
     this.projector = new StreamProjector({
@@ -625,6 +627,48 @@ export class Runtime implements BotRuntime {
     };
     const compaction = this.compactionSettingsFor(this.compactionThresholds.botTokens);
     await root.configure({ ...change, ...(compaction ? { compaction } : {}) }, ROOT);
+  }
+
+  /**
+   * 给已有 Worker 换模型/思考等级：只改该会话的 `pi.agent`（model/thinkingLevel），历史 entries 保留；
+   * `configure` 自己走一次 commit，模型改动从下一次请求生效（运行中的 Worker 无需中断）。
+   * 同时按当前模型清单重算 compaction（按新的模型算，不塌回 harness 默认 reserve）。
+   */
+  async setWorkerModel(
+    conversationId: string,
+    input: { modelRef?: string; thinking?: ThinkingLevel },
+  ): Promise<{ model?: string; thinking?: ThinkingLevel }> {
+    const harness = this.requireHarness();
+    const convNum = Number(conversationId);
+    if (!Number.isFinite(convNum)) throw new Error(`无效的 Worker 会话：${conversationId}`);
+    const meta = await this.directory.metaOf(conversationId);
+    if (!meta) throw new Error(`找不到 Worker：${conversationId}`);
+    const spec = (input.modelRef ?? "").trim();
+    if (spec === "" && input.thinking === undefined) throw new Error("至少需要 modelRef 或 thinking");
+    const resolved = spec === "" ? null : this.providers.resolveModel(spec);
+    if (spec !== "" && !resolved) throw new Error(`模型不可用（不存在或凭据不可用）：${spec}`);
+    const conv = await harness.conversation(convNum as unknown as ConversationId, ROOT);
+    if (!conv) throw new Error(`找不到 Worker 会话：${conversationId}`);
+    const compaction = this.compactionSettingsFor(this.compactionThresholds.workerTokens);
+    const change: AgentChange = {
+      ...(resolved ? { model: { provider: resolved.provider, modelId: resolved.modelId } } : {}),
+      ...(input.thinking !== undefined ? { thinkingLevel: input.thinking as ModelThinkingLevel } : {}),
+      ...(compaction ? { compaction } : {}),
+    };
+    await conv.configure(change, ROOT);
+    const after = await harness
+      .snapshot(AgentDoc, convNum as unknown as ConversationId, ROOT)
+      .catch(() => undefined);
+    const model = resolved
+      ? this.providers.describeModelRef({ provider: resolved.provider, modelId: resolved.modelId })
+      : undefined;
+    this.logger.info("worker model reconfigured", {
+      conversationId,
+      model: this.providers.describeModelRef(after?.model),
+      thinking: after?.thinkingLevel,
+    });
+    // 只返回本次实际改动的字段（未传的字段不变，也不报告）
+    return { ...(model ? { model } : {}), ...(input.thinking !== undefined ? { thinking: input.thinking } : {}) };
   }
 
   async configureCompaction(input: { botTokens: number; workerTokens: number }): Promise<void> {

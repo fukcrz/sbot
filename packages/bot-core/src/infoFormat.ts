@@ -20,6 +20,7 @@ const WORKER_STATUS_LABEL: Record<string, string> = {
 export function formatWorkerInfo(info: WorkerInfo): string {
   const line = `${info.conversationId}  ${info.title || "（无标题）"}  ${WORKER_STATUS_LABEL[info.status] ?? info.status}`;
   const extra: string[] = [];
+  if (info.model) extra.push(`  模型：${info.model}`);
   if (info.cwd) extra.push(`  目录：${info.cwd}`);
   if (info.progress) extra.push(`  进度：${info.progress}`);
   const note = info.note;

@@ -71,6 +71,8 @@ export interface WorkerInfo {
   progress?: string;
   /** Worker 主动维护的协作备注（供 Bot 与同 Bot 其他 Worker 查看） */
   note?: WorkerNote;
+  /** 会话当前使用的模型，形如「供应商名/模型名」（取自会话 `pi.agent` 的 model；引用失效时缺省） */
+  model?: string;
 }
 
 export interface BotInputDraft {
@@ -199,6 +201,15 @@ export interface BotRuntime {
     requestId?: string;
     peerOrigin?: { botId: string; name: string };
   }): Promise<{ conversationId: string; taskId: string }>;
+  /**
+   * 给已有 Worker 换模型/思考等级：改该会话 `pi.agent` 的 model/thinkingLevel，并按当前模型清单重算
+   * compaction 一并写入；历史 entries 保留，新设置从下一次模型请求生效（运行中的 Worker 不必中断）。
+   * modelRef 与 thinking 至少传一个；返回本次实际改动的字段（未传的字段不变、不返回）。
+   */
+  setWorkerModel(
+    conversationId: string,
+    input: { modelRef?: string; thinking?: ThinkingLevel },
+  ): Promise<{ model?: string; thinking?: ThinkingLevel }>;
   /**
    * 给 Worker 发消息：若该 Worker 会话当前有等待 `WorkerBotReplySignal`（key `bot_reply`）的挂起工具任务，
    * 则通过 `harness.signal(...)` 投递 `{ text }`（不额外 submit）；否则走正常 submit（新建后台 followup 任务以便完成后回报 Bot）。

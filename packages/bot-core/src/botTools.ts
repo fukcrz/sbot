@@ -175,7 +175,7 @@ function workerTools(host: CoreHost, botId: string): ToolRegistration[] {
     }),
     defineTool({
       name: "worker_status",
-      description: "查看某个 Worker 的状态与进度。需要审查其产出时，把 workerId 交给新 Worker 使用 session_list 与 session_read 读取当前 Bot 的会话记录。",
+      description: "查看某个 Worker 的状态、当前模型与进度。需要审查其产出时，把 workerId 交给新 Worker 使用 session_list 与 session_read 读取当前 Bot 的会话记录。",
       parameters: obj({ workerId: str() }),
       execute: async (args) => {
         try {
@@ -188,16 +188,36 @@ function workerTools(host: CoreHost, botId: string): ToolRegistration[] {
     }),
     defineTool({
       name: "worker_send",
-      description: "给已有 Worker 发消息：分配任务、补充信息、调整要求或让它继续执行。Worker 正在执行时会在当前工具轮结束后收到并加入当前执行，原任务与已完成的进度保留，消息里写清补充或改动的内容。",
-      parameters: obj({ workerId: str(), message: str() }),
+      description:
+        "给已有 Worker 发消息：分配任务、补充信息、调整要求或让它继续执行。Worker 正在执行时会在当前工具轮结束后收到并加入当前执行，原任务与已完成的进度保留，消息里写清补充或改动的内容。可用 model/thinking 同时换该 Worker 的模型与思考等级（model 用『供应商/模型』，原会话上下文保留，从下一次请求生效）；Worker 因模型服务不可用失败（model_error / no_model）时就换模型续跑原会话，不必重派新 Worker。",
+      parameters: obj({ workerId: str(), message: str(), model: opt(str()), thinking: opt(str()) }),
       execute: async (args) => {
         try {
           const message = args.message.trim();
           if (message === "") throw badRequest("消息内容为空");
           const { runtime, worker } = await requireWorker(args.workerId);
+          const patch: { modelRef?: string; thinking?: StoredBot["thinking"] } = {};
+          const thinking = (args.thinking ?? "").trim();
+          if (thinking !== "") {
+            if (!THINKING_LEVELS.includes(thinking as StoredBot["thinking"])) {
+              throw badRequest(`thinking 只能是 ${THINKING_LEVELS.join("、")}`);
+            }
+            patch.thinking = thinking as StoredBot["thinking"];
+          }
+          const modelSpec = (args.model ?? "").trim();
+          if (modelSpec !== "") patch.modelRef = host.resolveWorkerModel(botId, modelSpec);
+          let switched = "";
+          if (patch.modelRef !== undefined || patch.thinking !== undefined) {
+            const applied = await runtime.setWorkerModel(worker.conversationId, patch);
+            const parts = [
+              applied.model ? `模型：${applied.model}` : "",
+              applied.thinking ? `思考等级：${applied.thinking}` : "",
+            ].filter((item) => item !== "");
+            switched = parts.length > 0 ? `（已改为 ${parts.join("、")}，从下一次请求生效）` : "";
+          }
           const peerOrigin = await runtime.currentPeerOrigin();
           await runtime.sendWorkerMessage(worker.conversationId, message, undefined, peerOrigin ?? undefined);
-          return ok(`已发送给 Worker ${worker.conversationId}\n发送时间：${localTimeText()}`);
+          return ok(`已发送给 Worker ${worker.conversationId}${switched}\n发送时间：${localTimeText()}`);
         } catch (error) {
           return fail(error);
         }

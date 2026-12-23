@@ -148,7 +148,7 @@ function peerWorkerTools(host: CoreHost, botId: string): ToolRegistration[] {
   return [
     defineTool({
       name: "worker_list",
-      description: "列出当前 Bot 的 Worker（可按状态或标题关键字过滤），包含状态、进度与协作备注。",
+      description: "列出当前 Bot 的 Worker（可按状态或标题关键字过滤），包含状态、当前模型、进度与协作备注。",
       parameters: obj({ status: opt(str()), query: opt(str()), limit: opt(num()) }),
       execute: async (args) => {
         try {
@@ -167,7 +167,7 @@ function peerWorkerTools(host: CoreHost, botId: string): ToolRegistration[] {
     }),
     defineTool({
       name: "worker_status",
-      description: "查看当前 Bot 某个 Worker 的状态、进度、工作目录与协作备注。",
+      description: "查看当前 Bot 某个 Worker 的状态、模型、进度、工作目录与协作备注。",
       parameters: obj({ workerId: str() }),
       execute: async (args) => {
         try {
