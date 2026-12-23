@@ -358,6 +358,20 @@ export function KeysPage() {
   );
 }
 
+function clientPlatform(): string {
+  const uaData = (navigator as Navigator & { userAgentData?: { platform?: string } })
+    .userAgentData;
+  const raw = uaData?.platform || navigator.platform || "";
+  const ua = navigator.userAgent;
+  if (/Android/i.test(ua)) return "Android";
+  if (/iPhone|iPad|iPod/i.test(ua)) return "iOS";
+  if (/Win/i.test(raw)) return "Windows";
+  if (/Mac/i.test(raw)) return "macOS";
+  if (/CrOS/i.test(raw)) return "ChromeOS";
+  if (/Linux/i.test(raw)) return "Linux";
+  return raw;
+}
+
 export function AboutPage() {
   return (
     <>
@@ -367,7 +381,7 @@ export function AboutPage() {
       </div>
       <SettingGroup>
         <SettingRow label="版本">0.1.0</SettingRow>
-        <SettingRow label="运行环境">{navigator.platform}</SettingRow>
+        <SettingRow label="运行环境">{clientPlatform()}</SettingRow>
         <SettingRow label="GitHub">
           <a
             className="aboutLink"
