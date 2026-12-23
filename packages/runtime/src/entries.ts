@@ -4,6 +4,7 @@ import { defineEntry } from "@earendil-works/pi-durable";
 import type { EntryRecord } from "@earendil-works/pi-durable";
 import type { Attachment, MessageQuote, MessageView } from "@sbot/protocol";
 import { ENTRY_KIND } from "./kinds.ts";
+import { isTruncatedContinuationText } from "./internal-input.ts";
 
 /** 对端 Bot 引用（Bot 间消息来源/去向） */
 export interface PeerRef {
@@ -213,6 +214,7 @@ export function projectEntry(
     case ENTRY_KIND.user: {
       const msg = firstModelMessage(entry);
       const text = extractText(msg?.content);
+      if (isTruncatedContinuationText(text)) return null;
       return { id, time: isoFrom(msg?.timestamp), role: "user", kind: "message", text };
     }
     case BotMessageEntry.kind: {

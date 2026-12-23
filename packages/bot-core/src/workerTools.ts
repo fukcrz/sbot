@@ -9,6 +9,7 @@ import { defineExtension, defineTool, section, type Extension, type ToolRegistra
 import { CodingTools, createPowerShellTool } from "@earendil-works/pi-durable/tools";
 import { arr, bool, num, obj, opt, oneOf, str } from "@earendil-works/pi-schema";
 import { WorkerBotReplySignal } from "@sbot/runtime";
+import { truncatedToolCallRecoveryHook } from "./truncationRecovery.ts";
 import type { CoreHost } from "./host.ts";
 import { workerBasePrompt } from "./prompts.ts";
 import { sharedBotPromptSections } from "./sharedPrompts.ts";
@@ -340,6 +341,7 @@ function botReload(host: CoreHost): ToolRegistration {
 export function createWorkerExtension(host: CoreHost, botId: string): Extension {
   return defineExtension({
     name: WORKER_EXTENSION_NAME,
+    hooks: [truncatedToolCallRecoveryHook()],
     sections: [
       section("sbot-worker-runtime", async (input) => {
         const botDir = host.botDirOf(botId);

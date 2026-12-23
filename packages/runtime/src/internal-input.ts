@@ -18,3 +18,11 @@ export function internalEventMarker(label: string, now: Date = new Date()): stri
 export function withInternalEventMarker(label: string, text: string): string {
   return `${internalEventMarker(label)}\n${text}`;
 }
+
+/** 输出被单次上限截断后自动续跑的内部提示标签 */
+export const TRUNCATED_CONTINUATION_LABEL = "输出截断重试";
+
+/** 判断用户输入文本是否为截断续跑的内部提示（不投影给用户） */
+export function isTruncatedContinuationText(text: string): boolean {
+  return text.startsWith(`${INTERNAL_EVENT_PREFIX}${TRUNCATED_CONTINUATION_LABEL} ·`);
+}

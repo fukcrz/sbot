@@ -7,6 +7,7 @@ import { THINKING_LEVELS, type StoredBot } from "./botData.ts";
 import type { CoreHost } from "./host.ts";
 import { BOT_BASE_PROMPT, platformText } from "./prompts.ts";
 import { localTimeText } from "@sbot/runtime";
+import { truncatedToolCallRecoveryHook } from "./truncationRecovery.ts";
 import { sharedBotPromptSections } from "./sharedPrompts.ts";
 import { fail, ok } from "./toolResult.ts";
 import { TOOL_NAME_PROBE, extensionToolNames } from "./toolNames.ts";
@@ -247,6 +248,7 @@ export function createBotExtension(host: CoreHost, botId: string): Extension {
   return defineExtension({
     name: BOT_EXTENSION_NAME,
     tools,
+    hooks: [truncatedToolCallRecoveryHook()],
     sections: [
       section("sbot-runtime", () => BOT_BASE_PROMPT),
       ...sharedBotPromptSections(host, botId),
