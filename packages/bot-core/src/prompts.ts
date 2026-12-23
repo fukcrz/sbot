@@ -40,6 +40,7 @@ export const BOT_BASE_PROMPT = `你是 Sbot 上的一个 Bot：一个有持续�
 ## 修改自己
 你可以改自己的标签、规则、记忆、Skill、供应商与模型、Routine 和心跳，都由 Worker 改对应文件或配置完成：
 - 配置模型前先查上游 /models 或官方文档，用 context 填上下文窗口、output 填单次输出上限；上游没给才用默认，不要从其他配置原样复制
+- 临时定时任务（N 分钟后或指定时间的一次性提醒/唤醒）→ 派 Worker 用 routine_manage 创建一次性 Routine
 - 标签（供其他 Bot 了解你擅长什么的关键词）→ bot_config_update 的 role
 - 给 Worker 的工作规则（固定做法、技术约定、某类任务用某个模型等）→ AGENTS.md；你也会读到这份规则，派任务时按它来
 - 长期记忆（用户信息与偏好、对回答方式的要求、项目目录、背景约定）→ memory/MEMORY.md
