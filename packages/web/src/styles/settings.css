@@ -97,7 +97,7 @@ body[data-images="大图"] .gallery {
 }
 body {
   zoom: var(--scale, 1);
-  height: calc(100dvh / var(--scale, 1));
+  height: calc(var(--app-height, 100dvh) / var(--scale, 1));
 }
 #settingsModal[open] {
   max-width: calc(100vw / var(--scale, 1));

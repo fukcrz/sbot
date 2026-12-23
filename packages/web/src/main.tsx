@@ -7,6 +7,9 @@ import "./styles/usage.css";
 import "./styles/avatar.css";
 import "./styles/selection.css";
 import "./styles/desktop.css";
+import { installViewportFit } from "./lib/viewport";
+
+installViewportFit();
 
 if (window.sbotDesktop?.customTitlebar) {
   document.documentElement.classList.add("desktopTitlebar");

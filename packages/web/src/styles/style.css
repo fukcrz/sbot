@@ -47,7 +47,12 @@
 }
 body {
   margin: 0;
-  height: 100dvh;
+  /* 钉到 visual viewport：键盘弹出时布局视口不变，不跟随会把标题栏顶出可视区 */
+  position: fixed;
+  left: 0;
+  right: 0;
+  top: calc(var(--app-top, 0px) / var(--scale, 1));
+  height: calc(var(--app-height, 100dvh) / var(--scale, 1));
   display: flex;
   overflow: hidden;
 }
@@ -2356,6 +2361,13 @@ footer {
     bottom: max(10px, env(safe-area-inset-bottom));
     padding: 9px;
     border-radius: 20px;
+  }
+  /* 键盘弹出时底部安全区被键盘盖住（iOS 仍报 34px），输入框直接贴键盘 */
+  body:has(#prompt:focus) #composer {
+    bottom: 10px;
+  }
+  body:has(#prompt:focus) .jumpWrap {
+    bottom: calc(var(--composerSpace, 0px) + 22px);
   }
   header {
     padding: 0 9px;

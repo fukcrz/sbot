@@ -277,6 +277,18 @@ export function useChatScroll(
     return () => observer.disconnect();
   }, [bot?.id]);
 
+  // 消息区高度变化（键盘弹出/收起、窗口缩放）时，贴底状态继续保持贴底
+  useEffect(() => {
+    const log = logRef.current;
+    if (!log) return;
+    const observer = new ResizeObserver(() => {
+      if (nearBottom.current && !smooth.current)
+        log.scrollTop = log.scrollHeight;
+    });
+    observer.observe(log);
+    return () => observer.disconnect();
+  }, [bot?.id]);
+
   const onScroll = (e: UIEvent<HTMLDivElement>) => {
     const el = e.currentTarget;
     const near =
