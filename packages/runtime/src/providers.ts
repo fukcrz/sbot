@@ -38,6 +38,18 @@ const MODEL_LIST_TIMEOUT_MS = 10_000;
 const VERSIONED_PATH = /\/v\d+(?:beta\d*)?$/u;
 const rowName = (value: unknown, id: string): string | undefined =>
   typeof value === "string" && value !== id ? value : undefined;
+const positiveInt = (value: unknown): number | undefined =>
+  typeof value === "number" && Number.isInteger(value) && value > 0 ? value : undefined;
+/** 上游模型行中的上下文窗口与单次输出上限（兼容常见字段命名） */
+const rowLimits = (row: Record<string, unknown>): { contextWindow?: number; maxTokens?: number } => {
+  const limit = row.limit && typeof row.limit === "object" ? (row.limit as Record<string, unknown>) : undefined;
+  const contextWindow = positiveInt(limit?.context) ?? positiveInt(row.context_length) ?? positiveInt(row.inputTokenLimit);
+  const maxTokens = positiveInt(limit?.output) ?? positiveInt(row.max_output_tokens) ?? positiveInt(row.outputTokenLimit);
+  return {
+    ...(contextWindow !== undefined ? { contextWindow } : {}),
+    ...(maxTokens !== undefined ? { maxTokens } : {}),
+  };
+};
 
 /** 供应商协议在“获取模型列表”上的差异（版本后缀、列表路径、认证头与响应形状）。 */
 interface ModelListSpec {
@@ -49,8 +61,8 @@ interface ModelListSpec {
   setAuthHeaders(headers: Headers, apiKey: string): void;
   /** 从响应体取模型行 */
   rowsOf(body: unknown): unknown[];
-  /** 解析一行：id 与显示名（id 为空串表示无效行） */
-  parseRow(row: Record<string, unknown>): { id: string; name?: string };
+  /** 解析一行：id、显示名与上下限（id 为空串表示无效行） */
+  parseRow(row: Record<string, unknown>): { id: string; name?: string; contextWindow?: number; maxTokens?: number };
 }
 
 const OPENAI_MODEL_LIST: ModelListSpec = {
@@ -62,7 +74,7 @@ const OPENAI_MODEL_LIST: ModelListSpec = {
       : [],
   parseRow: (row) => {
     const id = typeof row.id === "string" ? row.id : "";
-    return { id };
+    return { id, ...rowLimits(row) };
   },
 };
 
@@ -77,7 +89,7 @@ const MODEL_LIST_SPECS: Record<string, ModelListSpec> = {
     rowsOf: OPENAI_MODEL_LIST.rowsOf,
     parseRow: (row) => {
       const id = typeof row.id === "string" ? row.id : "";
-      return { id, ...(rowName(row.display_name, id) ? { name: rowName(row.display_name, id) } : {}) };
+      return { id, ...(rowName(row.display_name, id) ? { name: rowName(row.display_name, id) } : {}), ...rowLimits(row) };
     },
   },
   "google-generative-ai": {
@@ -91,7 +103,7 @@ const MODEL_LIST_SPECS: Record<string, ModelListSpec> = {
     parseRow: (row) => {
       const rawId = typeof row.name === "string" ? row.name : "";
       const id = rawId.replace(/^models\//u, "");
-      return { id, ...(rowName(row.displayName, id) ? { name: rowName(row.displayName, id) } : {}) };
+      return { id, ...(rowName(row.displayName, id) ? { name: rowName(row.displayName, id) } : {}), ...rowLimits(row) };
     },
   },
 };
@@ -249,7 +261,7 @@ export class ProviderManager {
     return this.loginStates.get(providerId) ?? "idle";
   }
 
-  async fetchProviderModels(providerId: string): Promise<Array<{ id: string; name?: string }>> {
+  async fetchProviderModels(providerId: string): Promise<Array<{ id: string; name?: string; contextWindow?: number; maxTokens?: number }>> {
     const input = this.getInput(providerId);
     if (!input) throw new Error(`供应商不存在：${providerId}`);
     if (input.authMethod === "api_key" && !input.apiKey.trim()) {
@@ -280,13 +292,13 @@ export class ProviderManager {
       const response = await fetch(`${base}${spec.listPath}`, { headers, signal: controller.signal });
       if (!response.ok) throw new Error(`模型列表接口返回 ${response.status}`);
       const body: unknown = await response.json();
-      const models = new Map<string, string | undefined>();
+      const models = new Map<string, { id: string; name?: string; contextWindow?: number; maxTokens?: number }>();
       for (const row of spec.rowsOf(body)) {
         if (!row || typeof row !== "object") continue;
         const parsed = spec.parseRow(row as Record<string, unknown>);
-        if (parsed.id) models.set(parsed.id, parsed.name);
+        if (parsed.id) models.set(parsed.id, parsed);
       }
-      return [...models].map(([id, name]) => ({ id, ...(name ? { name } : {}) })).sort((a, b) => a.id.localeCompare(b.id));
+      return [...models.values()].sort((a, b) => a.id.localeCompare(b.id));
     } catch (error) {
       if (error instanceof Error && error.name === "AbortError") throw new Error("获取模型列表超时");
       if (error instanceof Error && error.message.startsWith("模型列表接口返回 ")) throw error;

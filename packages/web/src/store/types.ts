@@ -213,7 +213,7 @@ export interface AppState {
   // definitions
   saveDefinition: (key: "rules", value: string) => Promise<void>;
   saveProvider: (fields: ProviderDraft) => Promise<ProviderView | undefined>;
-  fetchProviderModels: (providerId: string) => Promise<Array<{ id: string; name?: string }>>;
+  fetchProviderModels: (providerId: string) => Promise<Array<{ id: string; name?: string; contextWindow?: number; maxTokens?: number }>>;
   updateProvider: (
     providerId: string,
     fields: ProviderEditFields,

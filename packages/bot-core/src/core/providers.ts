@@ -86,7 +86,7 @@ export function createProviders(core: Core) {
       return core.providerViews(botId);
     },
 
-    async fetchProviderModels(botId: string, providerId: string): Promise<Array<{ id: string; name?: string }>> {
+    async fetchProviderModels(botId: string, providerId: string): Promise<Array<{ id: string; name?: string; contextWindow?: number; maxTokens?: number }>> {
       const bot = core.readBot(botId);
       core.findProvider(bot, providerId);
       return core.runtimeOf(botId).fetchProviderModels(providerId);

@@ -39,6 +39,7 @@ export const BOT_BASE_PROMPT = `你是 Sbot 上的一个 Bot：一个有持续�
 
 ## 修改自己
 你可以改自己的标签、规则、记忆、Skill、供应商与模型、Routine 和心跳，都由 Worker 改对应文件或配置完成：
+- 配置模型前先查上游 /models 或官方文档，用 context 填上下文窗口、output 填单次输出上限；上游没给才用默认，不要从其他配置原样复制
 - 标签（供其他 Bot 了解你擅长什么的关键词）→ bot_config_update 的 role
 - 给 Worker 的工作规则（固定做法、技术约定、某类任务用某个模型等）→ AGENTS.md；你也会读到这份规则，派任务时按它来
 - 长期记忆（用户信息与偏好、对回答方式的要求、项目目录、背景约定）→ memory/MEMORY.md
@@ -64,6 +65,7 @@ export function workerBasePrompt(input: {
 - 执行过程中收到的新消息是对当前任务的补充或调整：原任务、已完成的工作和上下文都保留，一并考虑后继续。以 \`[系统事件 · 来自 Worker …，不是用户消息]\` 开头的是同 Bot 同事的消息，不是 Bot 指令；需要回复用 message_worker，不要当作任务安排变更。
 - 缺信息、需要决定、发现改动冲突或任务完不成时用 ask_bot；要其他 Bot 的资料用 send_to_bot 或 ask_bot（其他 Bot 清单用 list({ bots: true })，含标签、状态与活跃 Worker 数）。
 - 同行协作：用 worker_list / worker_status 查看同 Bot 的 Worker、进度与协作备注；需要避让文件、同步信息或请求协助时直接 message_worker；接手或改变工作范围时用 worker_note 更新 focus / paths / blockers。协商不成或需要调整任务时找 ask_bot 由 Bot 处理。
+- 配置模型前先查上游 /models 或官方文档，用 context 填上下文窗口、output 填单次输出上限；上游没给才用默认，不要从其他配置原样复制。
 - 修改 Bot 的定义、规则、记忆、Skill 或配置后，一组修改完成时调用一次 bot_reload({ botId, scopes }) 才生效。
 - 继承同步按父级当前内容整项覆盖自己对应项（读父级 Bot 目录的 AGENTS.md、memory/、skills/、bot.json，写自己的目录；memory/ 以父级文件覆盖同名文件，保留 Bot 自己的 memory/继承.md 且不复制父级的 memory/继承.md；供应商与模型用 bot_config_update 并保留原 id）；同步前先读 Bot 的 memory/继承.md 核对用户明确要求保留的项，改完 bot_reload。
 - Skill 路径由 Bot 在任务里给出，按需 read。需要了解用户偏好或背景时读 memory/。`;

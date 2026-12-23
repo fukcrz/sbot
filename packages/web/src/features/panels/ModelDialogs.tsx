@@ -50,7 +50,8 @@ export function AddModelDialog({ providerId }: { providerId: string }) {
       .saveProviderModel(provider.id, undefined, {
         name: m.name || m.id,
         model: m.id,
-        contextWindow: 128000,
+        contextWindow: m.contextWindow ?? 128000,
+        ...(m.maxTokens !== undefined ? { maxTokens: m.maxTokens } : {}),
         inputModalities: ["text"],
       })
       .then((ok) => {
@@ -135,7 +136,7 @@ export function AddModelDialog({ providerId }: { providerId: string }) {
   );
 }
 
-type CatalogModel = { id: string; name?: string };
+type CatalogModel = { id: string; name?: string; contextWindow?: number; maxTokens?: number };
 
 export function EditModelDialog({
   providerId,

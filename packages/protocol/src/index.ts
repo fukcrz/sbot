@@ -317,6 +317,8 @@ export interface ProviderModelInput {
 export interface FetchedProviderModel {
   id: string;
   name?: string;
+  contextWindow?: number;
+  maxTokens?: number;
 }
 
 export interface LoginStartResponse {
