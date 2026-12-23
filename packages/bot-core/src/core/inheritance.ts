@@ -5,20 +5,7 @@ import path from "node:path";
 import type { BotArchiveManifest, ImportArchiveOptions, ImportDefinitionResult, InheritanceView, ProviderDefinition, SaveInheritanceRequest } from "@sbot/protocol";
 import { compactionOf, readBotJson, writeBotJson, type StoredBot, type StoredProvider } from "../botData.ts";
 import { inheritItemsOf, MEMORY_KEY, providerKey, RULES_KEY, skillKey, type InheritItem } from "../inherit.ts";
-import {
-  badRequest,
-  copyDirRecursive,
-  ensureDir,
-  isDirectory,
-  isFile,
-  isSkillRuntimeData,
-  listFilesRecursive,
-  listSkillFiles,
-  logJson,
-  notFound,
-  resolveInside,
-  writeTextFileAtomic,
-} from "../util.ts";
+import { badRequest, copyDirRecursive, ensureDir, isDirectory, isFile, listFilesRecursive, logJson, notFound, resolveInside, writeTextFileAtomic } from "../util.ts";
 import type { Core } from "./types.ts";
 import { cloneProvider, mergeProviderInto, providerFromDefinition, providerToDefinition } from "./providerFields.ts";
 import { decodeBotArchive, encodeBotArchive, type BotArchive, type BotArchiveSkill } from "./archive.ts";
@@ -40,9 +27,9 @@ function stableJson(value: unknown): string {
   return `{${entries.map(([key, item]) => `${JSON.stringify(key)}:${stableJson(item)}`).join(",")}}`;
 }
 
-function dirStamp(dir: string, excludeFile?: string, listFiles = listFilesRecursive): string {
+function dirStamp(dir: string, excludeFile?: string): string {
   if (!isDirectory(dir)) return "absent";
-  const parts = listFiles(dir)
+  const parts = listFilesRecursive(dir)
     .filter((rel) => rel !== excludeFile)
     .sort()
     .map((rel) => `${rel}:${createHash("sha1").update(fs.readFileSync(path.join(dir, ...rel.split("/")))).digest("hex")}`);
@@ -67,10 +54,10 @@ function fallbackLabel(key: string): string {
 }
 
 /** 读取目录下全部文件为原始字节（压缩包按真实文件存放，不做文本/base64 区分） */
-function readDirFiles(dir: string, excludeFile?: string, listFiles = listFilesRecursive): Record<string, Uint8Array> {
+function readDirFiles(dir: string, excludeFile?: string): Record<string, Uint8Array> {
   const files: Record<string, Uint8Array> = {};
   if (!isDirectory(dir)) return files;
-  for (const rel of listFiles(dir)) {
+  for (const rel of listFilesRecursive(dir)) {
     if (rel === excludeFile) continue;
     files[rel] = new Uint8Array(fs.readFileSync(path.join(dir, ...rel.split("/"))));
   }
@@ -115,7 +102,7 @@ export function createInheritance(core: Core) {
     out[MEMORY_KEY] = dirStamp(path.join(dir, "memory"), INHERIT_MEMORY_FILE);
     for (const provider of bot.providers) out[providerKey(provider.id)] = providerStamp(provider);
     for (const { id, dir: skillDir } of core.findSkillDirs(path.join(dir, "skills"))) {
-      out[skillKey(id)] = dirStamp(skillDir, undefined, listSkillFiles);
+      out[skillKey(id)] = dirStamp(skillDir);
     }
     return out;
   };
@@ -442,7 +429,7 @@ export function createInheritance(core: Core) {
           if (!isFile(path.join(sourceSkill, "SKILL.md"))) continue;
           const destSkill = path.join(destDir, "skills", ...skillId.split("/"));
           fs.rmSync(destSkill, { recursive: true, force: true });
-          copyDirRecursive(sourceSkill, destSkill, isSkillRuntimeData);
+          copyDirRecursive(sourceSkill, destSkill);
         }
       }
     },
@@ -486,7 +473,7 @@ export function createInheritance(core: Core) {
         .filter(({ id }) => keys.includes(skillKey(id)))
         .map(({ id, dir: skillDir }) => ({
           ...core.skillMeta(skillDir, id),
-          files: readDirFiles(skillDir, undefined, listSkillFiles),
+          files: readDirFiles(skillDir),
         }));
       const manifest: BotArchiveManifest = {
         format: "sbot-bot-archive",

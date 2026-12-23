@@ -6,7 +6,7 @@ import type { BotSummary, MemoryFileView, ProviderView, RoutineView, SkillView }
 import { type StoredBot, type StoredProvider, compactionOf, questionTimeoutOf } from "../botData.ts";
 import type { DefinitionScope } from "../host.ts";
 import { parseSkillMeta } from "../skillMeta.ts";
-import { errMessage, isDirectory, isFile, listFilesRecursive, listSkillFiles, logJson } from "../util.ts";
+import { errMessage, isDirectory, isFile, listFilesRecursive, logJson } from "../util.ts";
 import { providerBaseFields } from "./providerFields.ts";
 import type { Core } from "./types.ts";
 
@@ -119,7 +119,7 @@ export function createViews(core: Core) {
       return core.skillDirsOf(botId).map(({ id, dir }) => {
         const meta = core.skillMeta(dir, id);
         const files: Record<string, string> = {};
-        for (const rel of listSkillFiles(dir)) {
+        for (const rel of listFilesRecursive(dir)) {
           const abs = path.join(dir, ...rel.split("/"));
           const buffer = fs.readFileSync(abs);
           const isBinary = buffer.includes(0);
