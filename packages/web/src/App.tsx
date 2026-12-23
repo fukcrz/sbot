@@ -10,6 +10,7 @@ import { Viewer } from "./features/viewer/Viewer";
 import { Toast } from "./components/Toast";
 import { ContextMenu } from "./features/sidebar/ContextMenu";
 import { WindowControls } from "./components/WindowControls";
+import { installMobileBack } from "./lib/mobileBack";
 
 export default function App() {
   const theme = useAppStore((s) => s.theme);
@@ -21,6 +22,8 @@ export default function App() {
   useEffect(() => {
     void useAppStore.getState().bootstrap();
   }, []);
+
+  useEffect(() => installMobileBack(), []);
 
   useEffect(() => {
     window.sbotDesktop?.onNotificationClick?.((botId) => {
