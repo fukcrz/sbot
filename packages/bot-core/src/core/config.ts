@@ -275,7 +275,7 @@ function setModelNote(bot: StoredBot, spec: string): string {
       });
       await core.runtimeOf(fromBotId).appendBotMessage({
         text: message,
-        wake: `回复 ${target.name}`,
+        wake: `发给 ${target.name}`,
         peer: { botId: toBotId, name: target.name },
         requestId: `peer-out:${sourceKey}`,
       });

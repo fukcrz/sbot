@@ -530,8 +530,11 @@ export function MessageItem({
   const chat = m.role !== "system";
   const wake = m.wake || "";
   const wakeInput = m.role === "system" && !!wake;
-  const peerWake =
-    wake || (m.peer ? (m.peer.direction === "in" ? `来自 ${m.peer.name} 的消息` : `回复 ${m.peer.name}`) : "");
+  const peerWake = m.peer
+    ? m.peer.direction === "in"
+      ? `来自 ${m.peer.name} 的消息`
+      : `发给 ${m.peer.name}`
+    : wake;
   const peerMessage = m.role === "bot" && !!peerWake;
   const pendingQuestion =
     m.role === "bot" && live && !!m.question && !m.question.answered && !m.question.expired;
