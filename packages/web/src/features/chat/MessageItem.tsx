@@ -1,8 +1,16 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type MouseEvent,
+  type PointerEvent,
+  type ReactNode,
+} from "react";
 import { Icon, type IconName } from "../../components/Icon";
 import { Avatar } from "../../components/Avatar";
 import { Markdown } from "./Markdown";
 import { formatDateTime, isTextFileName, plainText } from "../../lib/utils";
+import type { MessageMenuState } from "./useMessageInteractions";
 import type {
   Attachment,
   Bot,
@@ -28,6 +36,123 @@ function MessageTools({
       <button className="ib" title="复制" onClick={onCopy}>
         <Icon name="copy" />
       </button>
+    </div>
+  );
+}
+
+/** 消息操作浮层：移动端长按与桌面右键共用同一份菜单 */
+export function MessageMenu({
+  menu,
+  onCopy,
+  onReply,
+  onClose,
+}: {
+  menu: MessageMenuState;
+  onCopy: () => void;
+  onReply: () => void;
+  onClose: () => void;
+}) {
+  const popRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const pop = popRef.current;
+    if (!pop) return;
+    // 贴着消息摆放：优先放在下方，下方放不下且上方更宽裕时翻到上方；
+    // 上下边界取顶栏下沿与输入框上沿（输入框浮在消息区上），左右不超出视口
+    const place = () => {
+      const margin = 8;
+      const gap = 6;
+      const { left, top, bottom } = menu.anchor;
+      const width = pop.offsetWidth;
+      const height = pop.offsetHeight;
+      const header = document.querySelector("main > header");
+      const composer = document.getElementById("composer");
+      const topLimit = header ? header.getBoundingClientRect().bottom : 0;
+      const bottomLimit = composer
+        ? Math.min(
+            window.innerHeight,
+            composer.getBoundingClientRect().top,
+          )
+        : window.innerHeight;
+      const x = Math.max(
+        margin,
+        Math.min(left, window.innerWidth - width - margin),
+      );
+      const below = bottomLimit - bottom - gap - margin;
+      const above = top - gap - topLimit - margin;
+      const y =
+        height <= below || below >= above
+          ? Math.min(bottom + gap, bottomLimit - height - margin)
+          : Math.max(topLimit + margin, top - gap - height);
+      pop.style.left = `${x}px`;
+      pop.style.top = `${y}px`;
+    };
+    const close = () => pop.hidePopover();
+    const inside = (target: EventTarget | null) =>
+      target instanceof Node && (target === pop || pop.contains(target));
+    // 菜单位置固定，列表滚动或窗口变化时直接收起，避免与消息错位
+    const onScroll = (e: Event) => {
+      if (inside(e.target)) return;
+      onClose();
+    };
+    // 用 manual popover 自己管收起：auto 的光关闭会把「按在消息上、按住期间才弹出」的菜单
+    // 在手指抬起（pointerup）时立刻关掉
+    const onPointerDown = (e: Event) => {
+      if (!inside(e.target)) onClose();
+    };
+    // Esc 只收起菜单，不再往下触发「返回/关面板」
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.stopPropagation();
+      onClose();
+    };
+    pop.showPopover();
+    place();
+    window.addEventListener("scroll", onScroll, true);
+    window.addEventListener("resize", close);
+    document.addEventListener("pointerdown", onPointerDown, true);
+    document.addEventListener("keydown", onKeyDown, true);
+    return () => {
+      window.removeEventListener("scroll", onScroll, true);
+      window.removeEventListener("resize", close);
+      document.removeEventListener("pointerdown", onPointerDown, true);
+      document.removeEventListener("keydown", onKeyDown, true);
+      if (pop.matches(":popover-open")) pop.hidePopover();
+    };
+  }, [menu, onClose]);
+
+  return (
+    <div
+      ref={popRef}
+      className="msgMenu"
+      popover="manual"
+      aria-label="消息操作"
+      onToggle={(e) => {
+        if (e.newState !== "open") onClose();
+      }}
+    >
+      <button
+        type="button"
+        onClick={() => {
+          onCopy();
+          onClose();
+        }}
+      >
+        <Icon name="copy" />
+        <span>复制</span>
+      </button>
+      {menu.canReply && (
+        <button
+          type="button"
+          onClick={() => {
+            onReply();
+            onClose();
+          }}
+        >
+          <Icon name="reply" />
+          <span>引用回复</span>
+        </button>
+      )}
     </div>
   );
 }
@@ -368,11 +493,13 @@ export interface MessageItemProps {
   live: boolean;
   /** 等待出字时的状态文案，按真实状态推导 */
   thinkingLabel: string;
-  toolsOpen: boolean;
-  onPointerDown: () => void;
-  onPointerUp: () => void;
-  onPointerCancel: () => void;
-  onPointerMove: () => void;
+  /** 触屏长按中：禁用选字与系统长按呼出并给出按压反馈 */
+  pressing: boolean;
+  onPointerDown: (e: PointerEvent<HTMLElement>) => void;
+  onPointerUp: (e: PointerEvent<HTMLElement>) => void;
+  onPointerCancel: (e: PointerEvent<HTMLElement>) => void;
+  onPointerMove: (e: PointerEvent<HTMLElement>) => void;
+  onContextMenu: (e: MouseEvent<HTMLElement>) => void;
   onCopy: () => void;
   onReply: (() => void) | null;
   onOpenViewer: (items: PreviewItem[], index: number) => void;
@@ -387,11 +514,12 @@ export function MessageItem({
   bot,
   live,
   thinkingLabel,
-  toolsOpen,
+  pressing,
   onPointerDown,
   onPointerUp,
   onPointerCancel,
   onPointerMove,
+  onContextMenu,
   onCopy,
   onReply,
   onOpenViewer,
@@ -421,7 +549,7 @@ export function MessageItem({
           : m.role === "user"
             ? "out"
             : "in",
-        toolsOpen ? "toolsOpen" : "",
+        pressing ? "pressing" : "",
       ]
         .filter(Boolean)
         .join(" ")}
@@ -430,6 +558,7 @@ export function MessageItem({
       onPointerUp={onPointerUp}
       onPointerCancel={onPointerCancel}
       onPointerMove={onPointerMove}
+      onContextMenu={onContextMenu}
     >
       {m.wake && !wakeInput && !peerMessage && <div className="wake">{m.wake}</div>}
       {wakeInput ? (

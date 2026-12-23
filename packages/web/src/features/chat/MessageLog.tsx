@@ -1,10 +1,20 @@
-import { useEffect, useState, type RefObject, UIEvent } from "react";
+import {
+  useEffect,
+  useState,
+  type MouseEvent,
+  type PointerEvent,
+  type RefObject,
+  UIEvent,
+} from "react";
 import { currentServer, useAppStore } from "../../store/appStore";
 import { dayStamp } from "../../lib/utils";
 import { Avatar } from "../../components/Avatar";
 import { Icon } from "../../components/Icon";
-import { MessageItem, Thinking } from "./MessageItem";
-import { useMessageInteractions } from "./useMessageInteractions";
+import { MessageItem, MessageMenu, Thinking } from "./MessageItem";
+import {
+  canQuoteMessage,
+  useMessageInteractions,
+} from "./useMessageInteractions";
 import type { Bot, MessageView, PreviewItem, Server } from "../../types";
 
 export function MessageLog({
@@ -37,16 +47,19 @@ export function MessageLog({
     if (!ok) showToast("文件不存在");
   };
   const {
-    openToolsId,
+    pressingId,
+    menu,
+    closeMenu,
     copyMessage,
     quoteMessage,
-    startLongPress,
-    cancelLongPress,
-    onLogClick,
+    onPressStart,
+    onPressMove,
+    onPressStop,
+    onMessageContextMenu,
   } = useMessageInteractions(bot);
 
   return (
-    <div id="log" ref={logRef} onScroll={onScroll} onClick={onLogClick}>
+    <div id="log" ref={logRef} onScroll={onScroll}>
       <div id="messages">
         {bot?.hasMore && (
           <button
@@ -87,9 +100,11 @@ export function MessageLog({
             bot={bot}
             messages={messages}
             waiting={waiting}
-            openToolsId={openToolsId}
-            startLongPress={startLongPress}
-            cancelLongPress={cancelLongPress}
+            pressingId={pressingId}
+            onPressStart={onPressStart}
+            onPressMove={onPressMove}
+            onPressStop={onPressStop}
+            onContextMenu={onMessageContextMenu}
             copyMessage={copyMessage}
             quoteMessage={quoteMessage}
             openViewerItems={openViewer}
@@ -105,6 +120,15 @@ export function MessageLog({
           <div className="empty">还没有消息，发条消息吧</div>
         )}
       </div>
+      {menu && (
+        <MessageMenu
+          key={menu.message.id}
+          menu={menu}
+          onCopy={() => void copyMessage(menu.message)}
+          onReply={() => quoteMessage(menu.message)}
+          onClose={closeMenu}
+        />
+      )}
     </div>
   );
 }
@@ -113,9 +137,11 @@ function MessageList({
   bot,
   messages,
   waiting,
-  openToolsId,
-  startLongPress,
-  cancelLongPress,
+  pressingId,
+  onPressStart,
+  onPressMove,
+  onPressStop,
+  onContextMenu,
   copyMessage,
   quoteMessage,
   openViewerItems,
@@ -126,9 +152,11 @@ function MessageList({
   bot: Bot;
   messages: MessageView[];
   waiting: boolean;
-  openToolsId: string | null;
-  startLongPress: (message: MessageView) => void;
-  cancelLongPress: () => void;
+  pressingId: string | null;
+  onPressStart: (message: MessageView, e: PointerEvent<HTMLElement>) => void;
+  onPressMove: (e: PointerEvent<HTMLElement>) => void;
+  onPressStop: () => void;
+  onContextMenu: (message: MessageView, e: MouseEvent<HTMLElement>) => void;
   copyMessage: (message: MessageView) => void;
   quoteMessage: (message: MessageView) => void;
   openViewerItems: (items: PreviewItem[], index: number) => void;
@@ -146,10 +174,6 @@ function MessageList({
           i === messages.length - 1 &&
           (bot.status === "running" ||
             !!(m.question && !m.question.answered && !m.question.expired));
-        const replyable =
-          !m.streaming &&
-          !m.id.startsWith("stream:") &&
-          (!!m.text.trim() || !!m.attachments?.length);
         return (
           <MessageItem
             key={m.id || i}
@@ -158,13 +182,14 @@ function MessageList({
             bot={bot}
             live={live}
             thinkingLabel={waitingLabel(messages[messages.length - 1])}
-            toolsOpen={openToolsId === m.id}
-            onPointerDown={() => startLongPress(m)}
-            onPointerUp={cancelLongPress}
-            onPointerCancel={cancelLongPress}
-            onPointerMove={cancelLongPress}
+            pressing={pressingId === m.id}
+            onPointerDown={(e) => onPressStart(m, e)}
+            onPointerUp={onPressStop}
+            onPointerCancel={onPressStop}
+            onPointerMove={onPressMove}
+            onContextMenu={(e) => onContextMenu(m, e)}
             onCopy={() => copyMessage(m)}
-            onReply={replyable ? () => quoteMessage(m) : null}
+            onReply={canQuoteMessage(m) ? () => quoteMessage(m) : null}
             onOpenViewer={openViewerItems}
             onChooseAnswer={onChooseAnswer}
             canOpenFolder={canOpenFolder}

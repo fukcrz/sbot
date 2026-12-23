@@ -808,6 +808,12 @@ article[data-flash] .msgMedia {
     pointer-events: auto;
   }
 }
+/* 触屏没有 hover：行内按钮不显示、不占位，操作走长按菜单 */
+@media (hover: none) {
+  .tools {
+    display: none;
+  }
+}
 .tools .ib {
   width: 28px;
   height: 28px;
@@ -815,6 +821,64 @@ article[data-flash] .msgMedia {
 }
 .tools svg {
   width: 15px;
+}
+/* 触屏长按中：禁用系统长按呼出与选字，松手即恢复正文可选；轻微缩放给按压反馈 */
+article.pressing {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.bubble,
+.peerRow,
+.attachBlock {
+  transition: transform 0.12s ease;
+}
+article.pressing .bubble,
+article.pressing .peerRow,
+article.pressing .attachBlock {
+  transform: scale(0.97);
+}
+/* 消息操作浮层：移动端长按与桌面右键共用一份菜单（顶层 manual popover），样式对齐侧栏右键菜单 */
+.msgMenu {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  padding: 5px;
+  min-width: 140px;
+  border: 1px solid var(--stroke);
+  border-radius: 12px;
+  background: var(--card);
+  box-shadow: 0 12px 38px #0007;
+}
+.msgMenu:popover-open {
+  display: flex;
+  flex-direction: column;
+  animation: menuIn 0.12s ease-out;
+}
+.msgMenu button {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  min-height: 40px;
+  padding: 9px 10px;
+  border-radius: 8px;
+  font-size: 13px;
+  text-align: left;
+  white-space: nowrap;
+}
+.msgMenu button:active {
+  background: var(--hover);
+}
+@media (hover: hover) and (pointer: fine) {
+  .msgMenu button:hover {
+    background: var(--hover);
+  }
+}
+.msgMenu svg {
+  width: 16px;
+  height: 16px;
+  color: var(--muted);
 }
 .gallery {
   margin-top: 9px;
@@ -2286,33 +2350,6 @@ footer {
   .attachBlock::before {
     display: none;
   }
-  /* 触屏没有 hover：长按展开的操作直接排在消息下方，避免溢出屏幕 */
-  .tools,
-  .bubbleRow .tools,
-  .out .bubbleRow .tools,
-  .attachBlock .tools,
-  .out .attachBlock .tools {
-    position: static;
-    transform: none;
-    left: auto;
-    right: auto;
-    margin: 4px 0 0;
-    justify-content: flex-end;
-    gap: 4px;
-    opacity: 1;
-    pointer-events: auto;
-    display: none;
-  }
-  article.toolsOpen .bubbleRow .tools,
-  article.toolsOpen .attachBlock .tools {
-    display: flex;
-  }
-  .out article.toolsOpen .bubbleRow .tools,
-  .out.toolsOpen .bubbleRow .tools,
-  .out article.toolsOpen .attachBlock .tools,
-  .out.toolsOpen .attachBlock .tools {
-    justify-content: flex-end;
-  }
   #composer {
     width: calc(100% - 20px);
     bottom: max(10px, env(safe-area-inset-bottom));
@@ -2694,6 +2731,13 @@ footer {
   }
 }
 @media (prefers-reduced-motion: reduce) {
+  .msgMenu:popover-open,
+  .bubble,
+  .peerRow,
+  .attachBlock {
+    animation: none;
+    transition: none;
+  }
   .jumpBottom,
   .jumpDot {
     animation: none;

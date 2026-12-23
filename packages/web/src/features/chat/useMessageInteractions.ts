@@ -1,20 +1,67 @@
-import { useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type MouseEvent,
+  type PointerEvent,
+} from "react";
 import { useAppStore } from "../../store/appStore";
 import type { Bot, MessageView } from "../../types";
 
 /** 引用时保留在输入区的原文预览上限（字符） */
 const QUOTE_PREVIEW_MAX = 200;
-/** 触屏无 hover：长按多久展开消息操作（毫秒） */
+/** 触屏长按多久弹出消息菜单（毫秒） */
 const LONG_PRESS_MS = 500;
+/** 按住期间位移超过该距离（px）即视为滚动或拖选，取消长按 */
+const PRESS_SLOP = 10;
 
-/** 消息复制、引用、长按展开操作（触屏）；点日志空白处收起 */
+export interface MessageMenuAnchor {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+}
+
+export interface MessageMenuState {
+  message: MessageView;
+  /** 是否提供「引用回复」：流式中的消息只给「复制」 */
+  canReply: boolean;
+  /** 菜单贴着的位置（消息气泡或右键点） */
+  anchor: MessageMenuAnchor;
+}
+
+interface PressState {
+  element: HTMLElement;
+  timer: ReturnType<typeof setTimeout>;
+  x: number;
+  y: number;
+}
+
+function hasBody(message: MessageView) {
+  return !!message.text.trim() || (message.attachments?.length ?? 0) > 0;
+}
+
+/** 系统消息与无文字无附件的消息不提供操作 */
+function operationable(message: MessageView) {
+  return message.role !== "system" && hasBody(message);
+}
+
+/** 消息能否引用：流式输出的原文还会变，只允许复制 */
+export function canQuoteMessage(message: MessageView) {
+  return !message.streaming && !message.id.startsWith("stream:") && hasBody(message);
+}
+
+/** 消息复制、引用、长按/右键浮层菜单 */
 export function useMessageInteractions(bot: Bot | null) {
   const showToast = useAppStore((s) => s.showToast);
   const setBotQuote = useAppStore((s) => s.setBotQuote);
 
-  const [openToolsId, setOpenToolsId] = useState<string | null>(null);
-  const longPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const longPressed = useRef(false);
+  const [pressingId, setPressingId] = useState<string | null>(null);
+  const [menu, setMenu] = useState<MessageMenuState | null>(null);
+  const press = useRef<PressState | null>(null);
+  /** 长按触发后，抬手产生的那一次 click 要拦掉：只拦被按的那条消息内的点击 */
+  const suppressClickOn = useRef<Element | null>(null);
 
   const copyMessage = async (message: MessageView) => {
     const text =
@@ -62,35 +109,111 @@ export function useMessageInteractions(bot: Bot | null) {
     });
   };
 
-  const startLongPress = (message: MessageView) => {
-    if (message.role === "system") return;
-    if (!message.text.trim() && !(message.attachments?.length ?? 0)) return;
-    longPressed.current = false;
-    longPressTimer.current = setTimeout(() => {
-      longPressed.current = true;
-      setOpenToolsId(message.id);
+  const closeMenu = useCallback(() => setMenu(null), []);
+
+  const openMenu = (message: MessageView, anchor: MessageMenuAnchor) => {
+    setMenu({ message, canReply: canQuoteMessage(message), anchor });
+  };
+
+  const stopPress = () => {
+    if (press.current) clearTimeout(press.current.timer);
+    press.current = null;
+    setPressingId(null);
+  };
+
+  const onPressStart = (message: MessageView, e: PointerEvent<HTMLElement>) => {
+    // 新手势开始，清掉上一次没被消耗的点击拦截标记
+    suppressClickOn.current = null;
+    stopPress();
+    // 鼠标不做长按（桌面走右键菜单）
+    if (e.pointerType === "mouse" || e.button !== 0) return;
+    if (!operationable(message)) return;
+    const element = e.currentTarget;
+    const anchor = anchorOf(element, e.target);
+    setPressingId(message.id);
+    const timer = setTimeout(() => {
+      press.current = null;
+      suppressClickOn.current = element;
+      navigator.vibrate?.(10);
+      openMenu(message, anchor);
     }, LONG_PRESS_MS);
+    press.current = { element, timer, x: e.clientX, y: e.clientY };
   };
 
-  const cancelLongPress = () => {
-    if (longPressTimer.current) clearTimeout(longPressTimer.current);
-    longPressTimer.current = null;
+  const onPressMove = (e: PointerEvent<HTMLElement>) => {
+    const p = press.current;
+    if (!p) return;
+    if (
+      Math.abs(e.clientX - p.x) > PRESS_SLOP ||
+      Math.abs(e.clientY - p.y) > PRESS_SLOP
+    )
+      stopPress();
   };
 
-  const onLogClick = () => {
-    if (longPressed.current) {
-      longPressed.current = false;
-      return;
-    }
-    setOpenToolsId(null);
+  const onMessageContextMenu = (
+    message: MessageView,
+    e: MouseEvent<HTMLElement>,
+  ) => {
+    e.preventDefault();
+    // 触屏长按也会触发 contextmenu，由长按计时统一处理
+    if (press.current) return;
+    if (!operationable(message)) return;
+    const { clientX: x, clientY: y } = e;
+    openMenu(message, { left: x, right: x, top: y, bottom: y });
   };
+
+  useEffect(() => {
+    const onClick = (e: globalThis.MouseEvent) => {
+      const el = suppressClickOn.current;
+      if (!el) return;
+      if (!(e.target instanceof Node) || !el.contains(e.target)) return;
+      suppressClickOn.current = null;
+      e.preventDefault();
+      e.stopPropagation();
+    };
+    const onDown = () => {
+      suppressClickOn.current = null;
+    };
+    document.addEventListener("click", onClick, true);
+    document.addEventListener("pointerdown", onDown, true);
+    return () => {
+      document.removeEventListener("click", onClick, true);
+      document.removeEventListener("pointerdown", onDown, true);
+    };
+  }, []);
+
+  useEffect(() => {
+    // 列表滚动 / 窗口变化时取消进行中的长按
+    const onScroll = () => stopPress();
+    window.addEventListener("scroll", onScroll, true);
+    return () => {
+      window.removeEventListener("scroll", onScroll, true);
+      if (press.current) clearTimeout(press.current.timer);
+      press.current = null;
+    };
+  }, []);
 
   return {
-    openToolsId,
+    pressingId,
+    menu,
+    closeMenu,
     copyMessage,
     quoteMessage,
-    startLongPress,
-    cancelLongPress,
-    onLogClick,
+    onPressStart,
+    onPressMove,
+    onPressStop: stopPress,
+    onMessageContextMenu,
   };
+}
+
+/** 菜单贴着被按的那块内容（气泡 / 协作预览行 / 附件块）摆放，避开手指位置 */
+function anchorOf(article: Element, target: EventTarget | null): MessageMenuAnchor {
+  const block =
+    target instanceof Element
+      ? target.closest(".bubble, .peerRow, .attachBlock")
+      : null;
+  const anchor =
+    block && article.contains(block) ? block : article;
+  const r = anchor.getBoundingClientRect();
+  return { left: r.left, right: r.right, top: r.top, bottom: r.bottom };
 }
