@@ -133,6 +133,7 @@ function setModelNote(bot: StoredBot, spec: string): string {
           if (includes("skills")) core.emitDefinition(botId, "skills");
           refreshed.push("definitions");
         }
+        if (includes("config")) handle.runtime.configureQuestionTimeout(questionTimeoutOf(bot).minutes);
         if (includes("providers", "models", "config")) {
           await core.afterProvidersChangedUnlocked(botId);
           refreshed.push("providers/models");
@@ -186,6 +187,7 @@ function setModelNote(bot: StoredBot, spec: string): string {
         }
         const questionTimeoutChanged = JSON.stringify(questionTimeoutOf(bot)) !== questionTimeoutBefore;
         writeBotJson(core.botDirOf(botId), bot);
+        if (patch.questionTimeout) core.handles.get(botId)?.runtime.configureQuestionTimeout(questionTimeoutOf(bot).minutes);
         const providersTouched = !!(patch.provider || patch.providerModel || patch.deleteProviderModel || patch.deleteProvider);
         if (providersTouched) await core.afterProvidersChangedUnlocked(botId);
         else await core.applyRootConfig(botId);

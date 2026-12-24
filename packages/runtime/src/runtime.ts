@@ -153,7 +153,7 @@ export class Runtime implements BotRuntime {
   private graph: TaskGraph = { tasks: {} };
   private workerAnchorTask: ReturnType<typeof createWorkerAnchorTask>;
   private questionTimeoutTask: ReturnType<typeof createQuestionTimeoutTask>;
-  private questionTimeoutMinutes = 30;
+  private questionTimeoutMinutes = 10;
   /** messageId → 超时任务 id */
   private questionTasks = new Map<string, string>();
   private trackedTaskDefs = new Map<string, Task<never, never, never, never>>();
@@ -270,16 +270,21 @@ export class Runtime implements BotRuntime {
     if (Number.isFinite(minutes) && minutes > 0) this.questionTimeoutMinutes = minutes;
   }
 
+  /** 旧版本可能在写入过期标记后、任务结算前中断；恢复的任务也不能补发。 */
+  private questionReminderHandled(entries: readonly EntryRecord[], id: string): boolean {
+    return entries.some((entry) =>
+      (entry.kind === QuestionTimeoutNudgeAdmittedEntry.kind || entry.kind === ExpiredEntry.kind) &&
+      entryData<{ messageId?: string }>(entry)?.messageId === id,
+    );
+  }
+
   /** 提问状态：已回答、已送达提醒或仍待回答（重读 transcript，供超时任务判定） */
   private async questionStateOf(messageId: string): Promise<"answered" | "nudged" | "open"> {
     const entries = await this.allRootEntries();
     const id = this.questionIdOf(entries, messageId);
     if (!id) return "nudged";
     if (answerMapOf(entries).has(id)) return "answered";
-    const admitted = entries.some(
-      (entry) => entry.kind === QuestionTimeoutNudgeAdmittedEntry.kind && entryData<{ messageId?: string }>(entry)?.messageId === id,
-    );
-    return admitted ? "nudged" : "open";
+    return this.questionReminderHandled(entries, id) ? "nudged" : "open";
   }
 
   /** 按字符串或数字形式在 transcript 中找到提问 entry 的真实 id */
@@ -299,10 +304,7 @@ export class Runtime implements BotRuntime {
     const id = this.questionIdOf(entries, messageId);
     if (!id) return;
     const requestId = `question-timeout:${id}`;
-    const admitted = entries.some(
-      (entry) => entry.kind === QuestionTimeoutNudgeAdmittedEntry.kind && entryData<{ messageId?: string }>(entry)?.messageId === id,
-    );
-    if (admitted) return;
+    if (answerMapOf(entries).has(id) || this.questionReminderHandled(entries, id)) return;
     const created = entries.some(
       (entry) => entry.kind === QuestionTimeoutNudgeEntry.kind && entryData<{ messageId?: string }>(entry)?.messageId === id,
     );

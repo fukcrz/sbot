@@ -125,7 +125,7 @@ export interface OpenBotRuntimeOptions {
   enqueueWorkerReport?: import("./worker-task.ts").WorkerReportEnqueue;
   /** 上下文压缩触发阈值（tokens）：Bot 主会话与 Worker 会话分别配置；未提供时使用默认值 500K / 300K */
   compaction?: { botTokens: number; workerTokens: number };
-  /** 结构化提问超时分钟数；未提供时使用默认值 30 */
+  /** 结构化提问超时分钟数；未提供时使用默认值 10 */
   questionTimeout?: number;
 }
 
