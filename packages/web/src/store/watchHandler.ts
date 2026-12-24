@@ -178,8 +178,12 @@ export function createWatchEventHandler(set: StoreSet, get: StoreGet) {
     if (event.type === "definition.changed") {
       void reloadScope(serverId, event.botId, event.scope);
     }
+    // 工具调用前的进度说明（interim）照常展示，但只有该轮的最终回复才触发通知，避免一次任务多次提醒。
     const notification =
-      event.type === "message.done" && event.message.role === "bot" && !isPeerBotMessage(event.message)
+      event.type === "message.done" &&
+      event.message.role === "bot" &&
+      !isPeerBotMessage(event.message) &&
+      !event.message.interim
         ? { message: event.message, botId: event.botId, failure: false }
         : event.type === "message.append" &&
             event.message.role === "system" &&

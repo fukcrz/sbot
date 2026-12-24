@@ -113,6 +113,38 @@ export function extractText(content: unknown): string {
 /** 仅在整条模型回复是占位语时静默；流式阶段暂存可能匹配的前缀。 */
 export const NO_OUTPUT_MARKERS = ["（本轮无输出）", "(本轮无输出)"];
 
+/** 整条回复只有一对括号包裹的旁白时，括号内允许的最大字数（超过视为有正文内容）。 */
+export const PLACEHOLDER_ASIDE_MAX_CHARS = 20;
+
+/** 整条回复只有一对括号包裹的短旁白（单行、无嵌套括号） */
+const ASIDE_ONLY = /^[（(][^（）()\n]*[）)]$/;
+
+/**
+ * 模型直接回复是否只是占位/旁白（「（本轮无输出）」、「（等待结论。）」这类）：
+ * 这类整条回复没有正文，不投影为 Bot 消息。
+ */
+export function isPlaceholderOnlyText(text: string): boolean {
+  const trimmed = text.trim();
+  if (!trimmed) return true;
+  if (NO_OUTPUT_MARKERS.includes(trimmed)) return true;
+  if (!ASIDE_ONLY.test(trimmed)) return false;
+  const inner = trimmed.slice(1, -1).trim();
+  return inner.length > 0 && inner.length <= PLACEHOLDER_ASIDE_MAX_CHARS;
+}
+
+/**
+ * 流式阶段是否还不能确定这是可见正文：可能长成占位语或括号旁白的部分先暂存，
+ * 确定不是占位（出现正文、或括号已闭合且超出旁白字数）再放出。
+ */
+export function mayBePlaceholderText(text: string): boolean {
+  const trimmed = text.trim();
+  if (!trimmed) return true;
+  if (NO_OUTPUT_MARKERS.some((marker) => marker.startsWith(trimmed))) return true;
+  if (isPlaceholderOnlyText(trimmed)) return true;
+  // 以括号开头但括号还没闭合：可能整条是旁白，等闭合或出现正文再判定。
+  return /^[（(]/.test(trimmed) && !/[）)]/.test(trimmed);
+}
+
 /** 从一条 assistant 消息（模型输出）中取文本内容 */
 export function extractAssistantText(message: unknown): string {
   if (!message || typeof message !== "object") return "";
@@ -296,8 +328,8 @@ export function projectEntry(
       // Bot 的文字输出在用户轮次面向用户：不仅最终回复，工具调用前的进度说明也投影为 Bot 消息；失败/中止的输出不投影。
       if (stopReason === "error" || stopReason === "aborted") return null;
       const text = extractText(msg.content);
-      const trimmed = text.trim();
-      if (!trimmed || NO_OUTPUT_MARKERS.includes(trimmed)) return null;
+      // 占位语与整条只有括号短旁白的回复（「（等待结论。）」）不投影，避免内容为空的气泡留在聊天里。
+      if (isPlaceholderOnlyText(text)) return null;
       return {
         id,
         time: isoFrom(msg.timestamp),
@@ -305,6 +337,7 @@ export function projectEntry(
         kind: "message",
         text,
         ...(stopReason === "length" ? { truncated: true } : {}),
+        ...(stopReason === "toolUse" ? { interim: true } : {}),
       };
     }
     case InternalInputEntry.kind:

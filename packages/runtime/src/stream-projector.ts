@@ -7,10 +7,10 @@ import { ENTRY_KIND, LIVE_DOC_KEY } from "./kinds.ts";
 import {
   AnswerEntry,
   ExpiredEntry,
-  NO_OUTPUT_MARKERS,
   RunSourceTracker,
   entryData,
   extractAssistantText,
+  mayBePlaceholderText,
   projectEntry,
 } from "./entries.ts";
 import { redact, type Logger } from "./log.ts";
@@ -133,9 +133,8 @@ export class StreamProjector {
     const stream = (this.streaming ??= { pendingId: `stream:${rootId}`, text: "", published: false });
     stream.text += delta;
     if (!stream.published) {
-      // 增量和 live 快照共用此缓冲，避免在最终判定之前闪出占位语。
-      const prefix = stream.text.trim();
-      if (!prefix || NO_OUTPUT_MARKERS.some((marker) => marker.startsWith(prefix))) return;
+      // 增量和 live 快照共用此缓冲，避免在最终判定之前闪出占位语或括号旁白。
+      if (mayBePlaceholderText(stream.text)) return;
       stream.published = true;
       this.host.emit({
         type: "message.append",

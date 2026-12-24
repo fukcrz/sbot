@@ -296,6 +296,8 @@ export interface MessageView {
   streaming?: boolean;
   /** 模型输出达到单次输出上限被截断 */
   truncated?: boolean;
+  /** 工具调用前的进度说明（本轮未结束）；照常展示，但不作为该轮最终回复触发通知 */
+  interim?: boolean;
   attachments?: Attachment[];
   question?: {
     choices: string[];
