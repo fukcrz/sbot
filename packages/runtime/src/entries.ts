@@ -168,10 +168,12 @@ function isInputEntry(entry: EntryRecord): boolean {
 export class RunSourceTracker {
   private peer = 0;
   private user = 0;
+  private truncatedPeer = false;
 
   reset(): void {
     this.peer = 0;
     this.user = 0;
+    this.truncatedPeer = false;
   }
 
   peerOnly(): boolean {
@@ -181,6 +183,15 @@ export class RunSourceTracker {
   /** 观察一条 entry；assistant 返回该轮是否仅由 peer 来源输入触发 */
   observe(entry: EntryRecord): boolean {
     if (isInputEntry(entry)) {
+      // 预投影没有 model；真正进入该轮的输入由 admitted_user_input 记录。
+      if (entry.kind === UserMessageEntry.kind && !entry.model?.length && !inputPeerOriginOf(entry)) return false;
+      // onYield 追加的内部提示继续原轮次，不是新的用户输入。
+      if (entry.kind === ENTRY_KIND.user && isTruncatedContinuationText(extractText(firstModelMessage(entry)?.content))) {
+        if (this.truncatedPeer) this.peer += 1;
+        this.truncatedPeer = false;
+        return false;
+      }
+      this.truncatedPeer = false;
       if (inputPeerOriginOf(entry)) this.peer += 1;
       else this.user += 1;
       return false;
@@ -192,7 +203,10 @@ export class RunSourceTracker {
     if (entry.kind === ENTRY_KIND.assistant) {
       const peerOnly = this.peerOnly();
       const stopReason = firstModelMessage(entry)?.stopReason ?? "stop";
-      if (stopReason !== "toolUse") this.reset();
+      if (stopReason !== "toolUse") {
+        this.reset();
+        this.truncatedPeer = peerOnly && stopReason === "length";
+      }
       return peerOnly;
     }
     return false;
