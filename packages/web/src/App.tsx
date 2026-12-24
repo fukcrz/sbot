@@ -31,6 +31,16 @@ export default function App() {
     });
   }, []);
 
+  // 桌面端下载中断或外链没能交给系统浏览器：只留主进程日志的话用户看不到任何反馈
+  useEffect(() => {
+    window.sbotDesktop?.onDownloadFailed?.(({ filename }) => {
+      useAppStore.getState().showToast(filename ? `保存失败：${filename}` : "保存失败");
+    });
+    window.sbotDesktop?.onOpenExternalFailed?.(() => {
+      useAppStore.getState().showToast("打开失败");
+    });
+  }, []);
+
   useEffect(() => {
     const media = matchMedia("(prefers-color-scheme: light)");
     const paint = () => {

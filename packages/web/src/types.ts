@@ -235,6 +235,10 @@ export interface DesktopBridge {
   showItemInFolder?: (path: string) => Promise<boolean>;
   /** 把 PNG 字节写入系统剪贴板；失败返回 false */
   writeImage?: (png: Uint8Array) => Promise<boolean>;
+  /** 桌面端下载被中断（磁盘/权限等，用户取消不算）时回调，用于提示保存失败 */
+  onDownloadFailed?: (callback: (payload: { filename?: string }) => void) => void;
+  /** 主进程未能把外链交给系统浏览器时回调，用于提示打开失败 */
+  onOpenExternalFailed?: (callback: (payload: { url?: string }) => void) => void;
   updateGetState?: () => Promise<DesktopUpdateState>;
   updateShow?: () => Promise<void>;
   onUpdateStatus?: (callback: (state: DesktopUpdateState) => void) => void;

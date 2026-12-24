@@ -37,6 +37,21 @@ function extensionIn(text: string): string {
   return m ? m[1].toLowerCase() : "";
 }
 
+/** 真实响应类型 → 保存后缀：附件 URL 末段往往是文件 id，不能再固定当 png */
+const MIME_EXTENSIONS: Record<string, string> = {
+  "image/png": "png",
+  "image/jpeg": "jpg",
+  "image/gif": "gif",
+  "image/webp": "webp",
+  "image/bmp": "bmp",
+  "image/svg+xml": "svg",
+  "image/x-icon": "ico",
+};
+
+function mimeExtension(type: string): string {
+  return MIME_EXTENSIONS[type.split(";")[0]!.trim().toLowerCase()] ?? "";
+}
+
 function urlBaseName(url: string): string {
   try {
     const pathname = decodeURIComponent(new URL(url, location.href).pathname);
@@ -46,13 +61,14 @@ function urlBaseName(url: string): string {
   }
 }
 
-/** 保存用的文件名：优先附件名，缺省取 URL 末段；没有扩展名时按 URL 末段的扩展名，再不行用 png */
-export function imageFileName(image: ImageTarget): string {
+/** 保存用的文件名：优先附件名，缺省取 URL 末段；没有扩展名时按 URL 末段扩展名，再按真实 MIME，最后才用 png */
+export function imageFileName(image: ImageTarget, mime = ""): string {
   const base = urlBaseName(image.url);
   const raw = (image.name || "").trim() || base;
-  const ext = extensionIn(raw) || extensionIn(base) || "png";
-  if (!raw) return `图片.${ext}`;
-  return extensionIn(raw) ? raw : `${raw}.${ext}`;
+  if (!raw) return `图片.${mimeExtension(mime) || "png"}`;
+  if (extensionIn(raw)) return raw;
+  const ext = extensionIn(base) || mimeExtension(mime) || "png";
+  return `${raw}.${ext}`;
 }
 
 /**
@@ -79,7 +95,7 @@ export async function saveImage(image: ImageTarget): Promise<void> {
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = imageFileName(image);
+  a.download = imageFileName(image, blob.type);
   document.body.append(a);
   a.click();
   a.remove();

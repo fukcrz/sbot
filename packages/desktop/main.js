@@ -65,6 +65,16 @@ function logDesktop(msg, extra = {}) {
   }
 }
 
+/** 把外链交给系统浏览器；失败时记日志并通知主窗口，否则点了没有任何反馈 */
+function openInSystemBrowser(url) {
+  void shell.openExternal(url).catch((error) => {
+    logDesktop("shell.open_external_failed", { url, error: String(error?.stack || error) });
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send("shell:open-failed", { url });
+    }
+  });
+}
+
 async function isHealthy() {
   try {
     const res = await fetch(`${baseUrl}/api/health`, { signal: AbortSignal.timeout(1500) });
@@ -314,7 +324,7 @@ function createWindow({ show = true } = {}) {
   });
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     if (url.startsWith("http://") || url.startsWith("https://")) {
-      void shell.openExternal(url);
+      openInSystemBrowser(url);
     }
     return { action: "deny" };
   });
@@ -327,7 +337,7 @@ function createWindow({ show = true } = {}) {
     }
     if (!sameOrigin) {
       event.preventDefault();
-      if (/^https?:\/\//i.test(url)) void shell.openExternal(url);
+      if (/^https?:\/\//i.test(url)) openInSystemBrowser(url);
     }
   });
   mainWindow.webContents.on("did-fail-load", (_event, code, description, url) => {
@@ -587,6 +597,10 @@ function setupDownloads() {
     }
     item.once("done", (_doneEvent, state) => {
       logDesktop("download.done", { filename, state, savePath: item.getSavePath() });
+      // 用户主动取消不算失败；被中断（磁盘/权限等）时告知渲染层，不只留日志
+      if (state === "interrupted" && mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send("download:failed", { filename });
+      }
     });
   });
 }
