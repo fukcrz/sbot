@@ -1,7 +1,7 @@
 import { Icon } from "../../components/Icon";
 import { DialogShell } from "../../components/DialogShell";
 import { currentBot, useAppStore } from "../../store/appStore";
-import { modelLabel, providerLabel, usableModels } from "../../lib/utils";
+import { modelLabel, usableModels } from "../../lib/utils";
 import { authLabel } from "./providerAuth";
 import { levels } from "./shared";
 
@@ -37,8 +37,8 @@ export function ModelsPanel() {
               <span className="modelGlyph">
                 <Icon name="plug" />
               </span>
-              <span className="grow modelLabel">
-                {providerLabel(provider)}
+              <span className="grow">
+                {provider.name}
                 <small>
                   {authLabel(provider)} · {provider.models.length} 个模型
                 </small>
@@ -61,8 +61,8 @@ export function ModelsPanel() {
                 <span className="modelGlyph">
                   <Icon name="cpu" />
                 </span>
-                <span className="grow modelLabel">
-                  {modelLabel(model, providerLabel(provider))}
+                <span className="grow">
+                  {modelLabel(model, provider.name)}
                   <small>{model.model || "未设置模型 ID"}</small>
                 </span>
                 <Icon name="chevron-right" />
@@ -92,7 +92,7 @@ export function ChooseModelDialog() {
   const selected = bot.modelRef;
   const models = usableModels(bot.providers).map(
     ({ provider, model }) =>
-      ["model:" + model.id, modelLabel(model, providerLabel(provider))] as [
+      ["model:" + model.id, modelLabel(model, provider.name)] as [
         string,
         string,
       ],
@@ -111,7 +111,7 @@ export function ChooseModelDialog() {
               data-model-ref={id}
               onClick={() => void state.setBotModelRef(id)}
             >
-              <strong className="modelLabel">{name}</strong>
+              <strong>{name}</strong>
               {selected === id && <Icon name="check" />}
             </button>
           ))}
