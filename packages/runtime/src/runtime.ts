@@ -951,11 +951,19 @@ export class Runtime implements BotRuntime {
     const entries = await this.allRootEntries();
     const id = this.questionIdOf(entries, messageId);
     if (!id) throw new Error(`提问消息不存在：${messageId}`);
-    if (answerMapOf(entries).has(id)) return;
-    await root.commit(
-      (tx) => tx.appendEntry(AnswerEntry, root.id, { data: { messageId: id, choice, time: Date.now() } }),
-      ROOT,
-    );
+    // 同一提问可能从多个客户端同时作答；与写入串行查重，只有首次回答负责提交。
+    const accepted = await root.commit(async (tx) => {
+      let cursor: Cursor | undefined;
+      do {
+        const page = await tx.scanEntries({ conversationId: root.id, order: "descending" }, 500, cursor);
+        if (answerMapOf(page.items).has(id)) return false;
+        if (page.items.some((entry) => String(entry.id) === id)) break;
+        cursor = page.next;
+      } while (cursor);
+      await tx.appendEntry(AnswerEntry, root.id, { data: { messageId: id, choice, time: Date.now() } });
+      return true;
+    }, ROOT);
+    if (!accepted) return;
     const taskId = this.questionTasks.get(id);
     this.questionTasks.delete(id);
     if (taskId) {
