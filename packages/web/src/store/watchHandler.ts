@@ -1,6 +1,7 @@
 import type { AppState, StoreGet, StoreSet } from "./types";
 import type { BotSummary, MessageView, Server, WatchEvent } from "../types";
 import {
+  applyProviderView,
   locateBot,
   mergeSummary,
   newBot,
@@ -101,9 +102,7 @@ const EVENT_APPLIERS: {
   "provider.updated": ({ srv }, event) => {
     const bot = findInServer(srv, event.botId);
     if (!bot) return;
-    const index = bot.providers.findIndex((p) => p.id === event.provider.id);
-    if (index >= 0) bot.providers[index] = event.provider;
-    else if (bot.providersLoaded) bot.providers.push(event.provider);
+    applyProviderView(bot, event.provider);
   },
   "provider.deleted": ({ s, srv }, event) => {
     const bot = findInServer(srv, event.botId);

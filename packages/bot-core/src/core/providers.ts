@@ -1,10 +1,13 @@
-/** 供应商与模型管理 */
-import type { BotSummary, CreateProviderRequest, ProviderAuthMethod, ProviderModelInput, ProviderView, ThinkingLevel, UpdateProviderRequest } from "@sbot/protocol";
+/** 供应商与模型管理、账号登录 */
+import type { BotSummary, CreateProviderRequest, LoginAction, ProviderAuthMethod, ProviderModelInput, ProviderView, ThinkingLevel, UpdateProviderRequest } from "@sbot/protocol";
 import { THINKING_LEVELS, writeBotJson, type StoredBot, type StoredProvider } from "../botData.ts";
 import { providerKey } from "../inherit.ts";
-import { badRequest, conflict, newId, notFound } from "../util.ts";
+import { badRequest, conflict, errMessage, logJson, newId, notFound } from "../util.ts";
 import type { Core } from "./types.ts";
 import { PROTOCOLS, AUTH_METHODS } from "./shared.ts";
+
+/** 声明账号登录的预设（对应 pi-ai 内置 OAuth 登录器） */
+const presetSupportsOauth = (preset: string | undefined) => preset === "anthropic" || preset === "openai";
 
 export function createProviders(core: Core) {
   return {
@@ -52,6 +55,9 @@ export function createProviders(core: Core) {
         }
       }
       if (input.authMethod !== undefined && !AUTH_METHODS.includes(input.authMethod)) throw badRequest(`不支持的认证方式：${input.authMethod}`);
+      if (input.authMethod === "oauth" && !presetSupportsOauth(input.preset)) {
+        throw badRequest("该供应商预设不支持账号登录", "oauth_unsupported");
+      }
     },
 
     validateModelInput(input: ProviderModelInput): void {
@@ -144,10 +150,24 @@ export function createProviders(core: Core) {
       });
     },
 
-    async changeProviderAuth(_botId: string, _bot: StoredBot, provider: StoredProvider, authMethod: ProviderAuthMethod): Promise<void> {
+    async changeProviderAuth(botId: string, _bot: StoredBot, provider: StoredProvider, authMethod: ProviderAuthMethod): Promise<void> {
+      if (authMethod === "oauth" && !presetSupportsOauth(provider.preset)) {
+        throw badRequest("该供应商预设不支持账号登录", "oauth_unsupported");
+      }
       const previous = provider.authMethod;
       provider.authMethod = authMethod;
       if (previous === "api_key" && authMethod !== "api_key") provider.apiKey = "";
+      if (previous === "oauth" && authMethod !== "oauth") {
+        const handle = core.handles.get(botId);
+        if (handle) {
+          try {
+            await handle.runtime.cancelProviderLogin(provider.id);
+            await handle.runtime.logoutProvider(provider.id);
+          } catch (error) {
+            logJson("warn", "core.logout_on_auth_change_failed", { botId, providerId: provider.id, error: errMessage(error) });
+          }
+        }
+      }
     },
 
     async setProviderAuth(botId: string, providerId: string, authMethod: ProviderAuthMethod): Promise<ProviderView> {
@@ -172,6 +192,29 @@ export function createProviders(core: Core) {
         provider.apiKey = apiKey.trim();
         writeBotJson(core.botDirOf(botId), bot);
         await core.afterProvidersChangedUnlocked(botId);
+        const view = core.providerView(bot, provider);
+        core.bus.emit({ type: "provider.updated", botId, provider: view });
+        return view;
+      });
+    },
+
+    /** 账号登录动作：start 启动（异步推进）；finish 提交当前等待的输入或所选选项；cancel 中止；logout 退出并删凭据 */
+    async providerLogin(botId: string, providerId: string, action: LoginAction, body?: { code?: string }): Promise<ProviderView> {
+      return core.withDefsLock(async () => {
+        const bot = core.readBot(botId);
+        const provider = core.findProvider(bot, providerId);
+        if (provider.authMethod !== "oauth") throw badRequest("该供应商当前认证方式不是账号登录");
+        const runtime = core.runtimeOf(botId);
+        try {
+          if (action === "start") await runtime.startProviderLogin(providerId);
+          else if (action === "finish") await runtime.finishProviderLogin(providerId, body?.code);
+          else if (action === "cancel") await runtime.cancelProviderLogin(providerId);
+          else if (action === "logout") await runtime.logoutProvider(providerId);
+          else throw badRequest(`未知登录动作：${String(action)}`);
+        } catch (error) {
+          if ((error as { statusCode?: number }).statusCode) throw error;
+          throw badRequest(errMessage(error));
+        }
         const view = core.providerView(bot, provider);
         core.bus.emit({ type: "provider.updated", botId, provider: view });
         return view;

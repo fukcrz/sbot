@@ -37,7 +37,7 @@ export interface ConfigUpdatePatch {
     api: string;
     baseUrl: string;
     headers?: Array<{ name: string; value: string }>;
-    authMethod?: "api_key" | "none";
+    authMethod?: "api_key" | "oauth" | "none";
     apiKey?: string;
   };
   providerModel?: {

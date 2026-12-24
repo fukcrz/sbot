@@ -1,6 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import type {
   CreateProviderRequest,
+  LoginAction,
   ProviderAuthMethod,
   ProviderModelInput,
   UpdateProviderRequest,
@@ -9,9 +10,11 @@ import type { SbotService } from "@sbot/bot-core";
 import { badRequest, requireObject } from "../errors.ts";
 import {
   AUTH_METHODS,
+  LOGIN_ACTIONS,
   objectBody,
   requireString,
   type BotParams,
+  type LoginParams,
   type ProviderModelParams,
   type ProviderParams,
 } from "./shared.ts";
@@ -97,6 +100,17 @@ export function registerProviderRoutes(app: FastifyInstance, service: SbotServic
     const body = requireObject(req.body, "请求体");
     if (typeof body.apiKey !== "string") throw badRequest("apiKey 必须是字符串");
     return service.setProviderApiKey(req.params.botId, req.params.providerId, body.apiKey);
+  });
+
+  app.post<{ Params: LoginParams }>("/api/bots/:botId/providers/:providerId/login/:action", async (req) => {
+    const action = req.params.action as LoginAction;
+    if (!LOGIN_ACTIONS.includes(action)) throw badRequest("action 只能是 start/finish/cancel/logout");
+    // finish/logout 可以不带请求体
+    const body = req.body && typeof req.body === "object" ? (req.body as { code?: unknown }) : {};
+    if (body.code !== undefined && typeof body.code !== "string") throw badRequest("code 必须是字符串");
+    const view = await service.providerLogin(req.params.botId, req.params.providerId, action, body.code === undefined ? undefined : { code: body.code });
+    req.log.info({ botId: req.params.botId, providerId: req.params.providerId, action }, "provider login action");
+    return view;
   });
 
   app.post<{ Params: ProviderParams; Body: ProviderModelInput }>(

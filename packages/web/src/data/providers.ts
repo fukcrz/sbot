@@ -13,7 +13,7 @@ export const providerPresets: ProviderPreset[] = [
     name: "Anthropic",
     api: "anthropic-messages",
     baseUrl: "https://api.anthropic.com",
-    auth: ["api_key"],
+    auth: ["api_key", "oauth"],
     models: [
       {
         name: "Claude Sonnet 4.5",
@@ -32,9 +32,9 @@ export const providerPresets: ProviderPreset[] = [
   {
     id: "openai",
     name: "OpenAI",
-    api: "openai-completions",
+    api: "openai-responses",
     baseUrl: "https://api.openai.com/v1",
-    auth: ["api_key"],
+    auth: ["api_key", "oauth"],
     models: [
       {
         name: "GPT-5",

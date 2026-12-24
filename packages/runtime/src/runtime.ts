@@ -38,6 +38,8 @@ import type {
   MessageQuote,
   MessageView,
   MessagesPage,
+  ProviderLoginHint,
+  ProviderLoginState,
   ThinkingLevel,
   UsageRange,
   UsageSummary,
@@ -184,7 +186,16 @@ export class Runtime implements BotRuntime {
     this.logger = createLogger({ botId: options.botId, component: "runtime" });
     this.providers = new ProviderManager({
       botId: options.botId,
+      botDir: options.botDir,
+      dataDir: options.dataDir,
       logger: this.logger,
+      onLoginChange: (providerId) => {
+        try {
+          this.options.onProviderLogin?.(providerId);
+        } catch (error) {
+          this.logger.warn("onProviderLogin callback failed", { providerId, error: error instanceof Error ? error.message : String(error) });
+        }
+      },
     });
     this.usageStore = new UsageStore(path.join(options.botDir, "usage.jsonl"), (sessionId) =>
       this.sessionConversations.get(sessionId),
@@ -635,6 +646,7 @@ export class Runtime implements BotRuntime {
   async close(): Promise<void> {
     if (this.closing) return;
     this.closing = true;
+    this.providers.dispose();
     await this.pendingStore.stop();
     await this.teardownHarness();
   }
@@ -651,8 +663,28 @@ export class Runtime implements BotRuntime {
     return this.providers.hasUsableCredential(providerId);
   }
 
+  getProviderLogin(providerId: string): { loginState: ProviderLoginState; loginHint?: ProviderLoginHint; loginRevision: number } {
+    return this.providers.getLoginSnapshot(providerId);
+  }
+
   fetchProviderModels(providerId: string) {
     return this.providers.fetchProviderModels(providerId);
+  }
+
+  async startProviderLogin(providerId: string): Promise<void> {
+    this.providers.startLogin(providerId);
+  }
+
+  async finishProviderLogin(providerId: string, value?: string): Promise<void> {
+    this.providers.finishLogin(providerId, value);
+  }
+
+  async cancelProviderLogin(providerId: string): Promise<void> {
+    this.providers.cancelLogin(providerId);
+  }
+
+  async logoutProvider(providerId: string): Promise<void> {
+    await this.providers.logout(providerId);
   }
 
   async configureRoot(input: { modelRef: string; thinking: ThinkingLevel }): Promise<void> {

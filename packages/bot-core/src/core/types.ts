@@ -11,6 +11,7 @@ import type {
   ImportArchiveOptions,
   ImportDefinitionResult,
   InheritanceView,
+  LoginAction,
   MemoryFileView,
   MessageQuote,
   MessagesPage,
@@ -96,6 +97,7 @@ export interface Core {
   memoryViews(botId: string): MemoryFileView[];
   routineViews(bot: StoredBot): RoutineView[];
   listRoutineViews(botId: string): RoutineView[];
+  providerLoginOf(botId: string, providerId: string): { loginState: ProviderView["loginState"]; loginHint?: ProviderView["loginHint"]; loginRevision: number };
   providerView(bot: StoredBot, provider: StoredProvider): ProviderView;
   providerViews(botId: string): Promise<ProviderView[]>;
   skillViews(botId: string): Promise<SkillView[]>;
@@ -156,6 +158,7 @@ export interface Core {
   changeProviderAuth(botId: string, bot: StoredBot, provider: StoredProvider, authMethod: ProviderAuthMethod): Promise<void>;
   setProviderAuth(botId: string, providerId: string, authMethod: ProviderAuthMethod): Promise<ProviderView>;
   setProviderApiKey(botId: string, providerId: string, apiKey: string): Promise<ProviderView>;
+  providerLogin(botId: string, providerId: string, action: LoginAction, body?: { code?: string }): Promise<ProviderView>;
   addProviderModel(botId: string, providerId: string, input: ProviderModelInput): Promise<ProviderView>;
   updateProviderModel(botId: string, providerId: string, modelId: string, input: ProviderModelInput): Promise<ProviderView>;
   deleteProviderModel(botId: string, providerId: string, modelId: string): Promise<ProviderView>;

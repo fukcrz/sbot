@@ -1,4 +1,4 @@
-import type { ProviderAuthMethod, ProviderView } from "../types";
+import type { LoginAction, ProviderAuthMethod, ProviderView } from "../types";
 import type { ModelFields, ProviderDraft, ProviderEditFields } from "./types";
 import type { BotEnv } from "./botContext";
 import { findBot, mergeSummary, removeProviderFromBot, serverRef } from "./helpers";
@@ -90,6 +90,30 @@ export function createProviderActions(env: BotEnv) {
           c.bot.id,
           providerId,
           apiKey,
+        );
+        replaceProvider(c.serverId, c.bot.id, provider);
+        return true;
+      } catch (error) {
+        fail(error);
+        return false;
+      }
+    },
+
+    providerLogin: async (
+      providerId: string,
+      action: LoginAction,
+      code?: string,
+    ): Promise<boolean> => {
+      const c = ctx();
+      if (!c) return false;
+      try {
+        const trimmed = code?.trim();
+        const provider = await api.providerLogin(
+          serverRef(c.server),
+          c.bot.id,
+          providerId,
+          action,
+          trimmed ? { code: trimmed } : undefined,
         );
         replaceProvider(c.serverId, c.bot.id, provider);
         return true;

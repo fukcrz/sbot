@@ -2782,6 +2782,26 @@ footer {
     animation: none;
   }
 }
+.loginHint {
+  display: block;
+  margin-bottom: 6px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.loginOptions {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+.loginLink {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  text-decoration: none;
+  margin-bottom: 8px;
+}
 /* 「回到底部」浮动按钮：对齐消息列右缘（#messages max-width 944px / padding 22px），
    浮在输入框上方；z-index 在 #composer(2) 之上、#dropOverlay(20) 之下 */
 .jumpWrap {

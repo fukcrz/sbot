@@ -1,6 +1,7 @@
 import type { Bot, ProviderView, Server } from "../types";
 import type { StoreGet, StoreSet } from "./types";
 import {
+  applyProviderView,
   currentBot,
   findBot,
   locateBot,
@@ -43,9 +44,7 @@ export function createBotEnv(set: StoreSet, get: StoreGet): BotEnv {
     set((s) => {
       const bot = findBot(s, serverId, botId);
       if (!bot) return;
-      const index = bot.providers.findIndex((p) => p.id === provider.id);
-      if (index >= 0) bot.providers[index] = provider;
-      else bot.providers.push(provider);
+      applyProviderView(bot, provider);
     });
   };
 

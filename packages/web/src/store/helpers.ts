@@ -1,4 +1,4 @@
-import type { BotSummary, MessageView, Server } from "../types";
+import type { BotSummary, MessageView, ProviderView, Server } from "../types";
 import type { Bot, Attachment } from "../types";
 import type { StoreGet, StoreSet } from "./types";
 import { absoluteUrl, ApiError, getBot, type ServerRef } from "../api/client";
@@ -146,6 +146,29 @@ function shouldToast(error: unknown): boolean {
 /** 统一失败提示：网络不可达时静默（离线角标已提示），其余弹出错误文案 */
 export function toastError(showToast: (message: string) => void, error: unknown): void {
   if (shouldToast(error)) showToast(errorText(error));
+}
+
+/**
+ * 写入供应商视图：登录态与登录提示按 loginRevision 取较新的一份。
+ * HTTP 响应与 watch 事件走不同通道可能乱序到达，较旧的响应不能覆盖较新的登录提示。
+ */
+export function applyProviderView(bot: Bot, provider: ProviderView): void {
+  const index = bot.providers.findIndex((p) => p.id === provider.id);
+  if (index < 0) {
+    if (bot.providersLoaded) bot.providers.push(provider);
+    return;
+  }
+  const existing = bot.providers[index];
+  if (provider.authMethod === "oauth" && existing.loginRevision > provider.loginRevision) {
+    bot.providers[index] = {
+      ...provider,
+      loginState: existing.loginState,
+      loginHint: existing.loginHint,
+      loginRevision: existing.loginRevision,
+    };
+    return;
+  }
+  bot.providers[index] = provider;
 }
 
 /** 从 Bot 移除供应商，清掉属于该供应商的主模型选择 */

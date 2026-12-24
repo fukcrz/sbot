@@ -6,6 +6,7 @@ import type {
   ExportDraft,
   FrpView,
   InheritDraft,
+  LoginAction,
   MessageQuote,
   PreviewItem,
   ProviderAuthMethod,
@@ -226,6 +227,11 @@ export interface AppState {
     method: ProviderAuthMethod,
   ) => Promise<void>;
   setProviderApiKey: (providerId: string, apiKey: string) => Promise<boolean>;
+  providerLogin: (
+    providerId: string,
+    action: LoginAction,
+    code?: string,
+  ) => Promise<boolean>;
   saveProviderModel: (
     providerId: string,
     modelId: string | undefined,

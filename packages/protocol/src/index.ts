@@ -27,7 +27,8 @@ export type ThinkingLevel = "off" | "low" | "medium" | "high" | "xhigh" | "max";
 
 export type BotStatus = "running" | "idle";
 
-export type ProviderAuthMethod = "api_key" | "none";
+export type ProviderAuthMethod = "api_key" | "oauth" | "none";
+export type ProviderLoginState = "idle" | "waiting" | "connected";
 export type InputModality = "text" | "image";
 
 export interface ProviderHeader {
@@ -45,7 +46,34 @@ export interface ProviderModel {
   inputModalities: InputModality[];
 }
 
-/** 返回给客户端的供应商视图：不含 API Key 明文。 */
+/** 账号登录等待用户输入的方式：选择登录方式、粘贴授权码或回调链接等 */
+export interface ProviderLoginPromptOption {
+  id: string;
+  label: string;
+  description?: string;
+}
+
+export interface ProviderLoginPrompt {
+  type: "text" | "secret" | "manual_code" | "select";
+  placeholder?: string;
+  options?: ProviderLoginPromptOption[];
+}
+
+/** 设备码登录：用户在验证页输入验证码 */
+export interface ProviderLoginDevice {
+  userCode: string;
+  verificationUri: string;
+}
+
+/** 账号登录进行中的界面提示：授权地址、设备码、等待用户输入的提示或最近一次失败原因。 */
+export interface ProviderLoginHint {
+  authUrl?: string;
+  device?: ProviderLoginDevice;
+  prompt?: ProviderLoginPrompt;
+  error?: string;
+}
+
+/** 返回给客户端的供应商视图：不含 API Key 明文与账号凭据。 */
 export interface ProviderView {
   id: string;
   name: string;
@@ -55,6 +83,10 @@ export interface ProviderView {
   headers: ProviderHeader[];
   authMethod: ProviderAuthMethod;
   hasApiKey: boolean;
+  loginState: ProviderLoginState;
+  loginHint?: ProviderLoginHint;
+  /** 账号登录态/提示的单调修订号：客户端据此避免较旧的响应覆盖较新的登录提示 */
+  loginRevision: number;
   models: ProviderModel[];
 }
 
@@ -377,6 +409,8 @@ export interface FetchedProviderModel {
   maxTokens?: number;
 }
 
+export type LoginAction = "start" | "finish" | "cancel" | "logout";
+
 export interface InheritanceView {
   parentId: string;
   links: string[];
@@ -536,6 +570,8 @@ export const Routes = {
   provider: (botId: string, providerId: string) => `/api/bots/${botId}/providers/${providerId}`,
   providerAuth: (botId: string, providerId: string) => `/api/bots/${botId}/providers/${providerId}/auth`,
   providerApiKey: (botId: string, providerId: string) => `/api/bots/${botId}/providers/${providerId}/api-key`,
+  providerLogin: (botId: string, providerId: string, action: LoginAction) =>
+    `/api/bots/${botId}/providers/${providerId}/login/${action}`,
   providerModels: (botId: string, providerId: string) => `/api/bots/${botId}/providers/${providerId}/models`,
   fetchProviderModels: (botId: string, providerId: string) => `/api/bots/${botId}/providers/${providerId}/models/fetch`,
   providerModel: (botId: string, providerId: string, modelId: string) =>

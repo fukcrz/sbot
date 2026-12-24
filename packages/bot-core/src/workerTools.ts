@@ -64,7 +64,7 @@ function configTools(host: CoreHost, botId: string): ToolRegistration[] {
     defineTool({
       name: "bot_config_update",
       description:
-        "修改 Bot 配置。可改：role（标签，供其他 Bot 发现能力）、model（『供应商/模型』）、thinking、compaction（botTokens 与 workerTokens 压缩阈值）、questionTimeout（提问超时分钟数）、新增/修改 provider、新增/修改 providerModel、deleteProvider、deleteProviderModel。配置模型前先查上游 /models 或官方文档，用 context 填上下文窗口、output 填单次输出上限；上游没给才用默认，不要从其他配置原样复制。",
+        "修改 Bot 配置。可改：role（标签，供其他 Bot 发现能力）、model（『供应商/模型』）、thinking、compaction（botTokens 与 workerTokens 压缩阈值）、questionTimeout（提问超时分钟数）、新增/修改 provider、新增/修改 providerModel、deleteProvider、deleteProviderModel。provider 的 authMethod 可选 api_key/oauth/none，账号登录（oauth）要用户在供应商页完成授权，Bot 不能代登录。配置模型前先查上游 /models 或官方文档，用 context 填上下文窗口、output 填单次输出上限；上游没给才用默认，不要从其他配置原样复制。",
       parameters: obj({
         role: opt(str()),
         model: opt(str()),
@@ -79,7 +79,7 @@ function configTools(host: CoreHost, botId: string): ToolRegistration[] {
             api: str(),
             baseUrl: str(),
             headers: opt(arr(obj({ name: str(), value: str() }))),
-            authMethod: opt(oneOf(["api_key", "none"] as const)),
+            authMethod: opt(oneOf(["api_key", "oauth", "none"] as const)),
             apiKey: opt(str()),
           }),
         ),

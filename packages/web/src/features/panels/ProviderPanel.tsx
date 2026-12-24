@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { ProviderAuthMethod, ProviderView } from "../../types";
+import type { ProviderAuthMethod, ProviderLoginPromptOption, ProviderView } from "../../types";
 import { Icon } from "../../components/Icon";
 import { CustomSelect } from "../../components/CustomSelect";
 import { currentBot, useAppStore } from "../../store/appStore";
@@ -87,11 +87,140 @@ function ApiKeyField({ provider }: { provider: ProviderView }) {
   );
 }
 
+const LOGIN_METHOD_LABEL: Record<string, string> = {
+  browser: "浏览器登录",
+  copy_code: "授权码登录",
+  device_code: "设备码登录",
+};
+
+const loginMethodLabel = (option: ProviderLoginPromptOption) =>
+  LOGIN_METHOD_LABEL[option.id] ?? option.label;
+
+function OAuthField({ provider }: { provider: ProviderView }) {
+  const state = useAppStore();
+  const [code, setCode] = useState("");
+  const hint = provider.loginHint;
+  if (provider.loginState === "connected") {
+    return (
+      <div className="field">
+        <span>账号 · 已登录</span>
+        <button
+          type="button"
+          className="secondary full"
+          onClick={() => void state.providerLogin(provider.id, "logout")}
+        >
+          退出登录
+        </button>
+      </div>
+    );
+  }
+  if (provider.loginState !== "waiting") {
+    return (
+      <div className="field">
+        <span>账号 · 未登录</span>
+        {hint?.error && <small className="loginHint">{hint.error}</small>}
+        <button
+          type="button"
+          className="secondary full"
+          onClick={() => void state.providerLogin(provider.id, "start")}
+        >
+          <Icon name="user-round" />
+          账号登录
+        </button>
+      </div>
+    );
+  }
+  const prompt = hint?.prompt;
+  const submitCode = () => {
+    const value = code.trim();
+    if (!value) return;
+    void state.providerLogin(provider.id, "finish", value).then((ok) => {
+      if (ok) setCode("");
+    });
+  };
+  return (
+    <div className="field">
+      <span>账号 · 等待授权</span>
+      {prompt?.type === "select" && prompt.options?.length ? (
+        <>
+          <small className="loginHint">登录方式</small>
+          <div className="loginOptions">
+            {prompt.options.map((option) => (
+              <button
+                key={option.id}
+                type="button"
+                className="secondary full"
+                onClick={() => void state.providerLogin(provider.id, "finish", option.id)}
+              >
+                {loginMethodLabel(option)}
+              </button>
+            ))}
+          </div>
+        </>
+      ) : null}
+      {hint?.authUrl && (
+        <a
+          className="secondary full loginLink"
+          href={hint.authUrl}
+          target="_blank"
+          rel="noreferrer"
+        >
+          <Icon name="external-link" />
+          打开授权页
+        </a>
+      )}
+      {hint?.device && (
+        <>
+          <small className="loginHint">验证码 {hint.device.userCode}</small>
+          <a
+            className="secondary full loginLink"
+            href={hint.device.verificationUri}
+            target="_blank"
+            rel="noreferrer"
+          >
+            <Icon name="external-link" />
+            打开验证页
+          </a>
+        </>
+      )}
+      {prompt && prompt.type !== "select" && (
+        <div className="line headerRow">
+          <input
+            type="text"
+            aria-label="授权码"
+            placeholder="授权码或回调链接"
+            value={code}
+            onChange={(e) => setCode(e.target.value)}
+          />
+          <button
+            type="button"
+            className="secondary"
+            disabled={!code.trim()}
+            onClick={submitCode}
+          >
+            提交
+          </button>
+        </div>
+      )}
+      <div className="line headerRow">
+        <button
+          type="button"
+          className="quiet grow"
+          onClick={() => void state.providerLogin(provider.id, "cancel")}
+        >
+          取消
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function ProviderAuthFields({ provider }: { provider: ProviderView }) {
   return (
     <>
       <AuthMethodSelect provider={provider} />
       {provider.authMethod === "api_key" && <ApiKeyField provider={provider} />}
+      {provider.authMethod === "oauth" && <OAuthField provider={provider} />}
     </>
   );
 }

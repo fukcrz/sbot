@@ -6,7 +6,7 @@ import { MEMORY_CORE } from "../botData.ts";
 import { badRequest, listFilesRecursive } from "../util.ts";
 
 export const PROTOCOLS = ["openai-completions", "openai-responses", "anthropic-messages", "google-generative-ai"];
-export const AUTH_METHODS: ProviderAuthMethod[] = ["api_key", "none"];
+export const AUTH_METHODS: ProviderAuthMethod[] = ["api_key", "oauth", "none"];
 /** 提问超时时长（分钟）允许范围 */
 export const QUESTION_TIMEOUT_MINUTES_MIN = 1;
 export const QUESTION_TIMEOUT_MINUTES_MAX = 10080;

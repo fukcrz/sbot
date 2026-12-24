@@ -117,6 +117,7 @@ export function createLifecycle(core: Core) {
       const runtime = await openBotRuntime({
         botId,
         botDir: dir,
+        dataDir: core.dataDir,
         providers: core.toRuntimeProviders(bot),
         registry,
         botExtensions: [BOT_EXTENSION_NAME],
@@ -124,6 +125,12 @@ export function createLifecycle(core: Core) {
         workerExtensions: ["coding-tools", WORKER_EXTENSION_NAME],
         workerTools: workerToolNames(),
         onEvent: (event) => core.handleRuntimeEvent(botId, event),
+        onProviderLogin: (providerId) => {
+          // 登录态/提示变化：重发该供应商视图（ProviderView 含 loginState 与 loginHint）
+          const latest = core.readBotOrNull(botId);
+          const provider = latest?.providers.find((item) => item.id === providerId);
+          if (latest && provider) core.bus.emit({ type: "provider.updated", botId, provider: core.providerView(latest, provider) });
+        },
         enqueueWorkerReport: async ({ requestId, type, priority, text, wake, peerOrigin }) => {
           await core.enqueueSchedulerEvent(botId, {
             requestId,

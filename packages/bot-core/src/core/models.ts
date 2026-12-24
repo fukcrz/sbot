@@ -58,7 +58,8 @@ export function createModels(core: Core) {
 
     credentialUsable(bot: StoredBot, provider: StoredProvider): boolean {
       if (provider.authMethod === "none") return true;
-      return provider.apiKey.trim().length > 0;
+      if (provider.authMethod === "api_key") return provider.apiKey.trim().length > 0;
+      return core.providerLoginOf(bot.id, provider.id).loginState === "connected";
     },
 
     hasUsableModel(bot: StoredBot): boolean {

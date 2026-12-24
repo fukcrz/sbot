@@ -13,6 +13,7 @@ import type {
   ImportArchiveOptions,
   ImportDefinitionResult,
   InheritanceView,
+  LoginAction,
   MemoryFileView,
   MessagesPage,
   MessageView,
@@ -98,6 +99,12 @@ export interface SbotService {
   deleteProvider(botId: string, providerId: string): Promise<void>;
   setProviderAuth(botId: string, providerId: string, authMethod: ProviderAuthMethod): Promise<ProviderView>;
   setProviderApiKey(botId: string, providerId: string, apiKey: string): Promise<ProviderView>;
+  providerLogin(
+    botId: string,
+    providerId: string,
+    action: LoginAction,
+    body?: { code?: string },
+  ): Promise<ProviderView>;
   addProviderModel(botId: string, providerId: string, input: ProviderModelInput): Promise<ProviderView>;
   updateProviderModel(
     botId: string,

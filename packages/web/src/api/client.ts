@@ -14,6 +14,7 @@ import type {
   HealthResponse,
   ClientPrefs,
   InheritanceView,
+  LoginAction,
   MemoryFileView,
   MatterState,
   MessagesPage,
@@ -336,6 +337,19 @@ export async function setProviderApiKey(
   return apiFetch(server, Routes.providerApiKey(botId, providerId), {
     method: "PUT",
     json: { apiKey },
+  });
+}
+
+export async function providerLogin(
+  server: ServerRef,
+  botId: string,
+  providerId: string,
+  action: LoginAction,
+  body?: { code?: string },
+): Promise<ProviderView> {
+  return apiFetch(server, Routes.providerLogin(botId, providerId, action), {
+    method: "POST",
+    json: body ?? {},
   });
 }
 

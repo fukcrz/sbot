@@ -13,6 +13,8 @@ import type {
   MessageView,
   ProviderAuthMethod,
   ProviderHeader,
+  ProviderLoginHint,
+  ProviderLoginState,
   ProviderModel,
   ThinkingLevel,
   UsageRange,
@@ -99,6 +101,8 @@ export interface OpenBotRuntimeOptions {
   botId: string;
   /** <dataDir>/bots/<botId>，内含 runtime.sqlite 与 files/ 等 */
   botDir: string;
+  /** <dataDir>（本机数据目录，安装级）；用于 device-id.json 等跨 Bot 状态 */
+  dataDir: string;
   providers: RuntimeProviderInput[];
   /** bot-core 构建的注册表：Bot 扩展、Worker 扩展与工具都在其中 */
   registry: Registry;
@@ -111,6 +115,8 @@ export interface OpenBotRuntimeOptions {
   onEvent: (event: RuntimeEvent) => void;
   /** bot-core 定义的 Durable 任务（Routine 等），按名字供 createBackgroundTask 使用 */
   taskDefs?: Record<string, unknown>;
+  /** 账号登录态、登录提示或失败原因变化时回调（bot-core 据此重发 provider.updated） */
+  onProviderLogin?: (providerId: string) => void;
   /** Bot 主会话 run 失败时回调（runtime 内部同时负责兜底写系统状态消息） */
   onRunFailure?: (failure: { reason: string; detail?: string; conversationId: string }) => void;
   /** bot-core 注入的 Worker 通知队列入口；未提供时使用 runtime 直提交流程。 */
@@ -147,10 +153,18 @@ export interface BotRuntime {
   close(): Promise<void>;
 
   // ---- 供应商与模型 ----
-  /** 定义中 provider 变化后重建 pi-ai providers */
+  /** 定义中 provider 变化后重建 pi-ai providers；进行中的账号登录在供应商删除或离开 oauth 时中止 */
   updateProviders(providers: RuntimeProviderInput[]): void;
   hasUsableCredential(providerId: string): boolean;
+  /** 账号登录态与进行中的登录提示（loginRevision 为登录态单调修订号） */
+  getProviderLogin(providerId: string): { loginState: ProviderLoginState; loginHint?: ProviderLoginHint; loginRevision: number };
   fetchProviderModels(providerId: string): Promise<Array<{ id: string; name?: string }>>;
+  /** 启动账号登录（异步推进，步骤变化通过 onProviderLogin 回调） */
+  startProviderLogin(providerId: string): Promise<void>;
+  /** 提交登录输入或所选选项 */
+  finishProviderLogin(providerId: string, value?: string): Promise<void>;
+  cancelProviderLogin(providerId: string): Promise<void>;
+  logoutProvider(providerId: string): Promise<void>;
 
   // ---- Bot 主会话 ----
   /** 设置 Bot 主会话使用的模型与思考等级；模型来自 Bot 定义中的 modelRef（"model:<modelId>" 或 ""） */

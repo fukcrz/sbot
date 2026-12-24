@@ -32,7 +32,8 @@ export const allModels = (providers: ProviderView[]): ModelEntry[] =>
 
 export const providerReady = (provider: ProviderView) => {
   if (provider.authMethod === "none") return true;
-  return provider.hasApiKey;
+  if (provider.authMethod === "api_key") return provider.hasApiKey;
+  return provider.loginState === "connected";
 };
 
 export const usableModels = (providers: ProviderView[]): ModelEntry[] =>

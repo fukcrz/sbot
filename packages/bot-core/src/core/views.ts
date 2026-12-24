@@ -90,10 +90,31 @@ export function createViews(core: Core) {
       return core.routineViews(core.readBot(botId));
     },
 
+    providerLoginOf(
+      botId: string,
+      providerId: string,
+    ): { loginState: ProviderView["loginState"]; loginHint?: ProviderView["loginHint"]; loginRevision: number } {
+      const handle = core.handles.get(botId);
+      if (!handle?.runtime) return { loginState: "idle", loginRevision: 0 };
+      try {
+        return handle.runtime.getProviderLogin(providerId);
+      } catch (error) {
+        logJson("warn", "core.provider_login_failed", { botId, providerId, error: errMessage(error) });
+        return { loginState: "idle", loginRevision: 0 };
+      }
+    },
+
     providerView(bot: StoredBot, provider: StoredProvider): ProviderView {
+      const login =
+        provider.authMethod === "oauth"
+          ? core.providerLoginOf(bot.id, provider.id)
+          : { loginState: "idle" as const, loginRevision: 0 };
       return {
         ...providerBaseFields(provider),
         hasApiKey: provider.apiKey.trim().length > 0,
+        loginState: login.loginState,
+        ...(login.loginHint ? { loginHint: login.loginHint } : {}),
+        loginRevision: login.loginRevision,
         models: provider.models.map((model) => ({ ...model, inputModalities: inputModalitiesOf(model) })),
       };
     },

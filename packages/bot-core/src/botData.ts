@@ -130,12 +130,7 @@ export function botJsonPath(botDir: string): string {
 }
 
 export function readBotJson(botDir: string): StoredBot | null {
-  const bot = readJsonFile<StoredBot | null>(botJsonPath(botDir), null);
-  // 旧数据可能存已移除的「账号登录」认证方式：按 API Key 读取（凭据为空 → 需重新配置）
-  for (const provider of bot?.providers ?? []) {
-    if (provider && (provider as { authMethod?: string }).authMethod === "oauth") provider.authMethod = "api_key";
-  }
-  return bot;
+  return readJsonFile<StoredBot | null>(botJsonPath(botDir), null);
 }
 
 export function writeBotJson(botDir: string, bot: StoredBot): void {
