@@ -24,6 +24,7 @@ contextBridge.exposeInMainWorld("sbotDesktop", {
   getWindowCapabilities: () => ipcRenderer.invoke("window:capabilities"),
   chooseDownloadDir: () => ipcRenderer.invoke("download:choose-dir"),
   showItemInFolder: (path) => ipcRenderer.invoke("file:show-in-folder", path),
+  writeImage: (bytes) => ipcRenderer.invoke("clipboard:write-image", bytes),
   notify: (payload) => ipcRenderer.send("notification:show", payload),
   onNotificationClick: (callback) => {
     ipcRenderer.on("notification:click", (_event, botId) => callback(botId));

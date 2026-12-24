@@ -21,6 +21,8 @@ const centerOf = (pts: { x: number; y: number }[]) => ({
 
 /** 手指移动超过这个像素数就算拖动，不再当作点按关闭 */
 const TAP_SLOP_PX = 6;
+/** 图片长按多久弹出图片菜单（毫秒），与消息长按一致 */
+const LONG_PRESS_MS = 500;
 
 /** 双指捏合：按两指距离变化缩放，缩放大于 1 时跟随两指中点平移 */
 function pinchView(
@@ -50,10 +52,13 @@ export function useViewerGestures({
   kind,
   resetDeps,
   onStageTap,
+  onImageLongPress,
 }: {
   kind: string;
   resetDeps: unknown[];
   onStageTap: () => void;
+  /** 触屏在图片上长按（约 500ms 未移动）时触发，参数为触点坐标 */
+  onImageLongPress?: (point: { x: number; y: number }) => void;
 }) {
   const transform = useViewTransform(kind, resetDeps);
   const { viewRef, dragging, setDragging, applyView, resetView, setScale } =
@@ -66,14 +71,24 @@ export function useViewerGestures({
     target: EventTarget | null;
     moved: boolean;
     multi: boolean;
+    longPressed: boolean;
   } | null>(null);
+  const longPress = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const clearLongPress = () => {
+    if (longPress.current) clearTimeout(longPress.current);
+    longPress.current = null;
+  };
 
   useEffect(() => {
     pointers.current.clear();
     gesture.current = null;
     tap.current = null;
+    clearLongPress();
     setDragging(false);
   }, resetDeps);
+
+  useEffect(() => clearLongPress, []);
 
   const startGesture = () => {
     const pts = [...pointers.current.values()];
@@ -107,9 +122,23 @@ export function useViewerGestures({
         target: e.target,
         moved: false,
         multi: false,
+        longPressed: false,
       };
+      if (kind === "image" && e.pointerType !== "mouse" && onImageLongPress) {
+        const point = { x: e.clientX, y: e.clientY };
+        clearLongPress();
+        longPress.current = setTimeout(() => {
+          longPress.current = null;
+          const t = tap.current;
+          if (!t || t.moved || t.multi) return;
+          t.longPressed = true;
+          navigator.vibrate?.(10);
+          onImageLongPress(point);
+        }, LONG_PRESS_MS);
+      }
     } else if (tap.current) {
       tap.current.multi = true;
+      clearLongPress();
     }
     if (kind !== "image") return;
     e.currentTarget.setPointerCapture(e.pointerId);
@@ -126,6 +155,7 @@ export function useViewerGestures({
         TAP_SLOP_PX
     ) {
       tap.current.moved = true;
+      clearLongPress();
     }
     p.x = e.clientX;
     p.y = e.clientY;
@@ -145,6 +175,7 @@ export function useViewerGestures({
 
   const endPointer = (e: PointerEvent<HTMLDivElement>) => {
     if (!pointers.current.delete(e.pointerId)) return;
+    clearLongPress();
     const t = tap.current;
     if (pointers.current.size) {
       if (t) t.multi = true;
@@ -153,7 +184,13 @@ export function useViewerGestures({
       gesture.current = null;
       tap.current = null;
       setDragging(false);
-      if (t && !t.moved && !t.multi && t.target === transform.stageRef.current) {
+      if (
+        t &&
+        !t.moved &&
+        !t.multi &&
+        !t.longPressed &&
+        t.target === transform.stageRef.current
+      ) {
         onStageTap();
       }
     }

@@ -2025,6 +2025,10 @@ footer {
   touch-action: none;
   cursor: grab;
 }
+/* 触屏长按大图不弹系统图片呼出，走图片菜单 */
+#viewer .viewerStage img {
+  -webkit-touch-callout: none;
+}
 #viewer .viewerStage.dragging {
   cursor: grabbing;
 }

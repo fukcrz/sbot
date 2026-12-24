@@ -189,6 +189,12 @@ export interface PreviewItem {
   name?: string;
 }
 
+/** 可右键/长按操作的图片目标（聊天图片附件或查看器中的图片） */
+export interface ImageTarget {
+  url: string;
+  name?: string;
+}
+
 export interface ContextMenuState {
   botId: string;
   x: number;
@@ -225,6 +231,8 @@ export interface DesktopBridge {
   getWindowCapabilities?: () => Promise<{ loginItem: boolean }>;
   chooseDownloadDir?: () => Promise<string>;
   showItemInFolder?: (path: string) => Promise<boolean>;
+  /** 把 PNG 字节写入系统剪贴板；失败返回 false */
+  writeImage?: (png: Uint8Array) => Promise<boolean>;
   updateGetState?: () => Promise<DesktopUpdateState>;
   updateShow?: () => Promise<void>;
   onUpdateStatus?: (callback: (state: DesktopUpdateState) => void) => void;

@@ -19,6 +19,7 @@ import {
   Copy,
   Cpu,
   Download,
+  ExternalLink,
   Eye,
   File,
   FileJson,
@@ -31,6 +32,7 @@ import {
   Info,
   Keyboard,
   Layers,
+  Link,
   ListChecks,
   Loader,
   Maximize,
@@ -69,8 +71,8 @@ export type IconName =
   | "bell" | "brain" | "calendar-clock" | "chart-no-axes-combined" | "check"
   | "chevron-down" | "chevron-left" | "chevron-right" | "circle-check"
   | "circle-x" | "contact" | "copy" | "cpu" | "download" | "eye" | "file"
-  | "file-json" | "file-text" | "folder-open" | "git-branch" | "globe" | "hard-drive" | "history"
-  | "info" | "keyboard" | "layers" | "list-checks" | "loader" | "maximize"
+  | "external-link" | "file-json" | "file-text" | "folder-open" | "git-branch" | "globe" | "hard-drive" | "history"
+  | "info" | "keyboard" | "layers" | "link" | "list-checks" | "loader" | "maximize"
   | "messages-square" | "minus" | "monitor" | "music" | "palette" | "panel-left"
   | "panel-right" | "pencil" | "play" | "plug" | "plus" | "puzzle"
   | "refresh-cw" | "reply" | "rotate-ccw" | "rotate-cw" | "scroll-text" | "search"
@@ -97,6 +99,7 @@ const map = {
   copy: Copy,
   cpu: Cpu,
   download: Download,
+  "external-link": ExternalLink,
   eye: Eye,
   file: File,
   "file-json": FileJson,
@@ -109,6 +112,7 @@ const map = {
   info: Info,
   keyboard: Keyboard,
   layers: Layers,
+  link: Link,
   "list-checks": ListChecks,
   loader: Loader,
   maximize: Maximize,

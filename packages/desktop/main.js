@@ -1,4 +1,4 @@
-import { app, BrowserWindow, Menu, Notification, Tray, dialog, ipcMain, nativeImage, nativeTheme, session, shell } from "electron";
+import { app, BrowserWindow, Menu, Notification, Tray, clipboard, dialog, ipcMain, nativeImage, nativeTheme, session, shell } from "electron";
 import { spawn } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -588,6 +588,22 @@ ipcMain.handle("download:choose-dir", async (event) => {
     defaultPath: resolveDownloadDir(),
   });
   return result.canceled ? "" : (result.filePaths[0] ?? "");
+});
+
+ipcMain.handle("clipboard:write-image", (_event, payload) => {
+  try {
+    const image = nativeImage.createFromBuffer(Buffer.from(payload ?? []));
+    if (image.isEmpty()) {
+      logDesktop("clipboard.write_image_failed", { reason: "empty" });
+      return false;
+    }
+    clipboard.writeImage(image);
+    logDesktop("clipboard.write_image", { size: image.getSize() });
+    return true;
+  } catch (error) {
+    logDesktop("clipboard.write_image_failed", { error: String(error?.stack || error) });
+    return false;
+  }
 });
 
 ipcMain.handle("file:show-in-folder", async (_event, filePath) => {

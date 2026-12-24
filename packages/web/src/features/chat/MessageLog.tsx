@@ -148,7 +148,7 @@ export function MessageLog({
       </div>
       {menu && (
         <MessageMenu
-          key={`${menu.message.id}:${menu.file?.id ?? ""}`}
+          key={`${menu.message.id}:${menu.file?.id ?? menu.image?.url ?? ""}`}
           menu={menu}
           onCopy={() => void copyMessage(menu.message)}
           onReply={() =>

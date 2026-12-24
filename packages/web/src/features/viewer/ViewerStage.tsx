@@ -26,6 +26,7 @@ export function ViewerStage({
     onPointerUp: (e: React.PointerEvent<HTMLDivElement>) => void;
     onPointerCancel: (e: React.PointerEvent<HTMLDivElement>) => void;
     onDoubleClick: () => void;
+    onContextMenu: (e: React.MouseEvent<HTMLDivElement>) => void;
   };
 }) {
   return (

@@ -1,6 +1,9 @@
-import { useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useAppStore } from "../../store/appStore";
 import { Icon } from "../../components/Icon";
+import { ImageMenu } from "../../components/ImageMenu";
+import type { MenuAnchor } from "../../components/ActionMenu";
+import type { ImageTarget } from "../../types";
 import { ViewerStage } from "./ViewerStage";
 import { ViewerTools } from "./ViewerTools";
 import { useViewerGestures } from "./useViewerGestures";
@@ -21,11 +24,19 @@ function ViewerDialog() {
 
   const item = viewer.items[viewer.index] || viewer.items[0];
   const kind = item?.kind || "image";
+  const image: ImageTarget = { url: item?.url ?? "", name: item?.name };
+  const [menu, setMenu] = useState<{
+    anchor: MenuAnchor;
+    image: ImageTarget;
+  } | null>(null);
+  const closeMenu = useCallback(() => setMenu(null), []);
   const { stageRef, view, viewRef, dragging, applyView, resetView, setScale, stageHandlers } =
     useViewerGestures({
       kind,
       resetDeps: [viewer.index, viewer.items],
       onStageTap: closeViewer,
+      onImageLongPress: ({ x, y }) =>
+        setMenu({ anchor: { left: x, right: x, top: y, bottom: y }, image }),
     });
 
   useEffect(() => {
@@ -42,6 +53,9 @@ function ViewerDialog() {
     videoRef.current?.pause();
     audioRef.current?.pause();
   }, [viewer.index, viewer.items]);
+
+  // 切换图片时收起上一张的图片菜单
+  useEffect(closeMenu, [viewer.index, viewer.items, closeMenu]);
 
   if (!item) return null;
 
@@ -99,7 +113,15 @@ function ViewerDialog() {
         stageRef={stageRef}
         videoRef={videoRef}
         audioRef={audioRef}
-        handlers={stageHandlers}
+        handlers={{
+          ...stageHandlers,
+          onContextMenu: (e) => {
+            if (kind !== "image") return;
+            e.preventDefault();
+            const { clientX: x, clientY: y } = e;
+            setMenu({ anchor: { left: x, right: x, top: y, bottom: y }, image });
+          },
+        }}
       />
       <button
         className="ib"
@@ -117,6 +139,14 @@ function ViewerDialog() {
         setScale={setScale}
         applyView={applyView}
       />
+      {menu && kind === "image" && (
+        <ImageMenu
+          key={`${menu.image.url}:${menu.anchor.left}:${menu.anchor.top}`}
+          anchor={menu.anchor}
+          image={menu.image}
+          onClose={closeMenu}
+        />
+      )}
     </dialog>
   );
 }

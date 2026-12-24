@@ -7,7 +7,13 @@ import {
   type PointerEvent,
 } from "react";
 import { useAppStore } from "../../store/appStore";
-import type { Attachment, Bot, MessageView } from "../../types";
+import { copyText } from "../../lib/clipboard";
+import type {
+  Attachment,
+  Bot,
+  ImageTarget,
+  MessageView,
+} from "../../types";
 
 /** 引用时保留在输入区的原文预览上限（字符） */
 const QUOTE_PREVIEW_MAX = 200;
@@ -29,6 +35,8 @@ export interface MessageMenuState {
   canReply: boolean;
   /** 针对某个文件附件（文件行）时的附件，缺省时为整条消息 */
   file?: Attachment;
+  /** 针对画廊里某张图片时的图片目标，有它时菜单换成图片菜单 */
+  image?: ImageTarget;
   /** 菜单贴着的位置（消息气泡或右键点） */
   anchor: MessageMenuAnchor;
 }
@@ -47,6 +55,11 @@ function hasBody(message: MessageView) {
 /** 系统消息与无文字无附件的消息不提供操作 */
 function operationable(message: MessageView) {
   return message.role !== "system" && hasBody(message);
+}
+
+/** 消息里直接展示的图片附件（与 MessageAttachments 的画廊过滤一致） */
+export function galleryImagesOf(attachments: Attachment[]): Attachment[] {
+  return attachments.filter((a) => a.kind === "image" && a.url);
 }
 
 /** 消息能否引用：流式输出的原文还会变，只允许复制 */
@@ -72,22 +85,8 @@ export function useMessageInteractions(bot: Bot | null) {
         .map((att) => att.path)
         .filter(Boolean)
         .join("\n");
-    try {
-      if (navigator.clipboard?.writeText)
-        await navigator.clipboard.writeText(text);
-      else throw new Error("no clipboard");
-      showToast("已复制");
-    } catch {
-      const ta = Object.assign(document.createElement("textarea"), {
-        value: text,
-      });
-      ta.style.cssText = "position:fixed;opacity:0";
-      document.body.append(ta);
-      ta.select();
-      const ok = document.execCommand("copy");
-      ta.remove();
-      showToast(ok ? "已复制" : "复制失败，请手动选择文字");
-    }
+    const ok = await copyText(text);
+    showToast(ok ? "已复制" : "复制失败，请手动选择文字");
   };
 
   const quoteMessage = (message: MessageView) => {
@@ -113,8 +112,19 @@ export function useMessageInteractions(bot: Bot | null) {
 
   const closeMenu = useCallback(() => setMenu(null), []);
 
-  const openMenu = (message: MessageView, anchor: MessageMenuAnchor, file?: Attachment) => {
-    setMenu({ message, canReply: canQuoteMessage(message), ...(file ? { file } : {}), anchor });
+  const openMenu = (
+    message: MessageView,
+    anchor: MessageMenuAnchor,
+    file?: Attachment,
+    image?: ImageTarget,
+  ) => {
+    setMenu({
+      message,
+      canReply: canQuoteMessage(message),
+      ...(file ? { file } : {}),
+      ...(image ? { image } : {}),
+      anchor,
+    });
   };
 
   /** 只引用消息里的某一个文件附件 */
@@ -144,6 +154,7 @@ export function useMessageInteractions(bot: Bot | null) {
     const element = e.currentTarget;
     const fileRow = fileRowIn(element, e.target);
     const fileIndex = fileRow ? Number(fileRow.dataset.fileIndex) : undefined;
+    const image = imageIn(message, element, e.target);
     const anchor = anchorOf(element, e.target);
     setPressingId(message.id);
     const timer = setTimeout(() => {
@@ -152,7 +163,7 @@ export function useMessageInteractions(bot: Bot | null) {
       navigator.vibrate?.(10);
       const file =
         fileIndex !== undefined ? message.attachments?.[fileIndex] : undefined;
-      openMenu(message, anchor, file);
+      openMenu(message, anchor, file, image);
     }, LONG_PRESS_MS);
     press.current = { element, timer, x: e.clientX, y: e.clientY };
   };
@@ -180,7 +191,8 @@ export function useMessageInteractions(bot: Bot | null) {
     const file = fileRow
       ? message.attachments?.[Number(fileRow.dataset.fileIndex)]
       : undefined;
-    openMenu(message, { left: x, right: x, top: y, bottom: y }, file);
+    const image = imageIn(message, e.currentTarget, e.target);
+    openMenu(message, { left: x, right: x, top: y, bottom: y }, file, image);
   };
 
   useEffect(() => {
@@ -237,11 +249,24 @@ function fileRowIn(article: Element, target: EventTarget | null) {
     : null;
 }
 
-/** 菜单贴着被按的那块内容（气泡 / 协作预览行 / 文件行 / 附件块）摆放，避开手指位置 */
+/** 被按的位置在图片画廊的某张图片内时，返回该图片的目标 */
+function imageIn(
+  message: MessageView,
+  article: Element,
+  target: EventTarget | null,
+): ImageTarget | undefined {
+  if (!(target instanceof Element)) return undefined;
+  const btn = target.closest<HTMLElement>(".gallery button[data-image-index]");
+  if (!btn || !article.contains(btn)) return undefined;
+  const image = galleryImagesOf(message.attachments ?? [])[Number(btn.dataset.imageIndex)];
+  return image ? { url: image.url, name: image.name } : undefined;
+}
+
+/** 菜单贴着被按的那块内容（气泡 / 协作预览行 / 文件行 / 图片 / 附件块）摆放，避开手指位置 */
 function anchorOf(article: Element, target: EventTarget | null): MessageMenuAnchor {
   const block =
     target instanceof Element
-      ? target.closest(".bubble, .peerRow, .row.file, .attachBlock")
+      ? target.closest(".bubble, .peerRow, .row.file, .gallery button, .attachBlock")
       : null;
   const anchor =
     block && article.contains(block) ? block : article;
