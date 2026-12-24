@@ -193,10 +193,12 @@ const REPORT_FIELD_ALIASES: Record<string, string[]> = {
   summary: ["summary", "摘要", "总结"],
   issues: ["issues", "issue", "问题", "风险"],
   artifacts: ["artifacts", "artifact", "产物", "成果", "文件"],
-  selfCheck: ["selfCheck", "self-check", "自检", "检查"],
+  selfCheck: ["selfCheck", "self-check", "workerSelfCheck", "自检", "检查"],
   nextAction: ["nextAction", "next action", "下一步"],
 };
-/** 仅限制 artifacts 路径列表长度；其余字段保留全文与段落。 */
+/** 结构化字段（summary/issues/workerSelfCheck/nextAction）单字段长度上限。 */
+const REPORT_MAX_FIELD = 2_000;
+/** artifacts 路径列表长度上限；与其他字段共用同一截断口径。 */
 const REPORT_MAX_ARTIFACTS = 360;
 /** 通知里附带的完整回复长度上限；超过时截断并注明去 Worker 会话查原文。 */
 const REPORT_MAX_FULL_TEXT = 12_000;
@@ -305,11 +307,38 @@ function fallbackSummary(source: string): string | undefined {
   return undefined;
 }
 
+/**
+ * 报告各处统一的截断口径：未超上限原样返回；超出时在上限内取最后一段的边界截断
+ * （换行 → 句末标点 → 逗号/分号 → 空白，边界太靠前则退到下一级，都没有才硬截），
+ * 追加省略号与去向说明，避免把一句话或一个路径截成半截。
+ */
+function clipReportText(text: string, max: number, note: string): string {
+  if (text.length <= max) return text;
+  const head = text.slice(0, max);
+  const minKeep = Math.floor(max / 3);
+  let cut = max;
+  for (const marks of ["\n", "。！？!?…", "，,;；", " \t"]) {
+    let index = -1;
+    for (let i = head.length - 1; i >= minKeep; i -= 1) {
+      if (marks.includes(head[i]!)) {
+        index = i + 1;
+        break;
+      }
+    }
+    if (index > 0) {
+      cut = index;
+      break;
+    }
+  }
+  const kept = head.slice(0, cut).replace(/\s+$/, "") || head;
+  return `${kept}…${note}`;
+}
+
 function artifactPaths(text: string): string | undefined {
   const field = reportField(text, REPORT_FIELD_ALIASES.artifacts);
   if (field) return field;
   const paths = text.match(/`[^`]+`|[A-Za-z]:[\\/][^\s)\],;]+|(?:files|dist|docs|src)[\\/][^\s)\],;]+/g);
-  return paths?.filter((value, index, all) => all.indexOf(value) === index).slice(0, 8).join(", ").slice(0, REPORT_MAX_ARTIFACTS);
+  return paths?.filter((value, index, all) => all.indexOf(value) === index).join(", ");
 }
 
 export function buildReportText(input: {
@@ -322,12 +351,17 @@ export function buildReportText(input: {
 }): string {
   const source = input.answer?.text?.trim() ?? "";
   const structuredStatus = input.status === "done" ? "done" : input.status === "truncated" ? "partial" : input.status === "missing" ? "failed" : input.status === "blocked" ? "blocked" : "failed";
-  const summary = reportField(source, REPORT_FIELD_ALIASES.summary) ?? fallbackSummary(source);
-  const issues = reportField(source, REPORT_FIELD_ALIASES.issues)
-    ?? (input.status === "done" ? undefined : `${input.reason ?? "unanswered"}${input.detail ? `: ${input.detail}` : ""}`);
-  const artifacts = (reportField(source, REPORT_FIELD_ALIASES.artifacts) ?? artifactPaths(source))?.slice(0, REPORT_MAX_ARTIFACTS);
-  const selfCheck = reportField(source, REPORT_FIELD_ALIASES.selfCheck);
-  const nextAction = reportField(source, REPORT_FIELD_ALIASES.nextAction);
+  const fieldNote = `（超过 ${REPORT_MAX_FIELD} 字符已截断，完整内容见回复全文或 Worker 会话 ${input.workerId} 的回复）`;
+  const clipField = (value: string | undefined) => (value === undefined ? undefined : clipReportText(value, REPORT_MAX_FIELD, fieldNote));
+  const summary = clipField(reportField(source, REPORT_FIELD_ALIASES.summary) ?? fallbackSummary(source));
+  const issues = clipField(reportField(source, REPORT_FIELD_ALIASES.issues)
+    ?? (input.status === "done" ? undefined : `${input.reason ?? "unanswered"}${input.detail ? `: ${input.detail}` : ""}`));
+  const rawArtifacts = reportField(source, REPORT_FIELD_ALIASES.artifacts) ?? artifactPaths(source);
+  const artifacts = rawArtifacts === undefined
+    ? undefined
+    : clipReportText(rawArtifacts, REPORT_MAX_ARTIFACTS, `（超过 ${REPORT_MAX_ARTIFACTS} 字符已截断，完整清单见回复全文或 Worker 会话 ${input.workerId} 的回复）`);
+  const selfCheck = clipField(reportField(source, REPORT_FIELD_ALIASES.selfCheck));
+  const nextAction = clipField(reportField(source, REPORT_FIELD_ALIASES.nextAction));
   const header = [
     `worker: ${input.title} (session ${input.workerId})`,
     `status: ${structuredStatus}`,
@@ -349,9 +383,7 @@ export function buildReportText(input: {
     })
     .join("\n");
   if (summary !== undefined && flatten(summary) === flatten(sourceBody)) return header;
-  const fullText = source.length > REPORT_MAX_FULL_TEXT
-    ? `${source.slice(0, REPORT_MAX_FULL_TEXT)}\n…（回复超过 ${REPORT_MAX_FULL_TEXT} 字符已截断，完整原文见会话 ${input.workerId} 的回复）`
-    : source;
+  const fullText = clipReportText(source, REPORT_MAX_FULL_TEXT, `\n（回复超过 ${REPORT_MAX_FULL_TEXT} 字符已截断，完整原文见会话 ${input.workerId} 的回复）`);
   return `${header}\n\n回复全文:\n${fullText}`;
 }
 
@@ -559,8 +591,8 @@ export async function readLastAssistantText(
       if (!text && stopReason !== "length") return undefined;
       const maxChars = options?.maxChars;
       const clipped =
-        typeof maxChars === "number" && Number.isFinite(maxChars) && maxChars > 0 && text.length > maxChars
-          ? `${text.slice(0, maxChars)}…`
+        typeof maxChars === "number" && Number.isFinite(maxChars) && maxChars > 0
+          ? clipReportText(text, maxChars, "")
           : text;
       return { text: clipped, truncated: stopReason === "length" };
     }
