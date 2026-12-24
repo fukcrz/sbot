@@ -83,12 +83,17 @@ export function createMessages(core: Core) {
   const drainAgain = new Set<string>();
 
   const pendingEvents = (botId: string) => core.listMatterEvents(botId)
-    .filter((event) => event.handledStatus === "pending" && decodeSchedulerPayload(event.source))
+    .filter((event) => event?.handledStatus === "pending" && typeof event.id === "string" && typeof event.source === "string" && decodeSchedulerPayload(event.source))
     .sort((a, b) => (SCHEDULER_PRIORITY[a.priority] - SCHEDULER_PRIORITY[b.priority]) || (a.sequence - b.sequence));
 
   const drain = async (botId: string): Promise<void> => {
-    if (draining.has(botId)) return;
+    if (!core.handles.has(botId) || retryTimers.has(botId)) return;
+    if (draining.has(botId)) {
+      drainAgain.add(botId);
+      return;
+    }
     draining.add(botId);
+    let hasMore = false;
     try {
       // Select a bounded batch, but submit each message separately so message identity and order remain visible.
       const pending = pendingEvents(botId);
@@ -104,6 +109,7 @@ export function createMessages(core: Core) {
         if (isUser) userChars += payload.text.length;
         if (selected.length >= USER_BATCH_MAX_COUNT || userChars >= USER_BATCH_MAX_CHARS) break;
       }
+      hasMore = pending.length > selected.length;
       for (const event of selected) {
         const payload = decodeSchedulerPayload(event.source);
         if (!payload) continue;
@@ -141,16 +147,13 @@ export function createMessages(core: Core) {
       }
     } finally {
       draining.delete(botId);
-      if (drainAgain.delete(botId) || pendingEvents(botId).length > 0) scheduleDrain(botId, true);
+      // 失败由 retryTimer 负责，不能在 finally 同步重入并绕过退避。
+      if ((drainAgain.delete(botId) || hasMore) && !retryTimers.has(botId)) scheduleDrain(botId, true);
     }
   };
 
   const scheduleDrain = (botId: string, immediate = false): void => {
     if (immediate) {
-      if (draining.has(botId)) {
-        drainAgain.add(botId);
-        return;
-      }
       void drain(botId);
       return;
     }
@@ -226,7 +229,7 @@ export function createMessages(core: Core) {
         attachments.push(await core.resolveAttachmentInput(bot, input));
       }
       const quote = await core.resolveQuote(botId, req.quoteMessageId, req.quoteAttachmentPath);
-      const requestId = req.requestId ?? newId("req_");
+      const requestId = req.requestId || newId("req_");
       await this.enqueueSchedulerEvent(botId, {
         requestId,
         type: "user_message",

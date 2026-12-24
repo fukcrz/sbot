@@ -818,10 +818,15 @@ export class Runtime implements BotRuntime {
   async admitUserMessage(input: Pick<BotInputDraft, "text" | "attachments" | "quote" | "from" | "wake" | "requestId">): Promise<{ messageId: string }> {
     const root = this.requireRoot();
     const messageId = messageIdFor(input.requestId);
-    const entries = await this.allRootEntries();
-    const existing = entries.find((entry) => entry.kind === UserMessageEntry.kind && entryData<{ messageId?: string }>(entry)?.messageId === messageId);
-    if (!existing) {
-      await root.commit((tx) => tx.appendEntry(UserMessageEntry, root.id, { data: {
+    // 入队预投影、并发重试和队列回放可能同时到达；查重和写入须在同一事务内。
+    await root.commit(async (tx) => {
+      let cursor: Cursor | undefined;
+      do {
+        const page = await tx.scanEntries({ conversationId: root.id, order: "descending" }, 500, cursor);
+        if (page.items.some((entry) => entry.kind === UserMessageEntry.kind && entryData<{ messageId?: string }>(entry)?.messageId === messageId)) return;
+        cursor = page.next;
+      } while (cursor);
+      await tx.appendEntry(UserMessageEntry, root.id, { data: {
         text: input.text ?? "",
         time: Date.now(),
         messageId,
@@ -829,8 +834,8 @@ export class Runtime implements BotRuntime {
         ...(input.wake ? { wake: input.wake } : {}),
         ...(input.quote ? { quote: input.quote as unknown as JsonValue } : {}),
         ...((input.attachments ?? []).length ? { attachments: input.attachments as unknown as JsonValue } : {}),
-      } }), ROOT);
-    }
+      } });
+    }, ROOT);
     return { messageId };
   }
 
