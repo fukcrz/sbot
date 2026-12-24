@@ -19,5 +19,10 @@ export async function runTestCapture(win, { repoRoot, logDesktop }) {
     "fetch('/api/bots').then(r => r.json()).then(x => Array.isArray(x) ? x.length : -1).catch(() => -2)",
   );
   logDesktop("test.summary", { title, bots });
-  logDesktop("DESKTOP_OK", { shot, title, bots });
+  // 预加载桥提供的应用版本（关于页取的就是它）
+  const appVersion = await win.webContents.executeJavaScript(
+    "window.sbotDesktop?.getAppVersion?.().catch(() => '')",
+  );
+  logDesktop("test.app_version", { appVersion });
+  logDesktop("DESKTOP_OK", { shot, title, bots, appVersion });
 }

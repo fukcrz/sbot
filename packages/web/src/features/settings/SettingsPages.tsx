@@ -5,6 +5,7 @@ import { requestDesktopPermission } from "../../lib/notify";
 import type { FrpState, SelectOption, ThemeMode } from "../../types";
 import { Icon, type IconName } from "../../components/Icon";
 import { desktopHandlesDownloads } from "../../lib/downloadPrefs";
+import { BUILD_VERSION, resolveAppVersion } from "../../lib/appVersion";
 import {
   desktopHandlesWindowPrefs,
   loginItemSupported,
@@ -393,6 +394,16 @@ function clientPlatform(): string {
 }
 
 export function AboutPage() {
+  const [version, setVersion] = useState(BUILD_VERSION);
+  useEffect(() => {
+    let active = true;
+    void resolveAppVersion().then((resolved) => {
+      if (active) setVersion(resolved);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
   return (
     <>
       <div className="aboutBrand">
@@ -400,7 +411,7 @@ export function AboutPage() {
         <strong>Sbot</strong>
       </div>
       <SettingGroup>
-        <SettingRow label="版本">0.1.0</SettingRow>
+        <SettingRow label="版本">{version}</SettingRow>
         <SettingRow label="运行环境">{clientPlatform()}</SettingRow>
         <SettingRow label="GitHub">
           <a

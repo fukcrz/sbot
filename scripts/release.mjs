@@ -71,6 +71,15 @@ const updatedSource = appSource.replace(
 if (updatedSource === appSource) fail("未能更新 packages/backend/src/app.ts 的默认版本号");
 writeFileSync(appFile, updatedSource);
 
+// 发版后校验版本号来源一致：桌面安装包（app.getVersion）、后端 VERSION、Web 构建期版本（vite 从 package.json 注入）
+const sources = {
+  desktop: JSON.parse(readFileSync(path.join(packagesDir, "desktop", "package.json"), "utf8")).version,
+  web: JSON.parse(readFileSync(path.join(packagesDir, "web", "package.json"), "utf8")).version,
+  backend: /export const VERSION = process\.env\.SBOT_VERSION \|\| "(\d+\.\d+\.\d+)";/.exec(updatedSource)?.[1],
+};
+const mismatched = Object.entries(sources).filter(([, value]) => value !== version);
+if (mismatched.length > 0) fail(`版本号来源未同步：${mismatched.map(([key, value]) => `${key}=${value}`).join(" ")}`);
+
 git(["add", "package.json", "package-lock.json", "packages"]);
 git(["commit", "-m", `chore(release): v${version}`]);
 git(["tag", tag]);

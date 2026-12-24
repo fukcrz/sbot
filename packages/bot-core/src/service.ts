@@ -38,8 +38,8 @@ import type { SchedulableModelView } from "./host.ts";
 
 export interface SbotServiceOptions {
   dataDir: string;
-  /** 后端标识（健康检查返回，重启后保持稳定：写在 dataDir/server.json） */
-  version?: string;
+  /** 后端版本号：由 backend 传入 `VERSION`（`SBOT_VERSION` 或内置默认值），不在此处另设默认值 */
+  version: string;
 }
 
 export interface UploadFileInput {

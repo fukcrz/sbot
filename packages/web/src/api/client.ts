@@ -11,6 +11,7 @@ import type {
   CreateProviderRequest,
   FetchedProviderModel,
   FrpView,
+  HealthResponse,
   ClientPrefs,
   InheritanceView,
   LoginStartResponse,
@@ -572,6 +573,11 @@ export async function queryUsage(
 
 /** 直连后端自身的引用（同源） */
 const local: ServerRef = { id: "self", local: true };
+
+/** 直连后端的健康检查：版本号等运行时信息（免鉴权） */
+export async function getHealth(): Promise<HealthResponse> {
+  return apiFetch<HealthResponse>(local, Routes.health);
+}
 
 export async function listServers(): Promise<ServerView[]> {
   return apiFetch<ServerView[]>(local, MultiServerRoutes.servers);

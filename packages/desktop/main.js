@@ -11,6 +11,22 @@ const repoRoot = path.resolve(__dirname, "../..");
 const appDir = app.isPackaged ? app.getAppPath() : __dirname;
 const RELEASES_URL = "https://github.com/fukcrz/sbot/releases/latest";
 
+// 打包态的应用版本即安装包版本（自动更新比对的也是它）；源码态 app.getVersion() 拿不到包信息，
+// 会退回 Electron 自身版本号，改为读取桌面壳 package.json，保证关于页与后端版本都是发版号。
+function resolveAppVersion() {
+  if (app.isPackaged) return app.getVersion();
+  for (const file of [path.join(__dirname, "package.json"), path.join(__dirname, "..", "package.json")]) {
+    try {
+      const version = JSON.parse(readFileSync(file, "utf8")).version;
+      if (typeof version === "string" && version) return version;
+    } catch {
+      // 候选路径不可读时继续尝试下一个
+    }
+  }
+  return app.getVersion();
+}
+const appVersion = resolveAppVersion();
+
 const port = Number(process.env.SBOT_PORT || 7268);
 const host = "127.0.0.1";
 const backendHost = process.env.SBOT_HOST || host;
@@ -74,7 +90,7 @@ async function startBackend() {
     SBOT_PORT: String(port),
     SBOT_HOST: backendHost,
     SBOT_DATA_DIR: dataDir,
-    SBOT_VERSION: app.getVersion(),
+    SBOT_VERSION: appVersion,
   };
   if (packaged) {
     backendEnv.ELECTRON_RUN_AS_NODE = "1";
@@ -317,9 +333,9 @@ function createWindow({ show = true } = {}) {
   mainWindow.webContents.on("did-fail-load", (_event, code, description, url) => {
     logDesktop("window.load_failed", { code, description, url });
   });
-  const loadUrl = `${baseUrl}/?v=${encodeURIComponent(app.getVersion())}`;
+  const loadUrl = `${baseUrl}/?v=${encodeURIComponent(appVersion)}`;
   void mainWindow.loadURL(loadUrl);
-  logDesktop("window.loading", { baseUrl, version: app.getVersion() });
+  logDesktop("window.loading", { baseUrl, version: appVersion });
   return mainWindow;
 }
 
@@ -648,6 +664,8 @@ ipcMain.on("window:set-prefs", (_event, payload) => {
   applyLoginItem({ fromUser: true });
 });
 ipcMain.handle("window:capabilities", () => ({ loginItem: loginItemSupported() }));
+// 关于页显示的应用版本：打包态即安装包版本（与自动更新比对同源），源码态读桌面壳 package.json
+ipcMain.handle("app:version", () => appVersion);
 
 ipcMain.handle("update:get-state", () => updateState);
 ipcMain.handle("update:show-window", () => {
@@ -697,7 +715,7 @@ if (!gotLock) {
 
   app.whenReady().then(async () => {
     mkdirSync(dataDir, { recursive: true });
-    logDesktop("app.ready", { version: app.getVersion(), packaged: app.isPackaged, dataDir });
+    logDesktop("app.ready", { version: appVersion, packaged: app.isPackaged, dataDir });
     try {
       await startBackend();
       setupDownloads();

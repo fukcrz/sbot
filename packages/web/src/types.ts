@@ -218,6 +218,8 @@ export interface DesktopUpdateState {
 
 export interface DesktopBridge {
   customTitlebar?: boolean;
+  /** 桌面壳应用版本（打包态为安装包版本 app.getVersion()，源码态读桌面壳 package.json） */
+  getAppVersion?: () => Promise<string>;
   minimize?: () => void;
   toggleMaximize?: () => void;
   close?: () => void;

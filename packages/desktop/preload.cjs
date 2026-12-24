@@ -3,6 +3,7 @@ const { contextBridge, ipcRenderer, webUtils } = require("electron");
 contextBridge.exposeInMainWorld("sbotDesktop", {
   platform: process.platform,
   customTitlebar: process.platform === "win32",
+  getAppVersion: () => ipcRenderer.invoke("app:version"),
   minimize: () => ipcRenderer.send("window:minimize"),
   toggleMaximize: () => ipcRenderer.send("window:toggle-maximize"),
   close: () => ipcRenderer.send("window:close"),

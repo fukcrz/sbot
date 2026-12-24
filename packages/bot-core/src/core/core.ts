@@ -34,7 +34,7 @@ interface CoreState {
 export function createCore(options: SbotServiceOptions): Core {
   const state: CoreState = {
     dataDir: path.resolve(options.dataDir),
-    version: options.version ?? "0.1.0",
+    version: options.version,
     bus: new EventBus(),
     handles: new Map(),
     lastMessages: new Map(),
