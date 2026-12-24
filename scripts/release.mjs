@@ -1,7 +1,7 @@
 // 新版本准备：更新各处版本号，提交 chore(release) 并打 v<version> 标签。
 // 用法：npm run release:prepare -- 0.1.1 [push]
 import { execFileSync } from "node:child_process";
-import { readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { globSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -35,32 +35,26 @@ function writeJson(file, data) {
   writeFileSync(file, `${JSON.stringify(data, null, 2)}\n`);
 }
 
-const rootPkgFile = path.join(root, "package.json");
-const rootPkg = JSON.parse(readFileSync(rootPkgFile, "utf8"));
-rootPkg.version = version;
-writeJson(rootPkgFile, rootPkg);
-
-const packagesDir = path.join(root, "packages");
-for (const entry of readdirSync(packagesDir, { withFileTypes: true })) {
-  if (!entry.isDirectory()) continue;
-  const file = path.join(packagesDir, entry.name, "package.json");
-  let pkg;
-  try {
-    pkg = JSON.parse(readFileSync(file, "utf8"));
-  } catch {
-    continue;
-  }
-  pkg.version = version;
-  writeJson(file, pkg);
-}
-
+// 写入前对照 workspace 和锁文件，避免漏掉任一侧的版本仍然打标签。
 const lockFile = path.join(root, "package-lock.json");
 const lock = JSON.parse(readFileSync(lockFile, "utf8"));
-lock.version = version;
-for (const key of Object.keys(lock.packages ?? {})) {
-  if (key === "" || /^packages\/[^/]+$/.test(key)) lock.packages[key].version = version;
+const keys = new Set(["", "packages/desktop", "packages/web", "packages/backend"]);
+for (const file of globSync("packages/*/package.json", { cwd: root })) {
+  keys.add(path.dirname(file).split(path.sep).join("/"));
 }
-writeJson(lockFile, lock);
+for (const key of Object.keys(lock.packages ?? {})) {
+  if (/^packages\/[^/]+$/.test(key) && !keys.has(key)) fail(`找不到锁文件对应的 ${key}/package.json`);
+}
+const manifests = new Map();
+for (const key of keys) {
+  if (!lock.packages?.[key]) fail(`package-lock.json 缺少 ${key || "根包"}，请先同步锁文件`);
+  const file = path.join(root, key, "package.json");
+  const pkg = JSON.parse(readFileSync(file, "utf8"));
+  pkg.version = version;
+  manifests.set(key, { file, pkg });
+  lock.packages[key].version = version;
+}
+lock.version = version;
 
 const appFile = path.join(root, "packages", "backend", "src", "app.ts");
 const appSource = readFileSync(appFile, "utf8");
@@ -69,14 +63,20 @@ const updatedSource = appSource.replace(
   `export const VERSION = process.env.SBOT_VERSION || "${version}";`,
 );
 if (updatedSource === appSource) fail("未能更新 packages/backend/src/app.ts 的默认版本号");
+for (const { file, pkg } of manifests.values()) writeJson(file, pkg);
+writeJson(lockFile, lock);
 writeFileSync(appFile, updatedSource);
 
-// 发版后校验版本号来源一致：桌面安装包（app.getVersion）、后端 VERSION、Web 构建期版本（vite 从 package.json 注入）
+// 提交前回读所有版本来源，包含锁文件的顶层、根包和各 workspace。
+const writtenLock = JSON.parse(readFileSync(lockFile, "utf8"));
 const sources = {
-  desktop: JSON.parse(readFileSync(path.join(packagesDir, "desktop", "package.json"), "utf8")).version,
-  web: JSON.parse(readFileSync(path.join(packagesDir, "web", "package.json"), "utf8")).version,
-  backend: /export const VERSION = process\.env\.SBOT_VERSION \|\| "(\d+\.\d+\.\d+)";/.exec(updatedSource)?.[1],
+  "package-lock.json": writtenLock.version,
+  backend: /export const VERSION = process\.env\.SBOT_VERSION \|\| "(\d+\.\d+\.\d+)";/.exec(readFileSync(appFile, "utf8"))?.[1],
 };
+for (const [key, { file }] of manifests) {
+  sources[path.relative(root, file)] = JSON.parse(readFileSync(file, "utf8")).version;
+  sources[`package-lock.json:${key || "根包"}`] = writtenLock.packages?.[key]?.version;
+}
 const mismatched = Object.entries(sources).filter(([, value]) => value !== version);
 if (mismatched.length > 0) fail(`版本号来源未同步：${mismatched.map(([key, value]) => `${key}=${value}`).join(" ")}`);
 
