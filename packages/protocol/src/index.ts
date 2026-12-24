@@ -269,7 +269,7 @@ export interface QuotedAttachment {
   path: string;
 }
 
-/** 引用回复：被引用消息的作者、摘要、附件快照与消息 id（仅用于界面展示原始消息片段） */
+/** 引用回复：被引用消息的作者、摘要、附件快照与消息 id（用于跳转到原消息；旧数据可能缺少 id） */
 export interface MessageQuote {
   id: string;
   role: QuoteRole;

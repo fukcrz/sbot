@@ -1140,6 +1140,28 @@ article:has(.gallery:not(.single)) {
   overflow-wrap: anywhere;
   color: inherit;
 }
+.quote.clickable {
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background 0.15s ease;
+}
+@media (hover: hover) and (pointer: fine) {
+  .quote.clickable:hover {
+    background: color-mix(in srgb, currentColor 13%, transparent);
+  }
+}
+.quote.clickable:active {
+  background: color-mix(in srgb, currentColor 16%, transparent);
+}
+.quote.clickable:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .quote.clickable {
+    transition: none;
+  }
+}
 .quoteWho {
   font-size: 11px;
   font-weight: 500;

@@ -6,6 +6,7 @@ import {
   type PointerEvent,
   type ReactNode,
 } from "react";
+import { useAppStore } from "../../store/appStore";
 import { Icon, type IconName } from "../../components/Icon";
 import { Avatar } from "../../components/Avatar";
 import { ActionMenu } from "../../components/ActionMenu";
@@ -161,9 +162,10 @@ export function MessageMenu({
   );
 }
 
-function QuoteBlock({ quote }: { quote: MessageQuote }) {
-  return (
-    <div className="quote">
+function QuoteBlock({ quote, botId }: { quote: MessageQuote; botId: string }) {
+  const jumpToMessage = useAppStore((s) => s.jumpToMessage);
+  const content = (
+    <>
       <div className="quoteHead">
         <span className="quoteWho">
           {quote.role === "user" ? "你" : "Bot"}
@@ -176,6 +178,39 @@ function QuoteBlock({ quote }: { quote: MessageQuote }) {
           <span className="quoteFileName">{att.name}</span>
         </span>
       ))}
+    </>
+  );
+  // 旧数据可能只有文本快照没有原消息 id，此时保持纯展示
+  const targetId = quote.id;
+  if (!targetId) return <div className="quote">{content}</div>;
+  const jump = () => void jumpToMessage(botId, targetId);
+  return (
+    <div
+      className="quote clickable"
+      role="button"
+      tabIndex={0}
+      title="跳转到原消息"
+      onClick={(e) => {
+        // 正在卡片内拖选文字时不触发跳转
+        const selection = window.getSelection();
+        if (
+          selection &&
+          !selection.isCollapsed &&
+          selection.toString() &&
+          selection.anchorNode &&
+          e.currentTarget.contains(selection.anchorNode)
+        )
+          return;
+        jump();
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          jump();
+        }
+      }}
+    >
+      {content}
     </div>
   );
 }
@@ -693,7 +728,7 @@ export function MessageItem({
                   <PeerMessage wake={peerWake} text={m.text} />
                 ) : (
                   <div className="bubble">
-                    {m.quote && <QuoteBlock quote={m.quote} />}
+                    {m.quote && <QuoteBlock quote={m.quote} botId={bot.id} />}
                     {m.role === "user" ? m.text : <Markdown text={m.text} />}
                   </div>
                 )}

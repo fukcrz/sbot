@@ -337,7 +337,10 @@ export function createChatActions(set: StoreSet, get: StoreGet) {
           limit: MESSAGE_PAGE_SIZE,
         });
         const items = page.items.map((m) => normalizeMessage(server, m));
-        if (!items.some((m) => m.id === messageId)) return;
+        if (!items.some((m) => m.id === messageId)) {
+          get().showToast("原消息不存在或已删除");
+          return;
+        }
         set((s) => {
           const b = findBot(s, serverId, botId);
           if (!b) return;
