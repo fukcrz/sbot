@@ -6,6 +6,7 @@ import type {
   CompactionSettings,
   Conversation,
   ConversationId,
+  EntryId,
   Extension,
   RegistrySnapshot,
   TaskId,
@@ -15,7 +16,7 @@ import type {
 } from "@earendil-works/pi-durable";
 import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
 import { obj, str } from "@earendil-works/pi-schema";
-import { InternalInputEntry, extractText, firstModelMessage } from "./entries.ts";
+import { InternalInputEntry, NO_OUTPUT_MARKERS, extractText, firstModelMessage } from "./entries.ts";
 import { withInternalEventMarker } from "./internal-input.ts";
 import { ENTRY_KIND } from "./kinds.ts";
 import type { Logger } from "./log.ts";
@@ -142,8 +143,8 @@ export type WorkerReportEnqueue = (input: {
 export interface WorkerAnchorHost {
   /** 从 registry 按名字解析出扩展与工具对象（Bot 与 Worker 都显式选择，不默认全选） */
   resolveSelection(registry: RegistrySnapshot, extensionNames: string[], toolNames: string[]): AgentSelection;
-  /** 读取 Worker 会话最后一条 assistant 文本与截断标记（用于通知 Bot 的执行结果；默认取全文，可按需传 maxChars 截断） */
-  lastAssistantText(workerId: string, options?: { maxChars?: number }): Promise<LastAssistantAnswer | undefined>;
+  /** 按结算的回复条目读取 Worker 正文和截断标记。 */
+  lastAssistantText(workerId: string, options: { answerId: EntryId }): Promise<LastAssistantAnswer | undefined>;
   /** Worker 会话的上下文压缩设置（创建会话时写入 Agent 配置） */
   compaction(): CompactionSettings | undefined;
   /** 记录刚提交的输入的来源（供当前轮次判断是否来自其他 Bot） */
@@ -442,8 +443,9 @@ export function createWorkerAnchorTask(host: WorkerAnchorHost) {
             detail = d === undefined ? undefined : typeof d === "string" ? d : JSON.stringify(d);
           }
         }
-        // 只有正常结束时才读取最后回复；失败时可能读到上一次运行的旧回复，会误导 Bot。
-        const answer = status === "done" ? await host.lastAssistantText(workerId).catch(() => undefined) : undefined;
+        // 以本次提交的结算条目为准，不把前后轮回复当成本轮结果。
+        const answerId = sig?.kind === "value" && sig.value.status === "done" ? sig.value.answer : undefined;
+        const answer = answerId === undefined ? undefined : await host.lastAssistantText(workerId, { answerId }).catch(() => undefined);
         const effectiveStatus = status === "done" && answer?.truncated ? "truncated" : status;
         const report = buildReportText({ title: task.input.title, workerId, status: effectiveStatus, reason, detail, answer });
         if (effectiveStatus !== "done") {
@@ -538,26 +540,29 @@ export interface LastAssistantAnswer {
 export async function readLastAssistantText(
   conv: Conversation | undefined,
   ctx: import("@earendil-works/chord/context").Context,
-  options?: { maxChars?: number },
+  options?: { maxChars?: number; answerId?: EntryId },
 ): Promise<LastAssistantAnswer | undefined> {
   if (!conv) return undefined;
   try {
-    const page = await conv.entries({ order: "descending" }, 60, undefined, ctx);
+    const answerId = options?.answerId;
+    const page = answerId === undefined
+      ? await conv.entries({ order: "descending" }, 60, undefined, ctx)
+      : await conv.entries({ minEntryId: answerId, maxEntryId: answerId }, 1, undefined, ctx);
     for (const entry of page.items) {
       if (entry.kind !== ENTRY_KIND.assistant) continue;
       const msg = firstModelMessage(entry);
       if (!msg) continue;
       const stopReason = msg.stopReason ?? "stop";
       if (stopReason !== "stop" && stopReason !== "length") continue;
-      const text = extractText(msg.content).trim();
-      if (text) {
-        const maxChars = options?.maxChars;
-        const clipped =
-          typeof maxChars === "number" && Number.isFinite(maxChars) && maxChars > 0 && text.length > maxChars
-            ? `${text.slice(0, maxChars)}…`
-            : text;
-        return { text: clipped, truncated: stopReason === "length" };
-      }
+      const raw = extractText(msg.content).trim();
+      const text = NO_OUTPUT_MARKERS.includes(raw) ? "" : raw;
+      if (!text && stopReason !== "length") return undefined;
+      const maxChars = options?.maxChars;
+      const clipped =
+        typeof maxChars === "number" && Number.isFinite(maxChars) && maxChars > 0 && text.length > maxChars
+          ? `${text.slice(0, maxChars)}…`
+          : text;
+      return { text: clipped, truncated: stopReason === "length" };
     }
   } catch {
     /* ignore */

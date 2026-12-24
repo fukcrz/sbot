@@ -3,6 +3,7 @@ import type { JsonValue } from "@earendil-works/chord/json";
 import type {
   Conversation,
   ConversationId,
+  EntryId,
   Harness,
   TaskGraph,
   TaskId,
@@ -94,7 +95,7 @@ export class WorkerDirectory {
   }
 
   /** 读取 Worker 会话最后一条 assistant 文本（供 Worker anchor 任务汇总结果；默认全文，可用 maxChars 截断摘要） */
-  async lastAnswer(workerId: string, options?: { maxChars?: number }): Promise<LastAssistantAnswer | undefined> {
+  async lastAnswer(workerId: string, options?: { maxChars?: number; answerId?: EntryId }): Promise<LastAssistantAnswer | undefined> {
     const harness = this.host.requireHarness();
     const conv = await harness.conversation(Number(workerId) as unknown as ConversationId, ROOT);
     return readLastAssistantText(conv, ROOT, options);
