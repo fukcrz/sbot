@@ -363,6 +363,27 @@ small {
 .row .muted {
   max-width: 52%;
 }
+/* 模型/供应商展示名：只在词边界（空格、斜杠）换行，避免英文单词被断在中间 */
+.modelLabel,
+.usageRow > span.modelLabel {
+  overflow-wrap: break-word;
+  word-break: normal;
+  hyphens: none;
+}
+.row .muted.modelLabel {
+  max-width: 60%;
+  text-align: right;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+/* 供应商名/模型名各自为一个整体：优先从斜杠后换行，不拆英文单词 */
+.row .muted.modelLabel > span {
+  display: inline-block;
+  max-width: 100%;
+  overflow-wrap: break-word;
+}
 .row > svg {
   color: var(--muted);
 }

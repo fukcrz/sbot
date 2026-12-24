@@ -3,7 +3,7 @@ import type { ProviderAuthMethod, ProviderView } from "../../types";
 import { Icon } from "../../components/Icon";
 import { CustomSelect } from "../../components/CustomSelect";
 import { currentBot, useAppStore } from "../../store/appStore";
-import { modelLabel } from "../../lib/utils";
+import { modelLabel, providerLabel } from "../../lib/utils";
 import { customPreset, presetOf } from "../../data/providers";
 import { authLabel, authOptions } from "./providerAuth";
 import { formatContext } from "./shared";
@@ -15,7 +15,7 @@ function ProviderTitle({ provider }: { provider: ProviderView }) {
   return (
     <div className="line">
       <div className="grow" style={{ overflowWrap: "anywhere" }}>
-        <strong>{provider.name}</strong>
+        <strong className="modelLabel">{providerLabel(provider)}</strong>
         <small>{custom ? customPreset.name : preset.name}</small>
       </div>
       <button
@@ -212,8 +212,8 @@ function ProviderModelList({ provider }: { provider: ProviderView }) {
           <span className="modelGlyph">
             <Icon name="cpu" />
           </span>
-          <span className="grow">
-            {modelLabel(model, provider.name)}
+          <span className="grow modelLabel">
+            {modelLabel(model, providerLabel(provider))}
             <small>
               {model.model || "未设置模型 ID"}
               {model.contextWindow
@@ -261,7 +261,7 @@ export function ProviderPanel() {
         onClick={() =>
           state.confirmDelete(
             "删除供应商？",
-            `将删除「${provider.name}」及其 ${provider.models.length} 个模型。`,
+            `将删除「${providerLabel(provider)}」及其 ${provider.models.length} 个模型。`,
             () => state.deleteProvider(provider.id),
           )
         }

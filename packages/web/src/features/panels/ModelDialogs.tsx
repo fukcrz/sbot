@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { DialogShell } from "../../components/DialogShell";
 import { Icon } from "../../components/Icon";
 import { currentBot, useAppStore } from "../../store/appStore";
-import { modelLabel } from "../../lib/utils";
+import { modelLabel, providerLabel } from "../../lib/utils";
 import { presetOf } from "../../data/providers";
 import { formatContext, modalityLabel } from "./shared";
 
@@ -201,7 +201,7 @@ export function EditModelDialog({
     >
       <div className="field">
         <span>供应商</span>
-        <strong>{provider.name}</strong>
+        <strong className="modelLabel">{providerLabel(provider)}</strong>
       </div>
       <label className="field">
         <span>模型名</span>
@@ -278,7 +278,7 @@ export function EditModelDialog({
           onClick={() =>
             state.confirmDelete(
               "删除模型？",
-              `将从「${provider.name}」移除「${modelLabel(item, provider.name)}」。`,
+              `将从「${providerLabel(provider)}」移除「${modelLabel(item, providerLabel(provider))}」。`,
               () => state.deleteProviderModel(provider.id, item.id),
             )
           }

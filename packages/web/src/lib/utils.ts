@@ -4,6 +4,7 @@ import type {
   ProviderModel,
   ProviderView,
 } from "../types";
+import { customPreset, presetOf } from "../data/providers";
 
 export function uid(): string {
   if (crypto.randomUUID) return crypto.randomUUID();
@@ -14,6 +15,31 @@ export const BOT_STATUS_LABEL: Record<BotStatus, string> = {
   running: "运行中",
   idle: "空闲",
 };
+
+/** API 地址的主机名，用于名称没填时兜底展示 */
+function baseUrlHost(baseUrl?: string): string {
+  const raw = (baseUrl ?? "").trim();
+  if (!raw) return "";
+  try {
+    return new URL(raw).host;
+  } catch {
+    return "";
+  }
+}
+
+/** 供应商展示名：优先用配置的名称；没填时依次退回内置预设名、API 地址主机名 */
+export function providerLabel(
+  provider?: Pick<ProviderView, "name" | "preset" | "baseUrl">,
+): string {
+  const name = (provider?.name ?? "").trim();
+  if (name) return name;
+  const presetId = provider?.preset ?? "";
+  if (presetId && presetId !== customPreset.id) {
+    const preset = presetOf(presetId);
+    if (preset.id !== customPreset.id) return preset.name;
+  }
+  return baseUrlHost(provider?.baseUrl) || "未指定供应商";
+}
 
 export const modelLabel = (
   m: Pick<ProviderModel, "name" | "model">,
@@ -42,15 +68,17 @@ export const usableModels = (providers: ProviderView[]): ModelEntry[] =>
 export const findModel = (providers: ProviderView[], modelId: string) =>
   allModels(providers).find((item) => item.model.id === modelId);
 
-/** Bot 主模型的展示文本；modelRef 为空或引用失效时返回 undefined */
-export function modelLabelForRef(
+/** Bot 主模型的供应商名/模型名；modelRef 为空或引用失效时返回 undefined */
+export function modelPartsForRef(
   bot: Pick<Bot, "modelRef" | "providers">,
-  userLabel = false,
-): string | undefined {
+): { provider: string; model: string } | undefined {
   if (!bot.modelRef.startsWith("model:")) return undefined;
   const entry = findModel(bot.providers, bot.modelRef.slice(6));
   if (!entry) return undefined;
-  return userLabel ? entry.model.name : modelLabel(entry.model, entry.provider.name);
+  return {
+    provider: providerLabel(entry.provider),
+    model: entry.model.name || entry.model.model || "未命名模型",
+  };
 }
 
 export function hasUsableModelNotice(bot: Pick<Bot, "providers" | "providersLoaded">) {

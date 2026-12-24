@@ -2,7 +2,7 @@ import { Icon } from "../../components/Icon";
 import { Avatar } from "../../components/Avatar";
 import { currentBot, useAppStore } from "../../store/appStore";
 import { allBots, ownerOf } from "../../lib/inherit";
-import { allModels, modelLabelForRef } from "../../lib/utils";
+import { allModels, modelPartsForRef } from "../../lib/utils";
 import { levelLabel, Row } from "./shared";
 
 export function HomePanel() {
@@ -10,8 +10,9 @@ export function HomePanel() {
   const bot = currentBot(state);
   if (!bot) return null;
   const server = ownerOf(state, bot.id) || state.servers[0];
-  const selectedLabel = bot.modelRef.startsWith("model:")
-    ? modelLabelForRef(bot) || "未设置"
+  const selectedParts = modelPartsForRef(bot);
+  const selectedLabel = selectedParts
+    ? `${selectedParts.provider}/${selectedParts.model}`
     : "未设置";
   const modelCount = bot.providersLoaded
     ? allModels(bot.providers).length
@@ -52,7 +53,16 @@ export function HomePanel() {
         >
           <Icon name="cpu" />
           <span className="grow">使用模型</span>
-          <span className="muted">{selectedLabel}</span>
+          <span className="muted modelLabel" title={selectedLabel}>
+            {selectedParts ? (
+              <>
+                <span>{selectedParts.provider}/</span>
+                <span>{selectedParts.model}</span>
+              </>
+            ) : (
+              selectedLabel
+            )}
+          </span>
           <Icon name="chevron-right" />
         </button>
         <button
