@@ -21,6 +21,35 @@ const MESSAGE_PAGE_SIZE = 50;
 /** 在途消息加载：命中同一 Bot 的请求时返回同一个 Promise，调用方 await 到真实结果 */
 const loadingMessages = new Map<string, Promise<void>>();
 
+/** 消息窗口代次：切窗口（加载/回到最新、搜索跳转、释放历史）时递增，旧窗口迟到的响应按代次丢弃 */
+const windowGenerations = new Map<string, number>();
+/** 在途窗口替换计数：替换未完成时不让上翻分页按旧锚点发起 */
+const windowSwitches = new Map<string, number>();
+
+const windowKey = (serverId: string, botId: string) => `${serverId}:${botId}`;
+const windowGeneration = (key: string) => windowGenerations.get(key) ?? 0;
+const windowSwitching = (key: string) => (windowSwitches.get(key) ?? 0) > 0;
+const bumpWindowGeneration = (key: string): number => {
+  const next = (windowGenerations.get(key) ?? 0) + 1;
+  windowGenerations.set(key, next);
+  return next;
+};
+/** 开始一次窗口替换：返回本次代次，结束后必须配对 endWindowSwitch */
+const beginWindowSwitch = (key: string): number => {
+  windowSwitches.set(key, (windowSwitches.get(key) ?? 0) + 1);
+  return bumpWindowGeneration(key);
+};
+const endWindowSwitch = (key: string) => {
+  const left = (windowSwitches.get(key) ?? 0) - 1;
+  if (left > 0) windowSwitches.set(key, left);
+  else windowSwitches.delete(key);
+};
+/** 重拉快照时带走本地的流式占位：只有 Bot 仍在运行时才算活跃，漏掉 done 的旧占位不再常驻 */
+function keepStreaming(bot: Bot, items: MessageView[]): MessageView[] {
+  if (bot.status !== "running") return [];
+  return bot.messages.filter((m) => m.streaming && !items.some((item) => item.id === m.id));
+}
+
 async function buildAttachments(
   server: Server,
   botId: string,
@@ -73,6 +102,8 @@ export function createChatActions(set: StoreSet, get: StoreGet) {
   const mergeLatest = async (serverId: string, botId: string) => {
     const located = locateBot(get(), botId);
     if (!located) return;
+    const key = windowKey(serverId, botId);
+    const generation = windowGeneration(key);
     try {
       const page = await api.listMessages(
         serverRef(located.server),
@@ -85,6 +116,8 @@ export function createChatActions(set: StoreSet, get: StoreGet) {
       set((s) => {
         const bot = findBot(s, serverId, botId);
         if (!bot || !bot.messagesLoaded || bot.hasNewer) return;
+        // 期间已切到别的窗口：快照属于旧窗口，不再合并
+        if (windowGeneration(key) !== generation) return;
         // 已加载的更早消息按 id 保留，快照只用来补齐与更新，不重排本地已有顺序
         const known = new Set(latest.map((m) => m.id));
         const local = bot.messages.filter((m) => !known.has(m.id));
@@ -102,22 +135,25 @@ export function createChatActions(set: StoreSet, get: StoreGet) {
     serverId: string,
     botId: string,
   ): Promise<void> => {
-    const page = await api.listMessages(serverRef(server), botId, {
-      limit: MESSAGE_PAGE_SIZE,
-    });
-    const items = page.items.map((m) => normalizeMessage(server, m));
-    set((s) => {
-      const b = findBot(s, serverId, botId);
-      if (!b) return;
-      const streaming = b.messages.filter(
-        (m) => m.streaming && !items.some((item) => item.id === m.id),
-      );
-      b.messages = [...items, ...streaming];
-      b.hasMore = page.hasMore;
-      b.hasNewer = false;
-      b.messagesLoaded = true;
-      b.loadingMore = false;
-    });
+    const key = windowKey(serverId, botId);
+    const generation = beginWindowSwitch(key);
+    try {
+      const page = await api.listMessages(serverRef(server), botId, {
+        limit: MESSAGE_PAGE_SIZE,
+      });
+      const items = page.items.map((m) => normalizeMessage(server, m));
+      set((s) => {
+        const b = findBot(s, serverId, botId);
+        if (!b || windowGeneration(key) !== generation) return;
+        b.messages = [...items, ...keepStreaming(b, items)];
+        b.hasMore = page.hasMore;
+        b.hasNewer = false;
+        b.messagesLoaded = true;
+        b.loadingMore = false;
+      });
+    } finally {
+      endWindowSwitch(key);
+    }
   };
 
   const clearDraft = (serverId: string, botId: string, uploading: boolean) =>
@@ -241,9 +277,10 @@ export function createChatActions(set: StoreSet, get: StoreGet) {
       const located = locateBot(get(), botId);
       if (!located) return;
       const { server, serverId } = located;
-      const key = `${serverId}:${botId}`;
+      const key = windowKey(serverId, botId);
       const existing = loadingMessages.get(key);
       if (existing) return existing;
+      const generation = beginWindowSwitch(key);
       const task = (async () => {
         try {
           const page = await api.listMessages(serverRef(server), botId, {
@@ -252,11 +289,8 @@ export function createChatActions(set: StoreSet, get: StoreGet) {
           const items = page.items.map((m) => normalizeMessage(server, m));
           set((s) => {
             const bot = findBot(s, serverId, botId);
-            if (!bot) return;
-            const streaming = bot.messages.filter(
-              (m) => m.streaming && !items.some((item) => item.id === m.id),
-            );
-            bot.messages = [...items, ...streaming];
+            if (!bot || windowGeneration(key) !== generation) return;
+            bot.messages = [...items, ...keepStreaming(bot, items)];
             bot.hasMore = page.hasMore;
             bot.hasNewer = false;
             bot.messagesLoaded = true;
@@ -265,6 +299,8 @@ export function createChatActions(set: StoreSet, get: StoreGet) {
           });
         } catch (error) {
           fail(error);
+        } finally {
+          endWindowSwitch(key);
         }
       })();
       loadingMessages.set(key, task);
@@ -280,8 +316,11 @@ export function createChatActions(set: StoreSet, get: StoreGet) {
       if (!located) return;
       const { bot, server, serverId } = located;
       if (!bot.hasMore || bot.loadingMore || !bot.messages.length) return;
-      const key = `${serverId}:${botId}`;
+      const key = windowKey(serverId, botId);
       if (loadingMessages.has(key)) return;
+      // 正在切窗口（回到最新/搜索跳转）时不按旧窗口的锚点分页
+      if (windowSwitching(key)) return;
+      const generation = windowGeneration(key);
       set((s) => {
         const b = findBot(s, serverId, botId);
         if (b) b.loadingMore = true;
@@ -296,6 +335,11 @@ export function createChatActions(set: StoreSet, get: StoreGet) {
           set((s) => {
             const b = findBot(s, serverId, botId);
             if (!b) return;
+            // 迟到分页：窗口已换代，不能拼进新窗口，也不能改它的 hasMore
+            if (windowGeneration(key) !== generation) {
+              b.loadingMore = false;
+              return;
+            }
             const known = new Set(b.messages.map((m) => m.id));
             b.messages = [
               ...items.filter((m) => !known.has(m.id)),
@@ -331,23 +375,25 @@ export function createChatActions(set: StoreSet, get: StoreGet) {
         });
         return;
       }
+      const key = windowKey(serverId, botId);
+      const generation = beginWindowSwitch(key);
       try {
         const page = await api.listMessages(serverRef(server), botId, {
           around: messageId,
           limit: MESSAGE_PAGE_SIZE,
         });
         const items = page.items.map((m) => normalizeMessage(server, m));
+        // 期间已切到别的窗口：迟到的 around 响应不再覆盖当前窗口
+        if (windowGeneration(key) !== generation) return;
         if (!items.some((m) => m.id === messageId)) {
           get().showToast("原消息不存在或已删除");
           return;
         }
         set((s) => {
           const b = findBot(s, serverId, botId);
-          if (!b) return;
-          const streaming = b.messages.filter(
-            (m) => m.streaming && !items.some((item) => item.id === m.id),
-          );
-          b.messages = [...items, ...streaming];
+          if (!b || windowGeneration(key) !== generation) return;
+          // 历史窗口不带最新窗口的流式占位：流式内容属于最新窗口，回来时再拉
+          b.messages = items;
           b.hasMore = page.hasMore;
           b.hasNewer = page.hasNewer;
           b.messagesLoaded = true;
@@ -356,6 +402,8 @@ export function createChatActions(set: StoreSet, get: StoreGet) {
         });
       } catch (error) {
         fail(error);
+      } finally {
+        endWindowSwitch(key);
       }
     },
 
@@ -386,15 +434,20 @@ export function createChatActions(set: StoreSet, get: StoreGet) {
       }
     },
 
-    releaseHistory: (botId: string) =>
+    releaseHistory: (botId: string) => {
+      const located = locateBot(get(), botId);
+      if (!located) return;
+      const { bot, serverId } = located;
+      if (bot.hasNewer || bot.messages.length <= MESSAGE_PAGE_SIZE) return;
+      // 释放后是新窗口：在途的旧分页响应作废
+      bumpWindowGeneration(windowKey(serverId, botId));
       set((s) => {
-        const located = locateBot(s, botId);
-        if (!located) return;
-        const b = located.bot;
-        if (b.hasNewer || b.messages.length <= MESSAGE_PAGE_SIZE) return;
+        const b = findBot(s, serverId, botId);
+        if (!b || b.hasNewer || b.messages.length <= MESSAGE_PAGE_SIZE) return;
         b.messages = b.messages.slice(-MESSAGE_PAGE_SIZE);
         b.hasMore = true;
-      }),
+      });
+    },
 
     sendMessage: doSend,
 

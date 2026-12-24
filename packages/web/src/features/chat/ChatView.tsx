@@ -11,9 +11,11 @@ export function ChatView() {
   const messages = bot?.messages || [];
   // 已经在跑但还没拿到第一条文字：消息区需要看到 Bot 在等。
   // 末尾已有 Bot 消息时由那条消息自己的头像承担，不再额外挂一个等待头像。
+  // 看搜索跳转得到的历史窗口时不挂等待头像：正在跑的回复属于最新窗口。
   const lastMessage = messages[messages.length - 1];
   const waiting =
     !!bot &&
+    !bot.hasNewer &&
     bot.status === "running" &&
     !messages.some((m) => m.streaming) &&
     !(lastMessage && lastMessage.role === "bot");
