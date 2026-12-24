@@ -86,6 +86,7 @@ import { WorkerDirectory } from "./worker-directory.ts";
 import { StreamProjector } from "./stream-projector.ts";
 import { createQuestionTimeoutTask, QUESTION_TIMEOUT_TASK_NAME, type QuestionTimeoutHost } from "./question-timeout.ts";
 import { withInternalEventMarker } from "./internal-input.ts";
+import { inputTimeLine } from "./time.ts";
 import { createLogger, redact, type Logger } from "./log.ts";
 
 const DB_FILE = "runtime.sqlite";
@@ -814,8 +815,10 @@ export class Runtime implements BotRuntime {
     // 标记只进 model content，entry kind/data 与投影（用户可见文本）保持不变。
     const rawText = input.text ?? "";
     const label = internalLabelOf(input);
-    const modelText = label ? withInternalEventMarker(label, rawText) : rawText;
-    const content = buildUserContent(modelText, attachments, input.quote);
+    // 内部输入的来源标记已含时间；普通用户消息与可见唤醒的时间行附在本次新输入的模型内容开头，不进 system。
+    const content = label
+      ? buildUserContent(withInternalEventMarker(label, rawText), attachments, input.quote)
+      : withInputTime(buildUserContent(rawText, attachments, input.quote), input.from === "wake" ? "唤醒时间" : "消息时间");
     const kind = input.visible ? UserMessageEntry.kind : InternalInputEntry.kind;
     const messageId = input.visible ? messageIdFor(input.requestId) : undefined;
     const data = input.visible
@@ -941,7 +944,7 @@ export class Runtime implements BotRuntime {
     await root.submit(
       {
         type: "input",
-        content: choice,
+        content: withInputTime(choice, "消息时间") as never,
         requestId: answerRequestId,
         onAbort: "keep",
         entry: {
@@ -1711,6 +1714,24 @@ export class Runtime implements BotRuntime {
     if (!this.root) throw new Error("runtime 未打开或已关闭");
     return this.root;
   }
+}
+
+/** 在模型可见输入（纯文本或 content blocks）最前加一行时间；只影响 model content，不改 entry.data 与用户可见文本。 */
+function withInputTime(content: unknown, kind: "消息时间" | "唤醒时间", now: Date = new Date()): unknown {
+  const line = inputTimeLine(kind, now);
+  if (typeof content === "string") return content ? `${line}\n${content}` : line;
+  if (Array.isArray(content)) {
+    const blocks = [...content];
+    const first = blocks[0] as { type?: string; text?: string } | undefined;
+    if (first && typeof first === "object" && first.type === "text") {
+      const text = first.text ?? "";
+      blocks[0] = { ...first, text: text ? `${line}\n${text}` : line };
+      return blocks;
+    }
+    blocks.unshift({ type: "text", text: line });
+    return blocks;
+  }
+  return content;
 }
 
 /** 组装模型可见的用户输入内容：图片进 image block，其余只给引用文本。 */

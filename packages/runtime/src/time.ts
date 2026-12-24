@@ -18,3 +18,11 @@ export function localTimeText(now: Date = new Date()): string {
   const offset = `UTC${sign}${hours}${minutes > 0 ? `:${String(minutes).padStart(2, "0")}` : ""}`;
   return `${text}（${zone}，${offset}）`;
 }
+
+/**
+ * 可见新输入（用户消息 / 可见唤醒）开头的一次性时间行，如 `[消息时间 2026-12-23 10:32:05（Asia/Shanghai，UTC+8）]`。
+ * 只随该条输入进模型内容一次，不进 system，也不改 entry.data 与用户可见文本。
+ */
+export function inputTimeLine(kind: "消息时间" | "唤醒时间", now: Date = new Date()): string {
+  return `[${kind} ${localTimeText(now)}]`;
+}

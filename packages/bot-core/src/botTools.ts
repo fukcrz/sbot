@@ -11,7 +11,7 @@ import { truncatedToolCallRecoveryHook } from "./truncationRecovery.ts";
 import { sharedBotPromptSections } from "./sharedPrompts.ts";
 import { fail, ok } from "./toolResult.ts";
 import { TOOL_NAME_PROBE, extensionToolNames } from "./toolNames.ts";
-import { formatWorkerInfo, formatOtherBot, timeText } from "./infoFormat.ts";
+import { formatEnvConfig, formatOtherBot, formatOtherBotIdentity, formatWorkerInfo, timeText } from "./infoFormat.ts";
 import { badRequest, isDirectory } from "./util.ts";
 
 function readIfPresent(file: string): string | undefined {
@@ -94,6 +94,22 @@ function sendToBotTool(host: CoreHost, botId: string): ToolRegistration {
         if (message === "") throw badRequest("消息内容为空");
         await host.sendBotMessage(botId, target, message, `bot-msg:${botId}:${target}:${api.callId}`);
         return ok(`已发送给 Bot ${target}`);
+      } catch (error) {
+        return fail(error);
+      }
+    },
+  });
+}
+
+function botDirectoryTool(host: CoreHost, botId: string): ToolRegistration {
+  return defineTool({
+    name: "bot_directory",
+    description: "查看其他 Bot 的标签与实时状态（运行中/空闲、活跃 Worker 数）。固定名单（id、名称、标签）已在 sbot-env，需要忙闲时再查。",
+    parameters: obj({}),
+    execute: async () => {
+      try {
+        const bots = host.listOtherBots(botId);
+        return ok(bots.length === 0 ? "没有其他 Bot。" : bots.map(formatOtherBot).join("\n"));
       } catch (error) {
         return fail(error);
       }
@@ -388,6 +404,7 @@ export function createBotExtension(host: CoreHost, botId: string): Extension {
     sendFilesTool(host, botId),
     notifyUserTool(host, botId),
     sendToBotTool(host, botId),
+    botDirectoryTool(host, botId),
     ...matterTools(host, botId),
     ...memoryTools(host, botId),
     ...workerTools(host, botId),
@@ -421,19 +438,18 @@ export function createBotExtension(host: CoreHost, botId: string): Extension {
       }),
       section("sbot-env", async () => {
         const lines: string[] = [
-          `当前时间：${localTimeText()}`,
           `系统：${platformText()}`,
           `Bot 目录：${host.botDirOf(botId)}`,
           "",
-          await host.describeConfig(botId),
+          formatEnvConfig(host.readBot(botId), host.availableModels?.(botId) ?? []),
           "",
           host.describeInheritance(botId),
           "",
-          "其他 Bot：",
+          "其他 Bot（实时状态用 bot_directory 查）：",
         ];
         const others = host.listOtherBots(botId);
         if (others.length === 0) lines.push("- （无）");
-        for (const bot of others) lines.push(formatOtherBot(bot));
+        for (const bot of others) lines.push(formatOtherBotIdentity(bot));
         return lines.join("\n");
       }),
     ],
