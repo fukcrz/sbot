@@ -194,7 +194,60 @@ const REPORT_FIELD_ALIASES: Record<string, string[]> = {
   selfCheck: ["selfCheck", "self-check", "自检", "检查"],
   nextAction: ["nextAction", "next action", "下一步"],
 };
-const REPORT_MAX_FIELD = 360;
+/** 仅限制 artifacts 路径列表长度；其余字段保留全文与段落。 */
+const REPORT_MAX_ARTIFACTS = 360;
+/** 通知里附带的完整回复长度上限；超过时截断并注明去 Worker 会话查原文。 */
+const REPORT_MAX_FULL_TEXT = 12_000;
+const ALL_REPORT_FIELD_KEYS = new Set(
+  Object.values(REPORT_FIELD_ALIASES).flat().map((name) => name.trim().toLowerCase()),
+);
+
+/** 去掉行首 markdown 装饰：引用 >、标题 #、列表符号、序号 1. 或 1) 或 1、（可叠加）。 */
+function stripLineLead(line: string): string {
+  let out = line.trim();
+  for (;;) {
+    const next = out
+      .replace(/^>+\s*/, "")
+      .replace(/^#{1,6}\s*/, "")
+      .replace(/^[-*+]\s+/, "")
+      .replace(/^\d+[.)、]\s*/, "")
+      .trim();
+    if (next === out) break;
+    out = next;
+  }
+  return out;
+}
+
+/** 归一化字段名：去行首装饰与首尾加粗/下划线标记，转小写。 */
+function normalizeFieldKey(raw: string): string {
+  let out = stripLineLead(raw);
+  for (;;) {
+    const next = out.replace(/^[*_]+/, "").replace(/[*_]+$/, "").trim();
+    if (next === out) break;
+    out = next;
+  }
+  return out.toLowerCase();
+}
+
+/** 只有标题没有正文的行：ATX 标题（`## 标题`）或整行只有一个加粗/下划线词（`**根因**`）。 */
+function isHeadingOnly(line: string): boolean {
+  const trimmed = line.trim();
+  if (!trimmed) return false;
+  if (/^(?:>\s*)*#{1,6}\s+\S/.test(trimmed)) return true;
+  const core = trimmed.replace(/^(?:>\s*)+/, "");
+  return /^(?:\*\*|__)[^*_]+(?:\*\*|__)[:：]?$/.test(core);
+}
+
+/** 去掉字段值首尾空行（保留段落之间的一个空行）。 */
+function trimBlankLines(values: string[]): string[] {
+  const out: string[] = [];
+  for (const value of values) {
+    if (value === "" && (out.length === 0 || out[out.length - 1] === "")) continue;
+    out.push(value);
+  }
+  while (out.length > 0 && out[out.length - 1] === "") out.pop();
+  return out;
+}
 
 function reportField(text: string, names: string[]): string | undefined {
   const wanted = new Set(names.map((name) => name.trim().toLowerCase()));
@@ -202,30 +255,62 @@ function reportField(text: string, names: string[]): string | undefined {
   const values: string[] = [];
   for (const rawLine of text.split(/\r?\n/)) {
     const line = rawLine.trim();
-    const separator = line.search(/[:：]/);
-    if (separator >= 0) {
-      const key = line.slice(0, separator).trim().toLowerCase();
-      if (wanted.has(key)) {
-        collecting = true;
-        const value = line.slice(separator + 1).trim();
-        if (value) values.push(value);
-        continue;
-      }
-      if (collecting && key.length > 0) break;
+    if (!line) {
+      if (collecting) values.push("");
+      continue;
     }
-    if (collecting && line) values.push(line);
+    const separator = line.search(/[:：]/);
+    const key = separator >= 0 ? normalizeFieldKey(line.slice(0, separator)) : normalizeFieldKey(line);
+    // 字段名可带 markdown 装饰：`**摘要**：...`、`## 摘要`、`1) 摘要：...`
+    if (wanted.has(key) && (separator >= 0 || isHeadingOnly(line))) {
+      collecting = true;
+      values.length = 0;
+      const value = separator >= 0 ? line.slice(separator + 1).trim() : "";
+      if (value) values.push(value);
+      continue;
+    }
+    if (collecting) {
+      // 命中其他已知字段或新的 markdown 标题 → 当前字段结束
+      if (isHeadingOnly(line) || (separator >= 0 && ALL_REPORT_FIELD_KEYS.has(key))) break;
+      values.push(line);
+    }
   }
-  return values.join(" ").replace(/\s+/g, " ").trim().slice(0, REPORT_MAX_FIELD) || undefined;
+  return trimBlankLines(values).join("\n") || undefined;
+}
+
+/** 摘要兜底：取第一段正文（跳过标题行、空行与列表符号），保留段内换行。 */
+function fallbackSummary(source: string): string | undefined {
+  const lines = source.split(/\r?\n/);
+  const picked: string[] = [];
+  let started = false;
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (!started) {
+      if (!line || isHeadingOnly(line)) continue;
+      started = true;
+    } else if (!line || isHeadingOnly(line)) {
+      break;
+    }
+    picked.push(stripLineLead(line));
+  }
+  const paragraph = picked.join("\n").trim();
+  if (paragraph) return paragraph;
+  // 整篇只有标题/空行时退回第一个非空行的标题文字
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (line) return normalizeFieldKey(line) || line;
+  }
+  return undefined;
 }
 
 function artifactPaths(text: string): string | undefined {
   const field = reportField(text, REPORT_FIELD_ALIASES.artifacts);
   if (field) return field;
   const paths = text.match(/`[^`]+`|[A-Za-z]:[\\/][^\s)\],;]+|(?:files|dist|docs|src)[\\/][^\s)\],;]+/g);
-  return paths?.filter((value, index, all) => all.indexOf(value) === index).slice(0, 8).join(", ").slice(0, REPORT_MAX_FIELD);
+  return paths?.filter((value, index, all) => all.indexOf(value) === index).slice(0, 8).join(", ").slice(0, REPORT_MAX_ARTIFACTS);
 }
 
-function buildReportText(input: {
+export function buildReportText(input: {
   title: string;
   workerId: string;
   status: string;
@@ -235,14 +320,13 @@ function buildReportText(input: {
 }): string {
   const source = input.answer?.text?.trim() ?? "";
   const structuredStatus = input.status === "done" ? "done" : input.status === "truncated" ? "partial" : input.status === "missing" ? "failed" : input.status === "blocked" ? "blocked" : "failed";
-  const summary = reportField(source, REPORT_FIELD_ALIASES.summary)
-    ?? (source ? source.split(/\r?\n/)[0].replace(/^[-*#\s]+/, "").slice(0, REPORT_MAX_FIELD) : undefined);
+  const summary = reportField(source, REPORT_FIELD_ALIASES.summary) ?? fallbackSummary(source);
   const issues = reportField(source, REPORT_FIELD_ALIASES.issues)
     ?? (input.status === "done" ? undefined : `${input.reason ?? "unanswered"}${input.detail ? `: ${input.detail}` : ""}`);
-  const artifacts = reportField(source, REPORT_FIELD_ALIASES.artifacts) ?? artifactPaths(source);
+  const artifacts = (reportField(source, REPORT_FIELD_ALIASES.artifacts) ?? artifactPaths(source))?.slice(0, REPORT_MAX_ARTIFACTS);
   const selfCheck = reportField(source, REPORT_FIELD_ALIASES.selfCheck);
   const nextAction = reportField(source, REPORT_FIELD_ALIASES.nextAction);
-  const lines = [
+  const header = [
     `worker: ${input.title} (session ${input.workerId})`,
     `status: ${structuredStatus}`,
     `summary: ${summary ?? (input.status === "done" ? "Worker completed without a summary." : "Worker result unavailable.")}`,
@@ -250,8 +334,23 @@ function buildReportText(input: {
     `artifacts: ${artifacts ?? "none reported"}`,
     `workerSelfCheck: ${selfCheck ?? "not reported"}`,
     `nextAction: ${nextAction ?? (input.status === "done" ? "Bot should inspect artifacts and validate the result." : "Bot should inspect the Worker transcript and decide whether to retry or continue.")}`,
-  ];
-  return lines.join("\n");
+  ].join("\n");
+  if (!source) return header;
+  // 摘要已覆盖整段回复时不再重复附原文（比较前去掉字段行自己的字段名前缀）
+  const flatten = (value: string) => value.replace(/\s+/g, " ").trim();
+  const sourceBody = source
+    .split(/\r?\n/)
+    .map((line) => {
+      const separator = line.search(/[:：]/);
+      if (separator < 0) return line;
+      return ALL_REPORT_FIELD_KEYS.has(normalizeFieldKey(line.slice(0, separator))) ? line.slice(separator + 1) : line;
+    })
+    .join("\n");
+  if (summary !== undefined && flatten(summary) === flatten(sourceBody)) return header;
+  const fullText = source.length > REPORT_MAX_FULL_TEXT
+    ? `${source.slice(0, REPORT_MAX_FULL_TEXT)}\n…（回复超过 ${REPORT_MAX_FULL_TEXT} 字符已截断，完整原文见会话 ${input.workerId} 的回复）`
+    : source;
+  return `${header}\n\n回复全文:\n${fullText}`;
 }
 
 export function createWorkerAnchorTask(host: WorkerAnchorHost) {
@@ -361,7 +460,9 @@ export function createWorkerAnchorTask(host: WorkerAnchorHost) {
         const label = origin ? `${baseLabel} · 原请求来自 ${origin.name}` : baseLabel;
         const text = withInternalEventMarker(label, report);
         const requestId = `worker-report:${task.id}`;
-        const normalized = `${effectiveStatus} ${reason ?? ""} ${report}`.toLowerCase();
+        // 优先级只看结构化字段（summary/issues 等），不让回复全文正文里的词误判为求助/验收
+        const reportHeader = report.split("\n\n回复全文:\n")[0];
+        const normalized = `${effectiveStatus} ${reason ?? ""} ${reportHeader}`.toLowerCase();
         const priority = effectiveStatus === "blocked" || /help|block|risk|阻塞|求助|风险/.test(normalized)
           ? "urgent" as const
           : /accept|deliver|验收|交付/.test(normalized)
