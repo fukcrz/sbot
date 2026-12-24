@@ -110,6 +110,9 @@ export function extractText(content: unknown): string {
   return parts.join("");
 }
 
+/** 仅在整条模型回复是占位语时静默；流式阶段暂存可能匹配的前缀。 */
+export const NO_OUTPUT_MARKERS = ["（本轮无输出）", "(本轮无输出)"];
+
 /** 从一条 assistant 消息（模型输出）中取文本内容 */
 export function extractAssistantText(message: unknown): string {
   if (!message || typeof message !== "object") return "";
@@ -279,7 +282,8 @@ export function projectEntry(
       // Bot 的文字输出在用户轮次面向用户：不仅最终回复，工具调用前的进度说明也投影为 Bot 消息；失败/中止的输出不投影。
       if (stopReason === "error" || stopReason === "aborted") return null;
       const text = extractText(msg.content);
-      if (!text.trim()) return null;
+      const trimmed = text.trim();
+      if (!trimmed || NO_OUTPUT_MARKERS.includes(trimmed)) return null;
       return {
         id,
         time: isoFrom(msg.timestamp),

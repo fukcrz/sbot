@@ -134,13 +134,13 @@ export function createLifecycle(core: Core) {
             ...(extra?.instructions ? { instructions: extra.instructions } : {}),
           });
         },
-        enqueueWorkerReport: async ({ requestId, type, priority, text, wake }) => {
+        enqueueWorkerReport: async ({ requestId, type, priority, text, wake, peerOrigin }) => {
           await core.enqueueSchedulerEvent(botId, {
             requestId,
             type,
             source: "worker",
             priority,
-            payload: { text, visible: false, from: "wake", wake },
+            payload: { text, visible: false, from: "wake", wake, peerOrigin },
           });
         },
         compaction: compactionOf(bot),

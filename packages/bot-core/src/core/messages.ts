@@ -2,7 +2,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { AnswerQuestionRequest, Attachment, MessageQuote, MessagesPage, MessageView, SendMessageRequest, SendMessageResponse, UsageRange, UsageSummary } from "@sbot/protocol";
-import { messageIdFor } from "@sbot/runtime";
+import { messageIdFor, type BotInputDraft } from "@sbot/runtime";
 import { writeBotJson, type StoredBot } from "../botData.ts";
 import type { UploadFileInput, RegisterFileRequest } from "../service.ts";
 import { badRequest, classifyKind, ensureDir, isFile, newId, notFound, resolveInside, resolveRealInside, sanitizeFileName } from "../util.ts";
@@ -14,13 +14,14 @@ function schedulerEventId(requestId: string): string {
   return `scheduler:${requestId}`;
 }
 
-type SchedulerPayload = {
+export type SchedulerPayload = {
   text: string;
   attachments?: Attachment[];
   quote?: MessageQuote;
   wake?: string;
   visible?: boolean;
   from?: "user" | "wake";
+  peerOrigin?: BotInputDraft["peer"];
 };
 
 export function encodeSchedulerPayload(source: string, payload: SchedulerPayload): string {
@@ -34,8 +35,10 @@ export function decodeSchedulerPayload(source: string): { source: string } & Sch
   try {
     const payload = JSON.parse(Buffer.from(source.slice(index + marker.length), "base64url").toString("utf8")) as {
       text?: unknown; attachments?: unknown; quote?: unknown; wake?: unknown; visible?: unknown; from?: unknown;
+      peerOrigin?: { botId?: unknown; name?: unknown };
     };
     if (typeof payload.text !== "string") return null;
+    const peer = payload.peerOrigin;
     return {
       source: source.slice(0, index),
       text: payload.text,
@@ -44,6 +47,9 @@ export function decodeSchedulerPayload(source: string): { source: string } & Sch
       ...(typeof payload.wake === "string" ? { wake: payload.wake } : {}),
       ...(typeof payload.visible === "boolean" ? { visible: payload.visible } : {}),
       ...(payload.from === "user" || payload.from === "wake" ? { from: payload.from } : {}),
+      ...(payload.visible === false && typeof peer?.botId === "string" && peer.botId && typeof peer.name === "string"
+        ? { peerOrigin: { botId: peer.botId, name: peer.name } }
+        : {}),
     };
   } catch {
     return null;
@@ -120,6 +126,7 @@ export function createMessages(core: Core) {
           visible: payload.visible ?? true,
           from: payload.from ?? (payload.visible === false ? "wake" : "user"),
           ...(payload.wake ? { wake: payload.wake } : {}),
+          ...(payload.peerOrigin ? { peer: payload.peerOrigin } : {}),
           requestId,
           ...(payload.visible !== false ? { admitted: true } : {}),
         });

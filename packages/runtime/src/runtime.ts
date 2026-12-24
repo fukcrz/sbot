@@ -856,7 +856,11 @@ export class Runtime implements BotRuntime {
           ...(input.quote ? { quote: input.quote as unknown as JsonValue } : {}),
           ...(attachments.length ? { attachments: attachments as unknown as JsonValue } : {}),
         }
-      : { from: input.from ?? "system", time: Date.now() };
+      : {
+          from: input.from ?? "system",
+          time: Date.now(),
+          ...(input.peer ? { peerOrigin: input.peer as unknown as JsonValue } : {}),
+        };
     const submission = await root.submit(
       {
         type: "input",

@@ -136,6 +136,7 @@ export type WorkerReportEnqueue = (input: {
   priority: "urgent" | "acceptance" | "worker";
   text: string;
   wake: string;
+  peerOrigin?: WorkerAnchorInput["peerOrigin"];
 }) => Promise<void>;
 
 export interface WorkerAnchorHost {
@@ -470,7 +471,7 @@ export function createWorkerAnchorTask(host: WorkerAnchorHost) {
             : "worker" as const;
         const type = priority === "urgent" ? "worker_help" as const : priority === "acceptance" ? "worker_acceptance" as const : "worker_report" as const;
         if (host.enqueueWorkerReport) {
-          await host.enqueueWorkerReport({ requestId, type, priority, text, wake: label });
+          await host.enqueueWorkerReport({ requestId, type, priority, text, wake: label, peerOrigin: origin });
         } else {
           const bot = await runtime.conversation(runtime.conversationId, ctx);
           if (bot) {

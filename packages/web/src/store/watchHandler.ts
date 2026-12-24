@@ -58,10 +58,11 @@ const EVENT_APPLIERS: {
     const message = normalizeMessage(srv, event.message);
     // 正在看搜索跳转得到的旧窗口时，新消息不属于这个窗口，等回到最新时一并拉取
     if (bot.messagesLoaded && !bot.hasNewer) upsertMessage(bot, message);
-    const peer = isPeerBotMessage(message);
-    if (!peer) updateLastMessage(bot, message);
+    // 流式占位可能被撤回，预览和未读等有可见结果再更新。
+    if (message.streaming || isPeerBotMessage(message)) return;
+    updateLastMessage(bot, message);
     const isCurrent = s.currentServerId === serverId && srv.active === event.botId;
-    if (!isCurrent && message.role === "bot" && !peer) bot.unread = true;
+    if (!isCurrent && message.role === "bot") bot.unread = true;
   },
   "message.delta": ({ srv }, event) => {
     const bot = findInServer(srv, event.botId);
@@ -70,16 +71,23 @@ const EVENT_APPLIERS: {
     message.text = `${message.text}${event.delta}`;
     message.streaming = true;
   },
-  "message.done": ({ srv }, event) => {
+  "message.done": ({ s, srv, serverId }, event) => {
     const bot = findInServer(srv, event.botId);
     if (!bot) return;
     const message = normalizeMessage(srv, event.message);
-    // 流式占位换成真实 entry id 后，旧占位不再有人更新，留着会出现两条同文本消息
-    if (event.messageId !== message.id) {
+    // 空 done 只撤回占位（此时两个 id 相同），不能插入一条空消息。
+    const cleared =
+      message.role === "bot" && message.kind === "message" && !message.text.trim() && !message.attachments?.length;
+    const replaced = event.messageId !== message.id;
+    if (cleared || replaced) {
       bot.messages = bot.messages.filter((m) => m.id !== event.messageId);
     }
+    if (cleared) return;
     if (bot.messagesLoaded && !bot.hasNewer) upsertMessage(bot, message);
-    if (!isPeerBotMessage(message)) updateLastMessage(bot, message);
+    if (isPeerBotMessage(message)) return;
+    updateLastMessage(bot, message);
+    const isCurrent = s.currentServerId === serverId && srv.active === event.botId;
+    if (replaced && !isCurrent && message.role === "bot") bot.unread = true;
   },
   "message.answered": ({ srv }, event) => {
     const bot = findInServer(srv, event.botId);

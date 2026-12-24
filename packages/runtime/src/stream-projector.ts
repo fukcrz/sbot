@@ -7,6 +7,7 @@ import { ENTRY_KIND, LIVE_DOC_KEY } from "./kinds.ts";
 import {
   AnswerEntry,
   ExpiredEntry,
+  NO_OUTPUT_MARKERS,
   RunSourceTracker,
   entryData,
   extractAssistantText,
@@ -58,7 +59,7 @@ export class StreamProjector {
   private expired = new Set<string>();
   private sources = new RunSourceTracker();
   private livePeerOnly = false;
-  private streaming: { pendingId: string; text: string } | null = null;
+  private streaming: { pendingId: string; text: string; published: boolean } | null = null;
   private lastRunFailureKey: string | null = null;
   private initialSyncDone = false;
   private serial: Promise<void> = Promise.resolve();
@@ -102,7 +103,7 @@ export class StreamProjector {
     if (!initial && !live?.run && !live?.generation && this.streaming) {
       const stream = this.streaming;
       this.streaming = null;
-      this.emitStreamCleared(stream.pendingId);
+      if (stream.published) this.emitStreamCleared(stream.pendingId);
     }
     this.handleRunFailure(live, initial);
     this.host.onViewHandled(initial, busy);
@@ -129,17 +130,21 @@ export class StreamProjector {
     if (!rootId || conversationId !== rootId) return;
     // 仅由其他 Bot 消息（含其 Worker 汇报）触发的轮次不创建用户可见流式气泡
     if (this.peerOnlyRun()) return;
-    if (!this.streaming) {
-      const pendingId = `stream:${rootId}`;
-      this.streaming = { pendingId, text: "" };
+    const stream = (this.streaming ??= { pendingId: `stream:${rootId}`, text: "", published: false });
+    stream.text += delta;
+    if (!stream.published) {
+      // 增量和 live 快照共用此缓冲，避免在最终判定之前闪出占位语。
+      const prefix = stream.text.trim();
+      if (!prefix || NO_OUTPUT_MARKERS.some((marker) => marker.startsWith(prefix))) return;
+      stream.published = true;
       this.host.emit({
         type: "message.append",
         botId: this.host.botId,
-        message: { id: pendingId, time: iso(), role: "bot", kind: "message", text: "", streaming: true },
+        message: { id: stream.pendingId, time: iso(), role: "bot", kind: "message", text: "", streaming: true },
       });
+      delta = stream.text;
     }
-    this.streaming.text += delta;
-    this.host.emit({ type: "message.delta", botId: this.host.botId, messageId: this.streaming.pendingId, delta });
+    this.host.emit({ type: "message.delta", botId: this.host.botId, messageId: stream.pendingId, delta });
   }
 
   private handleEntry(entry: EntryRecord, initial: boolean): void {
@@ -172,7 +177,7 @@ export class StreamProjector {
 
     if (entry.kind === ENTRY_KIND.assistant) {
       const projected = projectEntry(entry, this.answers, { suppressAssistant: peerOnly, expired: this.expired });
-      const stream = this.streaming;
+      const stream = this.streaming?.published ? this.streaming : null;
       this.streaming = null;
       if (projected) {
         if (stream) {
@@ -225,23 +230,10 @@ export class StreamProjector {
     if (this.peerOnlyRun()) return;
     const partial = extractAssistantText(live?.generation?.message);
     if (!partial) return;
-    if (!this.streaming) {
-      const pendingId = `stream:${this.host.rootId() ?? ""}`;
-      this.streaming = { pendingId, text: "" };
-      this.host.emit({
-        type: "message.append",
-        botId: this.host.botId,
-        message: { id: pendingId, time: iso(), role: "bot", kind: "message", text: "", streaming: true },
-      });
-    }
-    if (partial === this.streaming.text) return;
     // 已由流式增量透传推进到更靠后的文本（或文本被重写）：不重复发送
-    if (!partial.startsWith(this.streaming.text)) return;
-    const delta = partial.slice(this.streaming.text.length);
-    this.streaming.text = partial;
-    if (delta) {
-      this.host.emit({ type: "message.delta", botId: this.host.botId, messageId: this.streaming.pendingId, delta });
-    }
+    const current = this.streaming?.text ?? "";
+    if (partial.length <= current.length || !partial.startsWith(current)) return;
+    this.handleModelTextDelta(this.host.rootId() ?? "", partial.slice(current.length));
   }
 
   private handleRunFailure(live: LiveState | undefined, initial: boolean): void {

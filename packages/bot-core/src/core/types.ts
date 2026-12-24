@@ -39,6 +39,7 @@ import type { BotArchive } from "./archive.ts";
 import type { EventBus } from "../eventBus.ts";
 import type { ConfigUpdatePatch, DefinitionScope, SchedulableModelView } from "../host.ts";
 import type { DataDirLock } from "../lock.ts";
+import type { SchedulerPayload } from "./messages.ts";
 import type { RegisterFileRequest, UploadFileInput } from "../service.ts";
 
 export interface BotHandle {
@@ -81,7 +82,7 @@ export interface Core {
   appendMatterEvent(botId: string, input: MatterEventInput): Promise<MatterEvent>;
   updateMatterEvent(botId: string, id: string, handledStatus: MatterEvent["handledStatus"]): Promise<MatterEvent>;
   replayPendingSchedulerEvents(botId: string): Promise<void>;
-  enqueueSchedulerEvent(botId: string, input: { requestId: string; type: string; source: string; priority: import("../tasks.ts").SchedulerPriority; payload: { text: string; attachments?: Attachment[]; quote?: MessageQuote; wake?: string; visible?: boolean; from?: "user" | "wake" } }): Promise<string>;
+  enqueueSchedulerEvent(botId: string, input: { requestId: string; type: string; source: string; priority: import("../tasks.ts").SchedulerPriority; payload: SchedulerPayload }): Promise<string>;
   listDeliverables(botId: string, matterId?: string): MatterDeliverable[];
   addDeliverable(botId: string, matterId: string, input: MatterDeliverableInput): Promise<MatterDeliverable>;
   updateDeliverable(botId: string, id: string, patch: Partial<Pick<MatterDeliverable, "path" | "summary" | "workerCheck" | "validationStatus" | "deliveryStatus">>): MatterDeliverable;
