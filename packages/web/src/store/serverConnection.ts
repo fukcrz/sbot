@@ -162,12 +162,12 @@ export function createServerConnection(
               ...sanitizePrefs(prefs.settings as Partial<SettingsPrefs>),
             };
         });
+        if (prefs.settings) syncWindowPrefs(get().settings);
       }
     } catch {
-      // 偏好读取失败时沿用默认值
+      // 读取失败时只在界面沿用默认值，不覆盖桌面壳已恢复的窗口与登录项设置。
     }
     syncDownloadPrefs(get().settings);
-    syncWindowPrefs(get().settings);
   };
 
   const bootstrap = async () => {

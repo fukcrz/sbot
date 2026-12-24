@@ -70,7 +70,7 @@ export function createServerActions(set: StoreSet, get: StoreGet) {
         Object.assign(s.settings, patch);
       });
       syncDownloadPrefs(get().settings);
-      syncWindowPrefs(get().settings);
+      if (patch.launch !== undefined || patch.minimize !== undefined) syncWindowPrefs(get().settings);
       void api
         .savePrefs(prefsPayload(get().theme, get().settings))
         .catch((error: unknown) => console.warn("保存偏好失败", error));
