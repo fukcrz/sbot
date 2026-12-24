@@ -348,7 +348,11 @@ export class Runtime implements BotRuntime {
     }
   }
 
-  /** 恢复时为仍未回答、未过期的历史提问补建超时任务 */
+  /**
+   * 恢复时为仍未回答的历史提问补建超时任务。
+   * 旧版本写过 `sbot.question_expired` 的提问（旧语义：已超时、不再回答）视作已处理：
+   * 升级不为它们重建任务或补发提醒，用户仍可照常回答。
+   */
   private async ensureQuestionTimeouts(): Promise<void> {
     let entries: EntryRecord[];
     try {
@@ -360,6 +364,7 @@ export class Runtime implements BotRuntime {
     const answered = new Set<string>();
     const admitted = new Set<string>();
     const created = new Set<string>();
+    const expired = new Set<string>();
     const questions: Array<{ id: string; time: number }> = [];
     for (const entry of entries) {
       if (entry.kind === AnswerEntry.kind) {
@@ -377,15 +382,19 @@ export class Runtime implements BotRuntime {
         if (id) admitted.add(id);
         continue;
       }
-      // 旧版本过期标记只用于兼容读取；新语义下不再阻止回答或重建提醒。
-      if (entry.kind === ExpiredEntry.kind) continue;
+      // 旧版本过期标记：只用于兼容读取。新语义下既不阻止回答，也不再为它建超时任务或补发提醒。
+      if (entry.kind === ExpiredEntry.kind) {
+        const id = entryData<{ messageId?: string }>(entry)?.messageId;
+        if (id) expired.add(id);
+        continue;
+      }
       if (entry.kind === QuestionEntry.kind) {
         const data = entryData<{ time?: number }>(entry);
         questions.push({ id: String(entry.id), time: Number(data?.time ?? Date.now()) });
       }
     }
     for (const question of questions) {
-      if (answered.has(question.id) || admitted.has(question.id)) continue;
+      if (answered.has(question.id) || admitted.has(question.id) || expired.has(question.id)) continue;
       if (created.has(question.id)) {
         // The reminder was created before admission but may have been lost on crash.
         // Reuse the stable request id through the existing timeout task.
@@ -536,8 +545,11 @@ export class Runtime implements BotRuntime {
   }
 
   /**
-   * 清理已不存在定义（missing_task）的遗留任务：它们不可能再运行，不清理会一直被算作恢复失败任务
-   * 并出现在启动检查里。中止后以 terminal orphaned 结算。
+   * 清理不可能再运行的遗留任务，中止后以 terminal orphaned 结算。判定与调度器一致：
+   * 注册表里没有该 kind 的定义（旧功能已删），或定义版本接不下这条记录
+   * （`task_too_old`：旧程序打开新记录；`migration_failed`：新定义无迁移）——两个方向都永远跑不起来。
+   * 不只看 blocked：定义已删但还没到期的 sleeping / waiting 任务也一并清理，
+   * 否则要等到到期后才变 blocked、再等到下一次恢复才被清，期间会被计入恢复失败任务并占住任务 key。
    */
   private async reconcileMissingTaskDefs(): Promise<void> {
     const harness = this.harness;
@@ -549,13 +561,25 @@ export class Runtime implements BotRuntime {
       this.logger.warn("inspect tasks for missing definitions failed", { error: err });
       return;
     }
+    const snapshot = this.options.registry.snapshot();
     for (const item of inspection.tasks) {
-      if (item.state.kind !== "blocked" || item.state.reason !== "missing_task") continue;
+      const record = item.record;
+      const def = snapshot.task(record.kind);
+      let reason: string;
+      if (def === undefined) reason = "missing_task";
+      else if (def.definition.version < record.version) reason = "task_too_old";
+      else if (def.definition.version > record.version && def.definition.migrate === undefined) reason = "migration_failed";
+      else continue; // 定义能接下这条记录（同版本，或更新版本且有 migrate）
       try {
-        await harness.abortTask(item.record.id, ROOT);
-        this.logger.info("aborting task with missing definition", { taskId: String(item.record.id), kind: item.record.kind });
+        await harness.abortTask(record.id, ROOT);
+        this.logger.info("aborting task with missing definition", {
+          taskId: String(record.id),
+          kind: record.kind,
+          reason,
+          state: item.state.kind,
+        });
       } catch (err) {
-        this.logger.warn("abort orphaned task failed", { taskId: String(item.record.id), kind: item.record.kind, error: err });
+        this.logger.warn("abort orphaned task failed", { taskId: String(record.id), kind: record.kind, error: err });
       }
     }
   }

@@ -1,6 +1,7 @@
+import fs from "node:fs";
 import path from "node:path";
 import type { Matter, MatterCreateInput, MatterDeliverable, MatterDeliverableInput, MatterEvent, MatterEventInput, MatterPatch, MatterState } from "@sbot/protocol";
-import { badRequest, newId, notFound } from "../util.ts";
+import { badRequest, errMessage, logJson, newId, notFound } from "../util.ts";
 
 const MATTER_STATUSES = ["active", "waiting_user", "blocked", "reviewing", "ready_to_deliver", "delivered", "cancelled"] as const;
 const MATTER_PRIORITIES = ["user", "urgent", "acceptance", "worker", "routine"] as const;
@@ -16,9 +17,43 @@ import { writeJsonFile, readJsonFile } from "../util.ts";
 
 const emptyState = (): MatterState => ({ matters: [], events: [], deliverables: [], nextSequence: 1 });
 
+const isMatterState = (value: unknown): value is MatterState => {
+  const state = value as MatterState | null;
+  return (
+    !!state &&
+    typeof state === "object" &&
+    Array.isArray(state.matters) &&
+    Array.isArray(state.events) &&
+    Array.isArray(state.deliverables) &&
+    typeof state.nextSequence === "number"
+  );
+};
+
 export function createMatters(core: Core) {
   const fileOf = (botId: string) => path.join(core.botDirOf(botId), "matters.json");
-  const read = (botId: string): MatterState => readJsonFile<MatterState>(fileOf(botId), emptyState());
+  // 文件存在但不可用（解析失败或形状不对）：把原文件改名为 matters.json.corrupt.bak 留存，按空集合继续，
+  // 避免事项接口 500 与调度回放反复重试。
+  const backupCorrupt = (botId: string, file: string, error: unknown) => {
+    const backup = `${file}.corrupt.bak`;
+    try {
+      if (fs.existsSync(backup)) fs.rmSync(file, { force: true });
+      else fs.renameSync(file, backup);
+    } catch {
+      /* 备份失败也按空状态继续 */
+    }
+    logJson("warn", "core.matters_unreadable", { botId, file, backup, error: errMessage(error) });
+  };
+  const read = (botId: string): MatterState => {
+    const file = fileOf(botId);
+    try {
+      const state = readJsonFile<MatterState>(file, emptyState());
+      if (isMatterState(state)) return state;
+      throw new Error("matters.json 内容不是有效的事项状态");
+    } catch (error) {
+      backupCorrupt(botId, file, error);
+      return emptyState();
+    }
+  };
   const save = (botId: string, state: MatterState) => writeJsonFile(fileOf(botId), state);
   const matter = (state: MatterState, id: string) => {
     const found = state.matters.find((item) => item.id === id);

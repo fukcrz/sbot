@@ -5,6 +5,7 @@ import type { ConfigUpdatePatch } from "../host.ts";
 import { badRequest, logJson, newId, notFound } from "../util.ts";
 import type { Core } from "./types.ts";
 import { validateCompaction, validateQuestionTimeout } from "./shared.ts";
+import { inputModalitiesOf } from "./providerFields.ts";
 
 export function createConfig(core: Core) {
 /**
@@ -111,7 +112,7 @@ function setModelNote(bot: StoredBot, spec: string): string {
           `- ${provider.name}（${provider.id}）协议 ${provider.api}，地址 ${provider.baseUrl}，认证 ${provider.authMethod}，API Key ${key}，登录态 ${login}`,
         );
         for (const model of provider.models) {
-          lines.push(`  - ${model.name}（${model.model}，modelRef=model:${model.id}，上下文 ${model.contextWindow}，输入 ${model.inputModalities.join("/")}）`);
+          lines.push(`  - ${model.name}（${model.model}，modelRef=model:${model.id}，上下文 ${model.contextWindow}，输入 ${inputModalitiesOf(model).join("/")}）`);
         }
         if (provider.models.length === 0) lines.push("  - （无模型）");
       }

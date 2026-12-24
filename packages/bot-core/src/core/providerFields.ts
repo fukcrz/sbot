@@ -23,8 +23,13 @@ function cloneHeaders(headers: ProviderHeader[]): ProviderHeader[] {
   return headers.map((header) => ({ name: header.name, value: header.value }));
 }
 
+/** 读旧 `bot.json` 的模型时兜底的输入模态：字段缺失或非数组按纯文本（`bot.json` 读取不做字段归一） */
+export function inputModalitiesOf(model: Partial<Pick<ProviderModel, "inputModalities">> | undefined): ProviderModel["inputModalities"] {
+  return Array.isArray(model?.inputModalities) ? [...model.inputModalities] : ["text"];
+}
+
 function cloneModel(model: ProviderModel): ProviderModel {
-  return { ...model, inputModalities: [...model.inputModalities] };
+  return { ...model, inputModalities: inputModalitiesOf(model) };
 }
 
 const DEFAULT_CONTEXT_WINDOW = 128000;

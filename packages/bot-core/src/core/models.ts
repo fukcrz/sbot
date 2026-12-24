@@ -1,6 +1,7 @@
 /** 模型解析：modelRef 解析、凭据可用性、主模型配置 */
 import { type StoredBot, type StoredProvider, compactionOf } from "../botData.ts";
 import { badRequest } from "../util.ts";
+import { inputModalitiesOf } from "./providerFields.ts";
 import type { Core } from "./types.ts";
 import type { SchedulableModelView } from "../host.ts";
 
@@ -79,7 +80,7 @@ export function createModels(core: Core) {
             model: model.model,
             contextWindow: model.contextWindow,
             ...(model.maxTokens === undefined ? {} : { maxTokens: model.maxTokens }),
-            inputModalities: [...model.inputModalities],
+            inputModalities: inputModalitiesOf(model),
           });
         }
       }

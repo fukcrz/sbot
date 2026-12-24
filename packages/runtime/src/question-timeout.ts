@@ -25,7 +25,9 @@ export interface QuestionTimeoutHost {
 export function createQuestionTimeoutTask(host: QuestionTimeoutHost) {
   return defineTask<QuestionTimeoutInput, QuestionTimeoutState, QuestionTimeoutResult>({
     name: QUESTION_TIMEOUT_TASK_NAME,
-    version: 2,
+    // 保持 version 1：input 与 checkpoint 形状从未变化（只有终态 result 字段名改过，终态记录不会再跑），
+    // 升版本而不提供 migrate 会让升级时仍在睡眠的旧任务被永久判为 blocked(migration_failed)。
+    version: 1,
     initial: () => ({ phase: "wait" }),
     phases: {
       wait: async (task, rt, ctx) => {

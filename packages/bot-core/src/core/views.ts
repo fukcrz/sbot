@@ -7,7 +7,7 @@ import { type StoredBot, type StoredProvider, compactionOf, questionTimeoutOf } 
 import type { DefinitionScope } from "../host.ts";
 import { parseSkillMeta } from "../skillMeta.ts";
 import { errMessage, isDirectory, isFile, listFilesRecursive, logJson } from "../util.ts";
-import { providerBaseFields } from "./providerFields.ts";
+import { providerBaseFields, inputModalitiesOf } from "./providerFields.ts";
 import type { Core } from "./types.ts";
 
 export function createViews(core: Core) {
@@ -106,7 +106,7 @@ export function createViews(core: Core) {
         ...providerBaseFields(provider),
         hasApiKey: provider.apiKey.trim().length > 0,
         loginState: core.loginStateOf(bot.id, provider.id),
-        models: provider.models.map((model) => ({ ...model, inputModalities: [...model.inputModalities] })),
+        models: provider.models.map((model) => ({ ...model, inputModalities: inputModalitiesOf(model) })),
       };
     },
 
