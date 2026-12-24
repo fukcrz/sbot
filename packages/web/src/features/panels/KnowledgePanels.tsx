@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import { Icon } from "../../components/Icon";
 import { formatDateTime } from "../../lib/utils";
-import { CustomSelect } from "../../components/CustomSelect";
 import { DialogShell } from "../../components/DialogShell";
 import { currentBot, useAppStore } from "../../store/appStore";
 import {
@@ -292,54 +291,6 @@ export function RoutinesPanel() {
       {addButton("添加 Routine", () =>
         askBotInChat(state, bot.id, bot.draft || "", "添加一个 Routine："),
       )}
-    </>
-  );
-}
-
-export function HeartbeatPanel() {
-  const state = useAppStore();
-  const bot = currentBot(state);
-  const [enabled, setEnabled] = useState(bot?.heartbeat.enabled ?? false);
-  const [minutes, setMinutes] = useState(String(bot?.heartbeat.minutes ?? 30));
-  useEffect(() => {
-    if (!bot) return;
-    setEnabled(bot.heartbeat.enabled);
-    setMinutes(String(bot.heartbeat.minutes));
-  }, [bot?.id]);
-  if (!bot) return null;
-  return (
-    <>
-      <label className="check">
-        <input
-          type="checkbox"
-          id="hbOn"
-          checked={enabled}
-          onChange={(e) => setEnabled(e.target.checked)}
-        />
-        定期唤醒检查待办
-      </label>
-      <div className="field">
-        <span>间隔</span>
-        <CustomSelect
-          label="间隔"
-          options={[
-            ["15", "15 分钟"],
-            ["30", "30 分钟"],
-            ["60", "1 小时"],
-            ["120", "2 小时"],
-            ["240", "4 小时"],
-          ]}
-          value={minutes}
-          onChange={setMinutes}
-        />
-      </div>
-      <button
-        type="button"
-        className="primary"
-        onClick={() => void state.saveHeartbeat(enabled, +minutes)}
-      >
-        保存
-      </button>
     </>
   );
 }

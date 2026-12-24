@@ -20,6 +20,7 @@ export { UsageStore, wrapModelsWithUsage } from "./usage.ts";
 export type { UsageRecord } from "./usage.ts";
 export {
   UserMessageEntry,
+  AdmittedUserInputEntry,
   InternalInputEntry,
   BotMessageEntry,
   QuestionEntry,
@@ -30,6 +31,7 @@ export { deleteWorkerRows } from "./delete-worker.ts";
 export { QUESTION_TIMEOUT_TASK_NAME } from "./question-timeout.ts";
 export type { QuestionTimeoutHost, QuestionTimeoutInput, QuestionTimeoutResult } from "./question-timeout.ts";
 export { redact } from "./log.ts";
+export { messageIdFor } from "./runtime.ts";
 export { localTimeText } from "./time.ts";
 export {
   withInternalEventMarker,

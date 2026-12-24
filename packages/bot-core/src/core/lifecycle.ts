@@ -7,11 +7,13 @@ import type { WatchEventPayload } from "@sbot/protocol";
 import { botJsonPath, compactionOf, initBotFiles, questionTimeoutOf, readBotJson } from "../botData.ts";
 import { createBotExtension, BOT_EXTENSION_NAME, botToolNames } from "../botTools.ts";
 import { createWorkerExtension, WORKER_EXTENSION_NAME, workerCodingTools, workerToolNames } from "../workerTools.ts";
-import { createHeartbeatTask, createRoutineTask, HEARTBEAT_TASK_NAME, ROUTINE_TASK_NAME } from "../tasks.ts";
+import { createRoutineTask, ROUTINE_TASK_NAME } from "../tasks.ts";
 import { ensureDir, errMessage, logJson, newId, notFound, nowIso, readJsonFile, writeJsonFile } from "../util.ts";
 import { acquireDataDirLock } from "../lock.ts";
 import type { BotHandle, Core } from "./types.ts";
 import { PREVIEW_MAX_CHARS, messagePreview } from "./shared.ts";
+import { decodeSchedulerPayload } from "./messages.ts";
+import { SCHEDULER_PRIORITY } from "../tasks.ts";
 
 export function createLifecycle(core: Core) {
   return {
@@ -65,6 +67,11 @@ export function createLifecycle(core: Core) {
           logJson("error", "core.ensure_schedules_failed", { botId, error: errMessage(error) });
         }
         try {
+          await core.replayPendingSchedulerEvents(botId);
+        } catch (error) {
+          logJson("error", "core.replay_scheduler_failed", { botId, error: errMessage(error) });
+        }
+        try {
           await core.submitStartupCheck(botId);
         } catch (error) {
           logJson("error", "core.startup_check_failed", { botId, error: errMessage(error) });
@@ -100,7 +107,6 @@ export function createLifecycle(core: Core) {
       registry.install(workerCodingTools());
       const taskDefs: Record<string, AnyTask> = {
         [ROUTINE_TASK_NAME]: createRoutineTask(core, botId),
-        [HEARTBEAT_TASK_NAME]: createHeartbeatTask(core, botId),
       };
       registry.install(
         defineExtension({
@@ -126,6 +132,15 @@ export function createLifecycle(core: Core) {
             loginState,
             ...(extra?.authUrl ? { authUrl: extra.authUrl } : {}),
             ...(extra?.instructions ? { instructions: extra.instructions } : {}),
+          });
+        },
+        enqueueWorkerReport: async ({ requestId, type, priority, text, wake }) => {
+          await core.enqueueSchedulerEvent(botId, {
+            requestId,
+            type,
+            source: "worker",
+            priority,
+            payload: { text, visible: false, from: "wake", wake },
           });
         },
         compaction: compactionOf(bot),

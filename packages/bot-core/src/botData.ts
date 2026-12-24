@@ -2,7 +2,6 @@ import fs from "node:fs";
 import path from "node:path";
 import type {
   CompactionThresholds,
-  Heartbeat,
   ProviderAuthMethod,
   ProviderHeader,
   ProviderModel,
@@ -44,6 +43,13 @@ export interface StoredAttachment {
   external?: boolean;
 }
 
+export interface StoredMatterState {
+  matters: import("@sbot/protocol").Matter[];
+  events: import("@sbot/protocol").MatterEvent[];
+  deliverables: import("@sbot/protocol").MatterDeliverable[];
+  nextSequence: number;
+}
+
 export interface StoredBot {
   id: string;
   name: string;
@@ -54,7 +60,6 @@ export interface StoredBot {
   updatedAt: string;
   modelRef: string;
   thinking: ThinkingLevel;
-  heartbeat: Heartbeat;
   /** Bot 级上下文压缩阈值；旧数据缺省时使用 compactionOf 的默认值 */
   compaction?: CompactionThresholds;
   /** 结构化提问的超时时长；旧数据缺省时使用 questionTimeoutOf 的默认值 */
@@ -66,9 +71,8 @@ export interface StoredBot {
   stamps?: Record<string, string>;
   routines: StoredRoutine[];
   attachments: Record<string, StoredAttachment>;
-  /** routineId -> 后台任务 id；heartbeat 任务 id 单独存 */
+  /** routineId -> 后台任务 id */
   routineTasks: Record<string, string>;
-  heartbeatTaskId?: string;
 }
 
 export const SHAPES: readonly Shape[] = [
@@ -91,9 +95,6 @@ export const SHAPES: readonly Shape[] = [
 ];
 
 export const THINKING_LEVELS: readonly ThinkingLevel[] = ["off", "low", "medium", "high", "xhigh", "max"];
-
-/** 心跳间隔默认值（分钟）：新建 Bot 与未设置心跳间隔时的回退值 */
-export const DEFAULT_HEARTBEAT_MINUTES = 30;
 
 /** 上下文压缩阈值默认值（tokens） */
 export const DEFAULT_COMPACTION_BOT_TOKENS = 500_000;
@@ -149,7 +150,6 @@ export function defaultBot(id: string, input: { name: string; role?: string; col
     updatedAt: now,
     modelRef: "",
     thinking: "low",
-    heartbeat: { enabled: false, minutes: DEFAULT_HEARTBEAT_MINUTES },
     compaction: { botTokens: DEFAULT_COMPACTION_BOT_TOKENS, workerTokens: DEFAULT_COMPACTION_WORKER_TOKENS },
     questionTimeout: { minutes: DEFAULT_QUESTION_TIMEOUT_MINUTES },
     providers: [],

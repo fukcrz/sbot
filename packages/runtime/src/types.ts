@@ -82,7 +82,7 @@ export interface BotInputDraft {
   quote?: MessageQuote;
   /** 是否投影到用户可见消息列表；Worker 内部通信等为 false */
   visible: boolean;
-  /** 唤醒标记文本（定时唤醒、心跳、启动检查、其他 Bot 消息） */
+  /** 唤醒标记文本（定时唤醒、启动检查、其他 Bot 消息） */
   wake?: string;
   from?: "user" | "wake" | "worker" | "bot";
   /** 来源是其他 Bot 时的发送者（仅由 Bot 消息触发的轮次不把 assistant 文本投影给用户） */
@@ -94,6 +94,8 @@ export interface BotInputDraft {
    */
   internalLabel?: string;
   requestId?: string;
+  /** Admission already appended the visible entry; submit only the model input. */
+  admitted?: boolean;
 }
 
 export interface OpenBotRuntimeOptions {
@@ -110,7 +112,7 @@ export interface OpenBotRuntimeOptions {
   workerExtensions: string[];
   workerTools: string[];
   onEvent: (event: RuntimeEvent) => void;
-  /** bot-core 定义的 Durable 任务（Routine/心跳等），按名字供 createBackgroundTask 使用 */
+  /** bot-core 定义的 Durable 任务（Routine 等），按名字供 createBackgroundTask 使用 */
   taskDefs?: Record<string, unknown>;
   onProviderLogin?: (
     providerId: string,
@@ -119,6 +121,8 @@ export interface OpenBotRuntimeOptions {
   ) => void;
   /** Bot 主会话 run 失败时回调（runtime 内部同时负责兜底写系统状态消息） */
   onRunFailure?: (failure: { reason: string; detail?: string; conversationId: string }) => void;
+  /** bot-core 注入的 Worker 通知队列入口；未提供时使用 runtime 直提交流程。 */
+  enqueueWorkerReport?: import("./worker-task.ts").WorkerReportEnqueue;
   /** 上下文压缩触发阈值（tokens）：Bot 主会话与 Worker 会话分别配置；未提供时使用默认值 500K / 300K */
   compaction?: { botTokens: number; workerTokens: number };
   /** 结构化提问超时分钟数；未提供时使用默认值 30 */
@@ -166,6 +170,7 @@ export interface BotRuntime {
   configureRoot(input: { modelRef: string; thinking: ThinkingLevel }): Promise<void>;
   /** 更新 Bot 主会话与 Worker 会话的上下文压缩阈值，并同步到现有会话 */
   configureCompaction(input: { botTokens: number; workerTokens: number }): Promise<void>;
+  admitUserMessage(input: Pick<BotInputDraft, "text" | "attachments" | "quote" | "from" | "wake" | "requestId"> & { visible?: boolean }): Promise<{ messageId: string }>;
   submitInput(input: BotInputDraft): Promise<{ submissionId: string; messageId?: string }>;
   /** 结构化提问（Bot 工具用），返回消息 id */
   appendQuestion(input: { question: string; choices: string[] }): Promise<{ messageId: string }>;
@@ -240,7 +245,7 @@ export interface BotRuntime {
   /** 分页读取本 Bot 会话的原始 Durable entries。 */
   readSessionEntries(conversationId: string, input?: { limit?: number; cursor?: string; kinds?: string[] }): Promise<{ items: EntryRecord[]; next?: string }>;
 
-  // ---- 通用后台任务（Routine/定时/心跳由 bot-core 定义任务类型并在此调度） ----
+  // ---- 通用后台任务（Routine/定时由 bot-core 定义任务类型并在此调度） ----
   createBackgroundTask(input: {
     taskName: string;
     input: unknown;

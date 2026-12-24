@@ -28,6 +28,14 @@ export type UserMessageData = {
 };
 export const UserMessageEntry = defineEntry<JsonValue>("sbot.user_message");
 
+/**
+ * 已准入并预投影的用户输入：调度器先写一条 `sbot.user_message` 让消息立即显示，
+ * 再把同一 requestId 交给模型。这条 entry 只承载模型输入，不再投影，
+ * 避免与预投影的消息重复出现（pi-durable 缺省 entry 为 `pi.user`，也会被投影）。
+ */
+export type AdmittedUserInputData = { from?: string; time?: number; messageId?: string };
+export const AdmittedUserInputEntry = defineEntry<JsonValue>("sbot.admitted_user_input");
+
 /** 内部输入（Worker 通信、系统唤醒等），进入模型上下文但不投影给用户 */
 export type InternalInputData = {
   from?: string;
@@ -60,9 +68,17 @@ export const QuestionEntry = defineEntry<JsonValue>("sbot.question");
 export type AnswerData = { messageId: string; choice: string; time: number };
 export const AnswerEntry = defineEntry<JsonValue>("sbot.answer");
 
-/** 提问超时未回答，标记为过期（追加式，不改旧 entry） */
+/** 兼容旧版本的提问过期 entry。新运行时不再写入或使用它。 */
 export type ExpiredData = { messageId: string; time: number };
 export const ExpiredEntry = defineEntry<JsonValue>("sbot.question_expired");
+
+/** 提问超时提醒已创建；不改变问题状态，之后仍可回答。 */
+export type QuestionTimeoutNudgeData = { messageId: string; time: number };
+export const QuestionTimeoutNudgeEntry = defineEntry<JsonValue>("sbot.question_timeout_nudge");
+
+/** 提问超时提醒已通过 Durable input admission；与 reminder-created 分开记录。 */
+export type QuestionTimeoutNudgeAdmittedData = { messageId: string; time: number; requestId: string };
+export const QuestionTimeoutNudgeAdmittedEntry = defineEntry<JsonValue>("sbot.question_timeout_nudge_admitted");
 
 /** Bot 主会话失败的系统状态消息（无 model，不进入模型上下文） */
 export type SystemStatusData = { text: string; time: number; reason?: string };
@@ -139,6 +155,7 @@ export function inputPeerOriginOf(entry: EntryRecord): PeerRef | null {
 function isInputEntry(entry: EntryRecord): boolean {
   return (
     entry.kind === UserMessageEntry.kind ||
+    entry.kind === AdmittedUserInputEntry.kind ||
     entry.kind === InternalInputEntry.kind ||
     entry.kind === ENTRY_KIND.user
   );
@@ -245,7 +262,6 @@ export function projectEntry(
         question: {
           choices,
           answered: answers.has(id),
-          ...(options?.expired?.has(id) ? { expired: true } : {}),
         },
       };
     }
@@ -274,6 +290,9 @@ export function projectEntry(
       };
     }
     case InternalInputEntry.kind:
+      return null;
+    case AdmittedUserInputEntry.kind:
+      // 已由预投影的 sbot.user_message 展示，这里只是模型输入
       return null;
     default:
       return null;

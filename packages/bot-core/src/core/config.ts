@@ -1,11 +1,10 @@
 /** Bot 配置文本、重载与 bot_config_update 补丁 */
 import type { Attachment, CompactionThresholds, QuestionTimeout } from "@sbot/protocol";
 import { THINKING_LEVELS, compactionOf, questionTimeoutOf, writeBotJson, type StoredBot, type StoredProvider } from "../botData.ts";
-import type { Heartbeat } from "@sbot/protocol";
 import type { ConfigUpdatePatch } from "../host.ts";
 import { badRequest, logJson, newId, notFound } from "../util.ts";
 import type { Core } from "./types.ts";
-import { personHeartbeat, validateCompaction, validateHeartbeat, validateQuestionTimeout } from "./shared.ts";
+import { validateCompaction, validateQuestionTimeout } from "./shared.ts";
 
 export function createConfig(core: Core) {
 /**
@@ -86,13 +85,6 @@ function deleteModelNote(bot: StoredBot, providerId: string, modelId: string): s
   return `已删除模型 ${removed.name}`;
 }
 
-/** 设置心跳（与 saveHeartbeat 共用 validateHeartbeat） */
-function setHeartbeatNote(bot: StoredBot, heartbeat: Heartbeat): string {
-  validateHeartbeat(heartbeat);
-  bot.heartbeat = { enabled: heartbeat.enabled, minutes: heartbeat.minutes };
-  return `心跳：${personHeartbeat(bot.heartbeat)}`;
-}
-
 /** 设置主模型（解析「供应商/模型」并校验凭据） */
 function setModelNote(bot: StoredBot, spec: string): string {
   bot.modelRef = core.resolveModelSpecInBot(bot, spec);
@@ -107,7 +99,6 @@ function setModelNote(bot: StoredBot, spec: string): string {
       lines.push(`标签：${bot.role || "（无）"}`);
       lines.push(`主模型：${found ? `${found.provider.name}/${found.model.name}（${found.model.model}）` : "未设置"}`);
       lines.push(`思考等级：${bot.thinking}`);
-      lines.push(`心跳：${personHeartbeat(bot.heartbeat)}`);
       const compaction = compactionOf(bot);
       lines.push(`上下文压缩阈值：Bot ${compaction.botTokens} tokens，Worker ${compaction.workerTokens} tokens`);
       lines.push(`提问超时：${questionTimeoutOf(bot).minutes} 分钟`);
@@ -151,11 +142,6 @@ function setModelNote(bot: StoredBot, spec: string): string {
           core.emitDefinition(botId, "routines");
           refreshed.push("routines");
         }
-        if (includes("heartbeat", "config")) {
-          await core.scheduleHeartbeatTaskUnlocked(botId, bot, true);
-          core.emitDefinition(botId, "heartbeat");
-          refreshed.push("heartbeat");
-        }
         // 任何范围的重载后都重算定义指纹：直接改文件/配置后调 bot_reload 也要通知子 Bot
         await core.notifyInheritChangeUnlocked(botId);
         core.emitBotUpdated(botId);
@@ -184,9 +170,6 @@ function setModelNote(bot: StoredBot, spec: string): string {
         }
         if (patch.model !== undefined) note(setModelNote(bot, patch.model));
         if (patch.providerId && patch.modelId) note(setModelNote(bot, `${patch.providerId}/${patch.modelId}`));
-        const heartbeatBefore = `${bot.heartbeat.enabled}:${bot.heartbeat.minutes}`;
-        if (patch.heartbeat) note(setHeartbeatNote(bot, patch.heartbeat));
-        const heartbeatChanged = `${bot.heartbeat.enabled}:${bot.heartbeat.minutes}` !== heartbeatBefore;
         const compactionBefore = JSON.stringify(compactionOf(bot));
         if (patch.compaction) {
           const compaction = validateCompaction(patch.compaction);
@@ -205,11 +188,7 @@ function setModelNote(bot: StoredBot, spec: string): string {
         const providersTouched = !!(patch.provider || patch.providerModel || patch.deleteProviderModel || patch.deleteProvider);
         if (providersTouched) await core.afterProvidersChangedUnlocked(botId);
         else await core.applyRootConfig(botId);
-        if (heartbeatChanged) {
-          await core.scheduleHeartbeatTaskUnlocked(botId, bot, true);
-          core.emitDefinition(botId, "heartbeat");
-        }
-        if (!providersTouched || heartbeatChanged || compactionChanged || questionTimeoutChanged) core.emitBotUpdated(botId);
+        if (!providersTouched || compactionChanged || questionTimeoutChanged) core.emitBotUpdated(botId);
         return notes.length > 0 ? notes.join("；") : "未做任何修改";
       });
     },

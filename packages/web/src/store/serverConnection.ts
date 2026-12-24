@@ -6,8 +6,9 @@ import { findBot, findServer, serverRef } from "./helpers";
 import { mergeServerBots, pickStartupBot, toServer } from "./serverState";
 import * as api from "../api/client";
 import { openWatch, type WatchHandle, type WatchHandlers } from "../api/watch";
-import { DEFAULT_THEME, loadUi, prefsPayload, saveUi, uiStateOf } from "../lib/persist";
+import { DEFAULT_THEME, loadUi, prefsPayload, sanitizePrefs, saveUi, uiStateOf } from "../lib/persist";
 import { syncDownloadPrefs } from "../lib/downloadPrefs";
+import { syncWindowPrefs } from "../lib/desktopWindowPrefs";
 
 export type WatchEventHandler = (serverId: string, event: WatchEvent) => void;
 
@@ -158,7 +159,7 @@ export function createServerConnection(
           if (prefs.settings)
             s.settings = {
               ...s.settings,
-              ...(prefs.settings as Partial<SettingsPrefs>),
+              ...sanitizePrefs(prefs.settings as Partial<SettingsPrefs>),
             };
         });
       }
@@ -166,6 +167,7 @@ export function createServerConnection(
       // 偏好读取失败时沿用默认值
     }
     syncDownloadPrefs(get().settings);
+    syncWindowPrefs(get().settings);
   };
 
   const bootstrap = async () => {

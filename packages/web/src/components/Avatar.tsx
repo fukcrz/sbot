@@ -16,7 +16,7 @@ export function avatarState(
   label: string;
 } {
   const pending = !!bot.messages?.some(
-    (m) => m.question && !m.question.answered && !m.question.expired,
+    (m) => m.question && !m.question.answered,
   );
   const workers = Math.max(1, bot.workers ?? 1);
   if (pending) return { state: "pending", workers: 1, label: "待你回答" };

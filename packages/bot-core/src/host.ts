@@ -1,5 +1,15 @@
 import type { BotRuntime } from "@sbot/runtime";
-import type { Attachment, CompactionThresholds, Heartbeat, ProviderView, QuestionTimeout, RoutineView, SkillView, ThinkingLevel, BotSummary } from "@sbot/protocol";
+import type { Attachment, CompactionThresholds, Matter, MatterCreateInput, MatterDeliverable, MatterDeliverableInput, MatterEvent, MatterEventInput, MatterPatch, MatterState, MemoryFileView, ProviderView, QuestionTimeout, RoutineView, SkillView, ThinkingLevel, BotSummary } from "@sbot/protocol";
+
+export interface SchedulableModelView {
+  providerId: string;
+  providerName: string;
+  modelId: string;
+  model: string;
+  contextWindow: number;
+  maxTokens?: number;
+  inputModalities: string[];
+}
 import type { StoredBot } from "./botData.ts";
 
 export type DefinitionScope =
@@ -9,7 +19,6 @@ export type DefinitionScope =
   | "providers"
   | "models"
   | "routines"
-  | "heartbeat"
   | "inheritance";
 
 export interface ConfigUpdatePatch {
@@ -19,7 +28,6 @@ export interface ConfigUpdatePatch {
   thinking?: ThinkingLevel;
   /** 标签（能力/专长关键词，供其他 Bot 发现时参考） */
   role?: string;
-  heartbeat?: Heartbeat;
   compaction?: CompactionThresholds;
   questionTimeout?: QuestionTimeout;
   provider?: {
@@ -54,8 +62,23 @@ export interface CoreHost {
   emitDefinition(botId: string, scope: DefinitionScope): void;
   emitRoutines(botId: string): void;
 
+  /** Bot 可维护的长期记忆文件；底层使用原子写入并校验相对 .md 路径。 */
+  listMemory(botId: string): Promise<MemoryFileView[]>;
+  saveMemory(botId: string, input: { name: string; content: string; oldName?: string }): Promise<MemoryFileView[]>;
+  deleteMemory(botId: string, name: string): Promise<MemoryFileView[]>;
+
   /** 供应商/模型变更后的同步（runtime providers、主模型配置、通知子 Bot、事件） */
   afterProvidersChanged(botId: string): Promise<void>;
+  /** 当前配置完整且凭据已准备好的可调度模型目录，不含凭据。 */
+  availableModels(botId: string): SchedulableModelView[];
+
+  listMatterState(botId: string): MatterState;
+  createMatter(botId: string, input: MatterCreateInput): Promise<Matter>;
+  updateMatter(botId: string, id: string, patch: MatterPatch): Promise<Matter>;
+  appendMatterEvent(botId: string, input: MatterEventInput): Promise<MatterEvent>;
+  updateMatterEvent(botId: string, id: string, handledStatus: MatterEvent["handledStatus"]): Promise<MatterEvent>;
+  addDeliverable(botId: string, matterId: string, input: MatterDeliverableInput): Promise<MatterDeliverable>;
+  updateDeliverable(botId: string, id: string, patch: Partial<Pick<MatterDeliverable, "path" | "summary" | "workerCheck" | "validationStatus" | "deliveryStatus">>): MatterDeliverable;
 
   /** 把供应商配置转成给模型看的文本（API Key 打码） */
   describeConfig(botId: string): Promise<string>;

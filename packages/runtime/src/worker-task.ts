@@ -130,6 +130,14 @@ export interface AgentSelection {
   tools: ToolRegistration[];
 }
 
+export type WorkerReportEnqueue = (input: {
+  requestId: string;
+  type: "worker_report" | "worker_help" | "worker_acceptance";
+  priority: "urgent" | "acceptance" | "worker";
+  text: string;
+  wake: string;
+}) => Promise<void>;
+
 export interface WorkerAnchorHost {
   /** 从 registry 按名字解析出扩展与工具对象（Bot 与 Worker 都显式选择，不默认全选） */
   resolveSelection(registry: RegistrySnapshot, extensionNames: string[], toolNames: string[]): AgentSelection;
@@ -139,6 +147,8 @@ export interface WorkerAnchorHost {
   compaction(): CompactionSettings | undefined;
   /** 记录刚提交的输入的来源（供当前轮次判断是否来自其他 Bot） */
   trackSubmissionOrigin(submissionId: string, peerOrigin?: { botId: string; name: string }): void;
+  /** 可选：由 bot-core 注入，将 Worker 通知送入 Bot 的持久调度队列。 */
+  enqueueWorkerReport?: WorkerReportEnqueue;
   logger: Logger;
 }
 
@@ -177,6 +187,44 @@ export async function updateWorkerMetaStatus(tx: Tx, conversationId: string, sta
   draft.workers = workers;
 }
 
+const REPORT_FIELD_ALIASES: Record<string, string[]> = {
+  summary: ["summary", "摘要", "总结"],
+  issues: ["issues", "issue", "问题", "风险"],
+  artifacts: ["artifacts", "artifact", "产物", "成果", "文件"],
+  selfCheck: ["selfCheck", "self-check", "自检", "检查"],
+  nextAction: ["nextAction", "next action", "下一步"],
+};
+const REPORT_MAX_FIELD = 360;
+
+function reportField(text: string, names: string[]): string | undefined {
+  const wanted = new Set(names.map((name) => name.trim().toLowerCase()));
+  let collecting = false;
+  const values: string[] = [];
+  for (const rawLine of text.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    const separator = line.search(/[:：]/);
+    if (separator >= 0) {
+      const key = line.slice(0, separator).trim().toLowerCase();
+      if (wanted.has(key)) {
+        collecting = true;
+        const value = line.slice(separator + 1).trim();
+        if (value) values.push(value);
+        continue;
+      }
+      if (collecting && key.length > 0) break;
+    }
+    if (collecting && line) values.push(line);
+  }
+  return values.join(" ").replace(/\s+/g, " ").trim().slice(0, REPORT_MAX_FIELD) || undefined;
+}
+
+function artifactPaths(text: string): string | undefined {
+  const field = reportField(text, REPORT_FIELD_ALIASES.artifacts);
+  if (field) return field;
+  const paths = text.match(/`[^`]+`|[A-Za-z]:[\\/][^\s)\],;]+|(?:files|dist|docs|src)[\\/][^\s)\],;]+/g);
+  return paths?.filter((value, index, all) => all.indexOf(value) === index).slice(0, 8).join(", ").slice(0, REPORT_MAX_FIELD);
+}
+
 function buildReportText(input: {
   title: string;
   workerId: string;
@@ -185,28 +233,24 @@ function buildReportText(input: {
   detail?: string;
   answer?: LastAssistantAnswer;
 }): string {
-  const lines: string[] = [];
-  const head = `Worker「${input.title}」(会话 ${input.workerId})`;
-  if (input.status === "done") {
-    if (input.answer?.text) {
-      lines.push(`${head} 回复如下：`);
-      lines.push(input.answer.text);
-    } else {
-      lines.push(`${head} 已停止，没有文字回复。`);
-    }
-    return lines.join("\n");
-  }
-  if (input.status === "truncated") {
-    lines.push(`${head} 的单次输出达到上限被截断，可能未完成。`);
-  } else if (input.status === "missing") {
-    lines.push(`${head} 执行结果不可用（未收到结算信号）。`);
-  } else {
-    lines.push(`${head} 执行失败：${input.reason ?? "unanswered"}${input.detail ? `（${input.detail}）` : ""}`);
-  }
-  if (input.answer?.text) {
-    lines.push("最后回复：");
-    lines.push(input.answer.text);
-  }
+  const source = input.answer?.text?.trim() ?? "";
+  const structuredStatus = input.status === "done" ? "done" : input.status === "truncated" ? "partial" : input.status === "missing" ? "failed" : input.status === "blocked" ? "blocked" : "failed";
+  const summary = reportField(source, REPORT_FIELD_ALIASES.summary)
+    ?? (source ? source.split(/\r?\n/)[0].replace(/^[-*#\s]+/, "").slice(0, REPORT_MAX_FIELD) : undefined);
+  const issues = reportField(source, REPORT_FIELD_ALIASES.issues)
+    ?? (input.status === "done" ? undefined : `${input.reason ?? "unanswered"}${input.detail ? `: ${input.detail}` : ""}`);
+  const artifacts = reportField(source, REPORT_FIELD_ALIASES.artifacts) ?? artifactPaths(source);
+  const selfCheck = reportField(source, REPORT_FIELD_ALIASES.selfCheck);
+  const nextAction = reportField(source, REPORT_FIELD_ALIASES.nextAction);
+  const lines = [
+    `worker: ${input.title} (session ${input.workerId})`,
+    `status: ${structuredStatus}`,
+    `summary: ${summary ?? (input.status === "done" ? "Worker completed without a summary." : "Worker result unavailable.")}`,
+    `issues: ${issues ?? "none reported"}`,
+    `artifacts: ${artifacts ?? "none reported"}`,
+    `workerSelfCheck: ${selfCheck ?? "not reported"}`,
+    `nextAction: ${nextAction ?? (input.status === "done" ? "Bot should inspect artifacts and validate the result." : "Bot should inspect the Worker transcript and decide whether to retry or continue.")}`,
+  ];
   return lines.join("\n");
 }
 
@@ -316,29 +360,41 @@ export function createWorkerAnchorTask(host: WorkerAnchorHost) {
         const baseLabel = effectiveStatus === "done" ? `Worker 回复 · 标题 ${task.input.title}` : `Worker 执行结果 · status=${effectiveStatus} · 标题 ${task.input.title}`;
         const label = origin ? `${baseLabel} · 原请求来自 ${origin.name}` : baseLabel;
         const text = withInternalEventMarker(label, report);
-        const bot = await runtime.conversation(runtime.conversationId, ctx);
-        if (bot) {
-          const submission = await bot.submit(
-            {
-              type: "input",
-              content: text,
-              requestId: `worker-report:${task.id}`,
-              onAbort: "keep",
-              entry: {
-                kind: InternalInputEntry.kind,
-                data: {
-                  from: "worker",
-                  workerId,
-                  title: task.input.title,
-                  status: reason ? `${effectiveStatus}:${reason}` : effectiveStatus,
-                  ...(origin ? { peerOrigin: origin } : {}),
-                  time: Date.now(),
+        const requestId = `worker-report:${task.id}`;
+        const normalized = `${effectiveStatus} ${reason ?? ""} ${report}`.toLowerCase();
+        const priority = effectiveStatus === "blocked" || /help|block|risk|阻塞|求助|风险/.test(normalized)
+          ? "urgent" as const
+          : /accept|deliver|验收|交付/.test(normalized)
+            ? "acceptance" as const
+            : "worker" as const;
+        const type = priority === "urgent" ? "worker_help" as const : priority === "acceptance" ? "worker_acceptance" as const : "worker_report" as const;
+        if (host.enqueueWorkerReport) {
+          await host.enqueueWorkerReport({ requestId, type, priority, text, wake: label });
+        } else {
+          const bot = await runtime.conversation(runtime.conversationId, ctx);
+          if (bot) {
+            const submission = await bot.submit(
+              {
+                type: "input",
+                content: text,
+                requestId,
+                onAbort: "keep",
+                entry: {
+                  kind: InternalInputEntry.kind,
+                  data: {
+                    from: "worker",
+                    workerId,
+                    title: task.input.title,
+                    status: reason ? `${effectiveStatus}:${reason}` : effectiveStatus,
+                    ...(origin ? { peerOrigin: origin } : {}),
+                    time: Date.now(),
+                  },
                 },
               },
-            },
-            ctx,
-          );
-          host.trackSubmissionOrigin(String(submission.id), origin);
+              ctx,
+            );
+            host.trackSubmissionOrigin(String(submission.id), origin);
+          }
         }
         await runtime.commit(async (tx) => {
           await updateWorkerMetaStatus(tx, workerId, effectiveStatus === "done" ? "completed" : "failed");

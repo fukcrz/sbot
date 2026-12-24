@@ -51,7 +51,7 @@ function configTools(host: CoreHost, botId: string): ToolRegistration[] {
   return [
     defineTool({
       name: "bot_config_read",
-      description: "查看 Bot 的标签、主模型、思考等级、心跳、供应商与模型清单（API Key 打码）。",
+      description: "查看 Bot 的标签、主模型、思考等级、供应商与模型清单（API Key 打码）。",
       parameters: obj({}),
       execute: async () => {
         try {
@@ -64,12 +64,11 @@ function configTools(host: CoreHost, botId: string): ToolRegistration[] {
     defineTool({
       name: "bot_config_update",
       description:
-        "修改 Bot 配置。可改：role（标签，供其他 Bot 发现能力）、model（『供应商/模型』）、thinking、heartbeat、compaction（botTokens 与 workerTokens 压缩阈值）、questionTimeout（提问超时分钟数）、新增/修改 provider、新增/修改 providerModel、deleteProvider、deleteProviderModel。配置模型前先查上游 /models 或官方文档，用 context 填上下文窗口、output 填单次输出上限；上游没给才用默认，不要从其他配置原样复制。",
+        "修改 Bot 配置。可改：role（标签，供其他 Bot 发现能力）、model（『供应商/模型』）、thinking、compaction（botTokens 与 workerTokens 压缩阈值）、questionTimeout（提问超时分钟数）、新增/修改 provider、新增/修改 providerModel、deleteProvider、deleteProviderModel。配置模型前先查上游 /models 或官方文档，用 context 填上下文窗口、output 填单次输出上限；上游没给才用默认，不要从其他配置原样复制。",
       parameters: obj({
         role: opt(str()),
         model: opt(str()),
         thinking: opt(str()),
-        heartbeat: opt(obj({ enabled: bool(), minutes: num() })),
         compaction: opt(obj({ botTokens: num(), workerTokens: num() })),
         questionTimeout: opt(obj({ minutes: num() })),
         provider: opt(
@@ -104,7 +103,6 @@ function configTools(host: CoreHost, botId: string): ToolRegistration[] {
             ...(args.role !== undefined ? { role: args.role } : {}),
             ...(args.model !== undefined ? { model: args.model } : {}),
             ...(args.thinking !== undefined ? { thinking: args.thinking } : {}),
-            ...(args.heartbeat !== undefined ? { heartbeat: args.heartbeat } : {}),
             ...(args.compaction !== undefined ? { compaction: args.compaction } : {}),
             ...(args.questionTimeout !== undefined ? { questionTimeout: args.questionTimeout } : {}),
             ...(args.provider !== undefined ? { provider: args.provider } : {}),
@@ -331,7 +329,7 @@ function botReload(host: CoreHost): ToolRegistration {
   return defineTool({
     name: "bot_reload",
     description:
-      "修改 Bot 的定义文件或配置后，一组修改完成时调用一次，按范围重新加载。scopes 可选 identity、memory、skills、providers、models、config、routines、heartbeat 或 all（缺省 all）。",
+      "修改 Bot 的定义文件或配置后，一组修改完成时调用一次，按范围重新加载。scopes 可选 identity、memory、skills、providers、models、config、routines 或 all（缺省 all）。",
     parameters: obj({ botId: str(), scopes: opt(arr(str())) }), execute: async (args) => {
     try { return ok(await host.reloadBot(args.botId, args.scopes)); } catch (error) { return fail(error); }
   } });

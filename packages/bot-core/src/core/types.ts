@@ -8,7 +8,6 @@ import type {
   QuestionTimeout,
   CreateBotRequest,
   CreateProviderRequest,
-  Heartbeat,
   ImportArchiveOptions,
   ImportDefinitionResult,
   InheritanceView,
@@ -33,11 +32,12 @@ import type {
   UsageRange,
   UsageSummary,
   WatchEvent,
+  Matter, MatterCreateInput, MatterPatch, MatterEvent, MatterEventInput, MatterDeliverable, MatterDeliverableInput, MatterState,
 } from "@sbot/protocol";
 import type { StoredBot, StoredProvider, StoredRoutine } from "../botData.ts";
 import type { BotArchive } from "./archive.ts";
 import type { EventBus } from "../eventBus.ts";
-import type { ConfigUpdatePatch, DefinitionScope } from "../host.ts";
+import type { ConfigUpdatePatch, DefinitionScope, SchedulableModelView } from "../host.ts";
 import type { DataDirLock } from "../lock.ts";
 import type { RegisterFileRequest, UploadFileInput } from "../service.ts";
 
@@ -71,6 +71,20 @@ export interface Core {
   readBot(botId: string): StoredBot;
   readBotOrNull(botId: string): StoredBot | null;
   saveBot(botId: string, bot: StoredBot): void;
+  availableModels(botId: string): SchedulableModelView[];
+  listMatterState(botId: string): MatterState;
+  getMatter(botId: string, id: string): Matter;
+  createMatter(botId: string, input: MatterCreateInput): Promise<Matter>;
+  updateMatter(botId: string, id: string, patch: MatterPatch): Promise<Matter>;
+  deleteMatter(botId: string, id: string): Promise<void>;
+  listMatterEvents(botId: string, matterId?: string): MatterEvent[];
+  appendMatterEvent(botId: string, input: MatterEventInput): Promise<MatterEvent>;
+  updateMatterEvent(botId: string, id: string, handledStatus: MatterEvent["handledStatus"]): Promise<MatterEvent>;
+  replayPendingSchedulerEvents(botId: string): Promise<void>;
+  enqueueSchedulerEvent(botId: string, input: { requestId: string; type: string; source: string; priority: import("../tasks.ts").SchedulerPriority; payload: { text: string; attachments?: Attachment[]; quote?: MessageQuote; wake?: string; visible?: boolean; from?: "user" | "wake" } }): Promise<string>;
+  listDeliverables(botId: string, matterId?: string): MatterDeliverable[];
+  addDeliverable(botId: string, matterId: string, input: MatterDeliverableInput): Promise<MatterDeliverable>;
+  updateDeliverable(botId: string, id: string, patch: Partial<Pick<MatterDeliverable, "path" | "summary" | "workerCheck" | "validationStatus" | "deliveryStatus">>): MatterDeliverable;
   runtimeOf(botId: string): BotRuntime;
   emitBotUpdated(botId: string): void;
   emitDefinition(botId: string, scope: DefinitionScope): void;
@@ -120,7 +134,6 @@ export interface Core {
   deleteMemory(botId: string, name: string): Promise<MemoryFileView[]>;
   listSkills(botId: string): Promise<SkillView[]>;
   listRoutines(botId: string): Promise<RoutineView[]>;
-  getHeartbeat(botId: string): Promise<Heartbeat>;
   saveCompaction(botId: string, input: CompactionThresholds): Promise<CompactionThresholds>;
   saveQuestionTimeout(botId: string, input: QuestionTimeout): Promise<QuestionTimeout>;
   findProvider(bot: StoredBot, providerId: string): StoredProvider;
@@ -152,14 +165,12 @@ export interface Core {
   setBotModel(botId: string, input: { modelRef?: string; thinking?: ThinkingLevel }): Promise<BotSummary>;
   requireRoutine(bot: StoredBot, routineId: string): StoredRoutine;
   scheduleRoutineTaskUnlocked(botId: string, routineId: string, bot: StoredBot, abortExisting: boolean): Promise<void>;
-  scheduleHeartbeatTaskUnlocked(botId: string, bot: StoredBot, abortExisting: boolean): Promise<void>;
   ensureSchedules(botId: string): Promise<void>;
   submitStartupCheck(botId: string): Promise<void>;
   createRoutine(botId: string, input: { name: string; schedule: string; prompt: string; enabled?: boolean }): Promise<RoutineView>;
   updateRoutine(botId: string, id: string, patch: { name?: string; schedule?: string; prompt?: string; enabled?: boolean }): Promise<RoutineView>;
   deleteRoutine(botId: string, id: string): Promise<void>;
   runRoutineNow(botId: string, id: string): Promise<void>;
-  saveHeartbeat(botId: string, heartbeat: Heartbeat): Promise<Heartbeat>;
   describeConfig(botId: string): Promise<string>;
   reloadBot(botId: string, scopes?: string[]): Promise<string>;
   applyConfigUpdate(botId: string, patch: ConfigUpdatePatch): Promise<string>;

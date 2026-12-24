@@ -4,6 +4,8 @@ import type {
   ThinkingLevel,
   UpdateBotProfileRequest,
   UsageRange,
+  MatterEventInput,
+  MatterPriority,
 } from "@sbot/protocol";
 import type { SbotService } from "@sbot/bot-core";
 import { badRequest, requireObject } from "../errors.ts";
@@ -26,6 +28,23 @@ const CREATE_BOT_BODY = objectBody({
   sourceBotId: { type: "string" },
   selectedKeys: { type: "array" },
 });
+
+const MATTER_PRIORITIES: MatterPriority[] = ["user", "urgent", "acceptance", "worker", "routine"];
+const MATTER_STATUSES = ["active", "waiting_user", "blocked", "reviewing", "ready_to_deliver", "delivered", "cancelled"] as const;
+const MATTER_HANDLED = ["pending", "processing", "handled"] as const;
+
+const stringArray = { type: "array", items: { type: "string" } };
+const MATTER_CREATE_BODY = objectBody({ title: { type: "string" }, goal: { type: "string" }, messageRefs: stringArray, workerRefs: stringArray });
+const MATTER_PATCH_BODY = objectBody({ title: { type: "string" }, goal: { type: "string" }, status: { type: "string", enum: [...MATTER_STATUSES] }, messageRefs: stringArray, workerRefs: stringArray, pendingDecision: { type: ["string", "null"] } });
+const MATTER_EVENT_BODY = objectBody({ id: { type: "string" }, type: { type: "string" }, source: { type: "string" }, priority: { type: "string", enum: [...MATTER_PRIORITIES] } });
+const MATTER_DELIVERABLE_BODY = objectBody({ path: { type: "string" }, summary: { type: "string" }, workerCheck: { type: "string" }, goalRevision: { type: "integer" } });
+
+function optionalString(body: Record<string, unknown>, key: string): void {
+  if (body[key] !== undefined && body[key] !== null && typeof body[key] !== "string") throw badRequest(`${key} 必须是字符串或 null`);
+}
+function optionalStringArray(body: Record<string, unknown>, key: string): void {
+  if (body[key] !== undefined && (!Array.isArray(body[key]) || body[key].some((item) => typeof item !== "string"))) throw badRequest(`${key} 必须是字符串数组`);
+}
 
 const UPDATE_PROFILE_BODY = objectBody({
   name: { type: "string" },
@@ -94,6 +113,35 @@ export function registerBotRoutes(app: FastifyInstance, service: SbotService): v
     },
   );
 
+  app.get<{ Params: BotParams }>("/api/bots/:botId/matters", async (req) => service.listMatterState(req.params.botId));
+  app.post<{ Params: BotParams; Body: { title: string; goal: string; messageRefs?: string[]; workerRefs?: string[] } }>("/api/bots/:botId/matters", { schema: { body: MATTER_CREATE_BODY } }, async (req) => {
+    const body = requireObject(req.body, "请求体");
+    const title = requireString(body.title, "title"); const goal = requireString(body.goal, "goal");
+    optionalStringArray(body, "messageRefs"); optionalStringArray(body, "workerRefs");
+    return service.createMatter(req.params.botId, { title, goal, messageRefs: body.messageRefs as string[] | undefined, workerRefs: body.workerRefs as string[] | undefined });
+  });
+  app.get<{ Params: BotParams & { matterId: string } }>("/api/bots/:botId/matters/:matterId", async (req) => service.getMatter(req.params.botId, req.params.matterId));
+  app.delete<{ Params: BotParams & { matterId: string } }>("/api/bots/:botId/matters/:matterId", async (req) => { await service.deleteMatter(req.params.botId, req.params.matterId); return { ok: true }; });
+  app.patch<{ Params: BotParams & { matterId: string }; Body: import("@sbot/protocol").MatterPatch }>("/api/bots/:botId/matters/:matterId", { schema: { body: MATTER_PATCH_BODY } }, async (req) => {
+    const body = requireObject(req.body, "请求体"); optionalString(body, "title"); optionalString(body, "goal"); optionalString(body, "pendingDecision"); optionalStringArray(body, "messageRefs"); optionalStringArray(body, "workerRefs");
+    if (body.status !== undefined && !MATTER_STATUSES.includes(body.status as typeof MATTER_STATUSES[number])) throw badRequest("status 无效");
+    return service.updateMatter(req.params.botId, req.params.matterId, body as import("@sbot/protocol").MatterPatch);
+  });
+  app.get<{ Params: BotParams & { matterId: string } }>("/api/bots/:botId/matters/:matterId/events", async (req) => service.listMatterEvents(req.params.botId, req.params.matterId));
+  app.post<{ Params: BotParams & { matterId: string }; Body: MatterEventInput }>("/api/bots/:botId/matters/:matterId/events", async (req) => {
+    const body = requireObject(req.body, "请求体"); const type = requireString(body.type, "type"); const source = requireString(body.source, "source");
+    if (body.id !== undefined) optionalString(body, "id");
+    if (!MATTER_PRIORITIES.includes(body.priority as MatterPriority)) throw badRequest("priority 无效");
+    return service.appendMatterEvent(req.params.botId, { id: body.id as string | undefined, type, source, priority: body.priority as MatterPriority, matterId: req.params.matterId });
+  });
+  app.get<{ Params: BotParams & { matterId: string } }>("/api/bots/:botId/matters/:matterId/deliverables", async (req) => service.listDeliverables(req.params.botId, req.params.matterId));
+  app.post<{ Params: BotParams & { matterId: string }; Body: import("@sbot/protocol").MatterDeliverableInput }>("/api/bots/:botId/matters/:matterId/deliverables", { schema: { body: MATTER_DELIVERABLE_BODY } }, async (req) => {
+    const body = requireObject(req.body, "请求体"); const filePath = requireString(body.path, "path"); const summary = requireString(body.summary, "summary"); optionalString(body, "workerCheck");
+    if (body.goalRevision !== undefined && (!Number.isInteger(body.goalRevision) || Number(body.goalRevision) < 1)) throw badRequest("goalRevision 必须是正整数");
+    return service.addDeliverable(req.params.botId, req.params.matterId, { path: filePath, summary, workerCheck: body.workerCheck as string | undefined, goalRevision: body.goalRevision as number | undefined });
+  });
+  app.get<{ Params: BotParams }>("/api/bots/:botId/deliverables", async (req) => service.listDeliverables(req.params.botId));
+
   app.delete<{ Params: BotParams }>("/api/bots/:botId", async (req) => {
     await service.deleteBot(req.params.botId);
     req.log.info({ botId: req.params.botId }, "bot deleted");
@@ -134,16 +182,6 @@ export function registerBotRoutes(app: FastifyInstance, service: SbotService): v
 
   app.get<{ Params: BotParams }>("/api/bots/:botId/skills", async (req) => service.listSkills(req.params.botId));
   app.get<{ Params: BotParams }>("/api/bots/:botId/routines", async (req) => service.listRoutines(req.params.botId));
-
-  app.get<{ Params: BotParams }>("/api/bots/:botId/heartbeat", async (req) => service.getHeartbeat(req.params.botId));
-
-  app.put<{ Params: BotParams }>("/api/bots/:botId/heartbeat", async (req) => {
-    const body = requireObject(req.body, "请求体");
-    if (typeof body.enabled !== "boolean") throw badRequest("enabled 必须是布尔值");
-    const minutes = Number(body.minutes);
-    if (!Number.isFinite(minutes) || minutes <= 0) throw badRequest("minutes 必须是正数");
-    return service.saveHeartbeat(req.params.botId, { enabled: body.enabled, minutes: Math.floor(minutes) });
-  });
 
   app.get<{ Params: BotParams }>("/api/bots/:botId/compaction", async (req) =>
     service.getBot(req.params.botId).compaction,

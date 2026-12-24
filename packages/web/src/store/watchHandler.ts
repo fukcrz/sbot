@@ -86,11 +86,8 @@ const EVENT_APPLIERS: {
     const message = bot?.messages.find((m) => m.id === event.messageId);
     if (message?.question) message.question.answered = true;
   },
-  "message.expired": ({ srv }, event) => {
-    const bot = findInServer(srv, event.botId);
-    const message = bot?.messages.find((m) => m.id === event.messageId);
-    if (message?.question) message.question.expired = true;
-  },
+  // 旧版事件仅保留类型兼容；提问不再因等待时间失效。
+  "message.expired": () => {},
   "definition.changed": () => {
     // 需要重新拉取面板数据，由调用方在 set 之后按 scope 刷新
   },
@@ -152,9 +149,6 @@ export function createWatchEventHandler(set: StoreSet, get: StoreGet) {
         case "routines":
           if (bot.routinesLoaded) await get().loadRoutines(botId);
           break;
-        case "heartbeat":
-          await refreshBotSummary(get, set, serverId, botId);
-          break;
         case "inheritance":
           if (bot.inheritanceLoaded) await get().loadInheritance(botId);
           if (bot.providersLoaded) await get().loadProviders(botId);
@@ -176,23 +170,35 @@ export function createWatchEventHandler(set: StoreSet, get: StoreGet) {
     if (event.type === "definition.changed") {
       void reloadScope(serverId, event.botId, event.scope);
     }
-    if (
-      event.type === "message.append" &&
-      event.message.role === "bot" &&
-      !isPeerBotMessage(event.message)
-    ) {
+    const notification =
+      event.type === "message.done" && event.message.role === "bot" && !isPeerBotMessage(event.message)
+        ? { message: event.message, botId: event.botId, failure: false }
+        : event.type === "message.append" &&
+            event.message.role === "system" &&
+            event.message.text.startsWith("Bot 运行失败：")
+          ? { message: event.message, botId: event.botId, failure: true }
+          : null;
+    if (notification) {
+      const { message, botId, failure } = notification;
       const state = get();
       const srv = state.servers.find((server) => server.id === serverId);
-      const bot = srv?.bots.find((item) => item.id === event.botId);
-      // 窗口有焦点时不论消息来自哪个 Bot 都不发系统通知；失焦时照常通知。
-      if (bot && !document.hasFocus()) {
+      const bot = srv?.bots.find((item) => item.id === botId);
+      const hasContent = !!message.text.trim() || (message.attachments?.length ?? 0) > 0;
+      // 完成时检查焦点；失败只取安全摘要，不把详情/堆栈送入 toast。
+      if (bot && hasContent && !document.hasFocus()) {
+        const failurePrefix = "Bot 运行失败：";
+        const failureText = failure ? message.text : "";
+        const failureSummary = failureText.startsWith(failurePrefix)
+          ? failureText.slice(failurePrefix.length).split("（", 1)[0].trim()
+          : "";
         notifyBotMessage({
           serverId,
-          botId: event.botId,
+          botId,
           botName: bot.name,
-          text: event.message.text,
+          text: failureSummary ? `运行失败：${failureSummary}` : message.text,
+          attachments: message.attachments?.map((attachment) => ({ name: attachment.name })),
           prefs: state.settings,
-          open: () => get().selectBot(event.botId),
+          open: () => get().selectBot(botId),
         });
       }
     }

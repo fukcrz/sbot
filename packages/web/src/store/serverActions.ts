@@ -5,6 +5,7 @@ import { createServerConnection } from "./serverConnection";
 import { createWatchEventHandler } from "./watchHandler";
 import { prefsPayload } from "../lib/persist";
 import { syncDownloadPrefs } from "../lib/downloadPrefs";
+import { syncWindowPrefs } from "../lib/desktopWindowPrefs";
 import * as api from "../api/client";
 import type { SaveFrpRequest } from "@sbot/protocol";
 
@@ -69,6 +70,7 @@ export function createServerActions(set: StoreSet, get: StoreGet) {
         Object.assign(s.settings, patch);
       });
       syncDownloadPrefs(get().settings);
+      syncWindowPrefs(get().settings);
       void api
         .savePrefs(prefsPayload(get().theme, get().settings))
         .catch((error: unknown) => console.warn("保存偏好失败", error));

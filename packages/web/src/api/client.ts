@@ -9,13 +9,13 @@ import type {
   CompactionThresholds,
   CreateBotRequest,
   CreateProviderRequest,
-  Heartbeat,
   FetchedProviderModel,
   FrpView,
   ClientPrefs,
   InheritanceView,
   LoginStartResponse,
   MemoryFileView,
+  MatterState,
   MessagesPage,
   MessageView,
   ProviderAuthMethod,
@@ -150,6 +150,10 @@ export async function listBots(server: ServerRef): Promise<BotSummary[]> {
   return apiFetch<BotSummary[]>(server, Routes.bots);
 }
 
+export async function getMatterState(server: ServerRef, botId: string): Promise<MatterState> {
+  return apiFetch<MatterState>(server, `/api/bots/${botId}/matters`);
+}
+
 export async function createBot(
   server: ServerRef,
   request: CreateBotRequest,
@@ -247,17 +251,6 @@ export async function listRoutines(
   botId: string,
 ): Promise<RoutineView[]> {
   return apiFetch(server, Routes.routines(botId));
-}
-
-export async function saveHeartbeat(
-  server: ServerRef,
-  botId: string,
-  heartbeat: Heartbeat,
-): Promise<Heartbeat> {
-  return apiFetch(server, Routes.heartbeat(botId), {
-    method: "PUT",
-    json: heartbeat,
-  });
 }
 
 export async function saveQuestionTimeout(

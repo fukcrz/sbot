@@ -212,7 +212,13 @@ export class StreamProjector {
 
     const projected = projectEntry(entry, this.answers, { expired: this.expired });
     if (!projected) return;
-    if (!initial) this.host.emit({ type: "message.append", botId: this.host.botId, message: projected });
+    if (!initial) {
+      this.host.emit({ type: "message.append", botId: this.host.botId, message: projected });
+      // 提问与 Bot 主动消息没有流式阶段，补完成事件以统一通知时机。
+      if (projected.role === "bot") {
+        this.host.emit({ type: "message.done", botId: this.host.botId, messageId: projected.id, message: projected });
+      }
+    }
   }
 
   private updateStreamingFromLive(live: LiveState | undefined): void {

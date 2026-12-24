@@ -164,7 +164,6 @@ export function createViews(core: Core) {
         thinking: bot.thinking,
         parentId: bot.parentId,
         links: [...bot.links],
-        heartbeat: { ...bot.heartbeat },
         compaction: compactionOf(bot),
         questionTimeout: questionTimeoutOf(bot),
         counts: {

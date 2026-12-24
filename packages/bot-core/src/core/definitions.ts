@@ -1,7 +1,7 @@
-/** 定义文件与记忆/Skill/Routine/心跳的读取 */
+/** 定义文件与记忆/Skill/Routine 的读取 */
 import fs from "node:fs";
 import path from "node:path";
-import type { Heartbeat, MemoryFileView, RoutineView, SkillView } from "@sbot/protocol";
+import type { MemoryFileView, RoutineView, SkillView } from "@sbot/protocol";
 import { badRequest, conflict, isFile, notFound, resolveInside, writeTextFileAtomic } from "../util.ts";
 import type { Core } from "./types.ts";
 import { normalizeRel, isCoreMemory } from "./shared.ts";
@@ -98,10 +98,6 @@ export function createDefinitions(core: Core) {
 
     async listRoutines(botId: string): Promise<RoutineView[]> {
       return core.routineViews(core.readBot(botId));
-    },
-
-    async getHeartbeat(botId: string): Promise<Heartbeat> {
-      return { ...core.readBot(botId).heartbeat };
     },
 
   };

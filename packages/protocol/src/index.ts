@@ -60,11 +60,6 @@ export interface ProviderView {
   models: ProviderModel[];
 }
 
-export interface Heartbeat {
-  enabled: boolean;
-  minutes: number;
-}
-
 /** Bot 级上下文压缩阈值（tokens）；达到阈值后在下一次模型请求前压缩 */
 export interface CompactionThresholds {
   botTokens: number;
@@ -75,6 +70,58 @@ export interface CompactionThresholds {
 export interface QuestionTimeout {
   minutes: number;
 }
+
+export type MatterStatus = "active" | "waiting_user" | "blocked" | "reviewing" | "ready_to_deliver" | "delivered" | "cancelled";
+export type MatterPriority = "user" | "urgent" | "acceptance" | "worker" | "routine";
+export type MatterHandledStatus = "pending" | "processing" | "handled";
+export type DeliverableValidationStatus = "pending" | "passed" | "rejected" | "stale";
+export type DeliverableDeliveryStatus = "pending" | "delivered";
+
+export interface Matter {
+  id: string;
+  title: string;
+  goal: string;
+  goalRevision: number;
+  status: MatterStatus;
+  createdAt: string;
+  updatedAt: string;
+  messageRefs: string[];
+  workerRefs: string[];
+  pendingDecision?: string;
+  deliverableRefs: string[];
+}
+
+export interface MatterEvent {
+  id: string;
+  type: string;
+  source: string;
+  priority: MatterPriority;
+  matterId?: string;
+  sequence: number;
+  handledStatus: MatterHandledStatus;
+}
+
+export interface MatterDeliverable {
+  id: string;
+  path: string;
+  summary: string;
+  workerCheck?: string;
+  validationStatus: DeliverableValidationStatus;
+  deliveryStatus: DeliverableDeliveryStatus;
+  goalRevision: number;
+}
+
+export interface MatterState {
+  matters: Matter[];
+  events: MatterEvent[];
+  deliverables: MatterDeliverable[];
+  nextSequence: number;
+}
+
+export interface MatterCreateInput { title: string; goal: string; messageRefs?: string[]; workerRefs?: string[]; }
+export interface MatterPatch { title?: string; goal?: string; status?: MatterStatus; messageRefs?: string[]; workerRefs?: string[]; pendingDecision?: string | null; }
+export interface MatterEventInput { id?: string; type: string; source: string; priority: MatterPriority; matterId?: string; }
+export interface MatterDeliverableInput { path: string; summary: string; workerCheck?: string; goalRevision?: number; }
 
 export interface RoutineView {
   id: string;
@@ -124,7 +171,6 @@ export interface BotSummary {
   thinking: ThinkingLevel;
   parentId: string;
   links: string[];
-  heartbeat: Heartbeat;
   compaction: CompactionThresholds;
   questionTimeout: QuestionTimeout;
   counts: {
@@ -474,7 +520,7 @@ export type WatchEvent =
       seq: number;
       type: "definition.changed";
       botId: string;
-      scope: "rules" | "memory" | "skills" | "providers" | "models" | "routines" | "heartbeat" | "inheritance";
+      scope: "rules" | "memory" | "skills" | "providers" | "models" | "routines" | "inheritance";
     }
   | { seq: number; type: "provider.login"; botId: string; providerId: string; loginState: ProviderLoginState; authUrl?: string; instructions?: string }
   | { seq: number; type: "provider.updated"; botId: string; provider: ProviderView }
@@ -493,7 +539,6 @@ export const Routes = {
   memory: (botId: string) => `/api/bots/${botId}/memory`,
   skills: (botId: string) => `/api/bots/${botId}/skills`,
   routines: (botId: string) => `/api/bots/${botId}/routines`,
-  heartbeat: (botId: string) => `/api/bots/${botId}/heartbeat`,
   compaction: (botId: string) => `/api/bots/${botId}/compaction`,
   questionTimeout: (botId: string) => `/api/bots/${botId}/question-timeout`,
   providers: (botId: string) => `/api/bots/${botId}/providers`,

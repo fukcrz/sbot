@@ -106,16 +106,16 @@ export function HomePanel() {
           onClick={() => state.goPanel("routines")}
         />
         <Row
-          symbol="activity"
-          title="心跳"
-          value={bot.heartbeat.enabled ? "已开启" : "已关闭"}
-          onClick={() => state.goPanel("heartbeat")}
-        />
-        <Row
           symbol="archive"
           title="上下文压缩"
           value={`${Math.round((bot.compaction?.botTokens ?? 500000) / 1000)}K / ${Math.round((bot.compaction?.workerTokens ?? 300000) / 1000)}K`}
           onClick={() => state.goPanel("compaction")}
+        />
+        <Row
+          symbol="list-checks"
+          title="事项"
+          value="查看"
+          onClick={() => state.goPanel("matters")}
         />
         <Row
           symbol="history"

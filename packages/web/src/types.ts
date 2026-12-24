@@ -31,7 +31,6 @@ export type {
   FrpLogEntry,
   FrpState,
   FrpView,
-  Heartbeat,
   InheritanceView,
   InputModality,
   LoginAction,
@@ -152,11 +151,9 @@ export interface Server {
 export type ThemeMode = "dark" | "light" | "auto";
 
 export interface SettingsPrefs {
-  language: string;
   startup: string;
   launch: boolean;
   minimize: boolean;
-  top?: boolean;
   accent: string;
   zoom: string;
   size: string;
@@ -203,6 +200,7 @@ export interface DesktopNotification {
   botId: string;
   title: string;
   body: string;
+  silent?: boolean;
 }
 
 export interface DesktopUpdateState {
@@ -223,6 +221,8 @@ export interface DesktopBridge {
   onNotificationClick?: (callback: (botId: string) => void) => void;
   getPathForFile?: (file: File) => string | undefined;
   setDownloadPrefs?: (prefs: { path: string; ask: boolean }) => void;
+  setWindowPrefs?: (prefs: { launch: boolean; minimize: boolean }) => void;
+  getWindowCapabilities?: () => Promise<{ loginItem: boolean }>;
   chooseDownloadDir?: () => Promise<string>;
   showItemInFolder?: (path: string) => Promise<boolean>;
   updateGetState?: () => Promise<DesktopUpdateState>;

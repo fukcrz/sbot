@@ -145,6 +145,131 @@ function workerCreate(host: CoreHost, botId: string): ToolRegistration {
   });
 }
 
+const MATTER_STATUSES = ["active", "waiting_user", "blocked", "reviewing", "ready_to_deliver", "delivered", "cancelled"] as const;
+const MATTER_PRIORITIES = ["user", "urgent", "acceptance", "worker", "routine"] as const;
+const MATTER_HANDLED_STATUSES = ["pending", "processing", "handled"] as const;
+const VALIDATION_STATUSES = ["pending", "passed", "rejected", "stale"] as const;
+const DELIVERY_STATUSES = ["pending", "delivered"] as const;
+
+function enumValue<T extends readonly string[]>(value: string, values: T, name: string): T[number] {
+  if (!values.includes(value)) throw badRequest(`${name} 无效`, "invalid_matter_state");
+  return value as T[number];
+}
+
+function memoryTools(host: CoreHost, botId: string): ToolRegistration[] {
+  const run = async <T>(operation: () => Promise<T> | T) => {
+    try {
+      return ok(JSON.stringify(await operation()));
+    } catch (error) {
+      return fail(error);
+    }
+  };
+  return [
+    defineTool({
+      name: "memory_list",
+      description: "列出 Bot 的长期记忆 Markdown 文件及其内容。事项状态、待答问题、Worker 执行和交付状态不依赖记忆文件。",
+      parameters: obj({}),
+      execute: async () => run(() => host.listMemory(botId)),
+    }),
+    defineTool({
+      name: "memory_read",
+      description: "读取指定的长期记忆 Markdown 文件。name 是相对 memory/ 的 .md 路径。",
+      parameters: obj({ name: str() }),
+      execute: async (args) => run(async () => {
+        const files = await host.listMemory(botId);
+        const file = files.find((item) => item.name === args.name.trim());
+        if (!file) throw badRequest(`记忆文件不存在：${args.name}`, "memory_not_found");
+        return file;
+      }),
+    }),
+    defineTool({
+      name: "memory_write",
+      description: "原子写入或改名后写入长期记忆 Markdown 文件；只接受相对 .md 路径。",
+      parameters: obj({ name: str(), content: str(), oldName: opt(str()) }),
+      execute: async (args) => run(() => host.saveMemory(botId, {
+        name: args.name.trim(),
+        content: args.content,
+        ...(args.oldName?.trim() ? { oldName: args.oldName.trim() } : {}),
+      })),
+    }),
+    defineTool({
+      name: "memory_delete",
+      description: "删除指定的长期记忆 Markdown 文件；核心记忆文件不能删除。",
+      parameters: obj({ name: str() }),
+      execute: async (args) => run(() => host.deleteMemory(botId, args.name.trim())),
+    }),
+  ];
+}
+
+function matterTools(host: CoreHost, botId: string): ToolRegistration[] {
+  const run = async <T>(operation: () => Promise<T> | T) => {
+    try {
+      return ok(JSON.stringify(await operation()));
+    } catch (error) {
+      return fail(error);
+    }
+  };
+  return [
+    defineTool({
+      name: "matter_list",
+      description: "列出当前 Bot 的事项、目标版本、状态和待决定项。",
+      parameters: obj({}),
+      execute: async () => run(() => host.listMatterState(botId)),
+    }),
+    defineTool({
+      name: "matter_create",
+      description: "创建一个事项。事项可以没有 Worker；worker 自检不等于验收。",
+      parameters: obj({ title: str(), goal: str() }),
+      execute: async (args) => run(() => host.createMatter(botId, { title: args.title, goal: args.goal })),
+    }),
+    defineTool({
+      name: "matter_update",
+      description: "更新事项目标或状态；修改 goal 会产生新的目标版本。",
+      parameters: obj({ matterId: str(), title: opt(str()), goal: opt(str()), status: opt(str()), pendingDecision: opt(str()) }),
+      execute: async (args) => run(() => host.updateMatter(botId, args.matterId, {
+        ...(args.title !== undefined ? { title: args.title } : {}),
+        ...(args.goal !== undefined ? { goal: args.goal } : {}),
+        ...(args.status !== undefined ? { status: enumValue(args.status, MATTER_STATUSES, "事项状态") } : {}),
+        ...(args.pendingDecision !== undefined ? { pendingDecision: args.pendingDecision } : {}),
+      })),
+    }),
+    defineTool({
+      name: "matter_event_append",
+      description: "为事项记录一个事件；用于调度和恢复，不代表事件已经处理。",
+      parameters: obj({ type: str(), source: str(), priority: str(), matterId: opt(str()), eventId: opt(str()) }),
+      execute: async (args) => run(() => host.appendMatterEvent(botId, {
+        type: args.type, source: args.source, priority: enumValue(args.priority, MATTER_PRIORITIES, "事件优先级"),
+        ...(args.matterId ? { matterId: args.matterId } : {}), ...(args.eventId ? { id: args.eventId } : {}),
+      })),
+    }),
+    defineTool({
+      name: "matter_event_handle",
+      description: "更新事项事件的处理状态。",
+      parameters: obj({ eventId: str(), status: str() }),
+      execute: async (args) => run(() => host.updateMatterEvent(botId, args.eventId, enumValue(args.status, MATTER_HANDLED_STATUSES, "事件处理状态"))),
+    }),
+    defineTool({
+      name: "matter_deliverable_add",
+      description: "记录 Worker 产物和 Worker 自检；这不会自动通过 Bot 验收或交付。",
+      parameters: obj({ matterId: str(), path: str(), summary: str(), workerCheck: opt(str()) }),
+      execute: async (args) => run(() => host.addDeliverable(botId, args.matterId, {
+        path: args.path, summary: args.summary, ...(args.workerCheck !== undefined ? { workerCheck: args.workerCheck } : {}),
+      })),
+    }),
+    defineTool({
+      name: "matter_deliverable_update",
+      description: "独立更新交付物的摘要、自检、Bot 验收状态或用户交付状态。",
+      parameters: obj({ deliverableId: str(), path: opt(str()), summary: opt(str()), workerCheck: opt(str()), validationStatus: opt(str()), deliveryStatus: opt(str()) }),
+      execute: async (args) => run(() => host.updateDeliverable(botId, args.deliverableId, {
+        ...(args.path !== undefined ? { path: args.path } : {}), ...(args.summary !== undefined ? { summary: args.summary } : {}),
+        ...(args.workerCheck !== undefined ? { workerCheck: args.workerCheck } : {}),
+        ...(args.validationStatus !== undefined ? { validationStatus: enumValue(args.validationStatus, VALIDATION_STATUSES, "验收状态") } : {}),
+        ...(args.deliveryStatus !== undefined ? { deliveryStatus: enumValue(args.deliveryStatus, DELIVERY_STATUSES, "交付状态") } : {}),
+      })),
+    }),
+  ];
+}
+
 function workerTools(host: CoreHost, botId: string): ToolRegistration[] {
   const requireWorker = async (workerId: string) => {
     const runtime = host.runtimeOf(botId);
@@ -263,6 +388,8 @@ export function createBotExtension(host: CoreHost, botId: string): Extension {
     sendFilesTool(host, botId),
     notifyUserTool(host, botId),
     sendToBotTool(host, botId),
+    ...matterTools(host, botId),
+    ...memoryTools(host, botId),
     ...workerTools(host, botId),
   ];
   return defineExtension({
@@ -281,6 +408,16 @@ export function createBotExtension(host: CoreHost, botId: string): Extension {
           if (text) parts.push(`## ${name}\n${text}`);
         }
         return parts.length > 0 ? parts.join("\n\n") : undefined;
+      }),
+      section("sbot-model-catalog", () => {
+        const models = host.availableModels?.(botId) ?? [];
+        if (models.length === 0) return "当前没有配置完整且凭据就绪的可调度模型。";
+        return [
+          "可调度模型目录（不含凭据）：",
+          ...models.map((model) =>
+            `- ${model.providerName}/${model.modelId}（模型 ${model.model}，上下文 ${model.contextWindow}，输出上限 ${model.maxTokens ?? "默认"}，输入 ${model.inputModalities.join("/") || "未知"}）`,
+          ),
+        ].join("\n");
       }),
       section("sbot-env", async () => {
         const lines: string[] = [

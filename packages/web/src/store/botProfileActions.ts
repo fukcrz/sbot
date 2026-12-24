@@ -5,7 +5,7 @@ import { findBot, findServer, locateBot, mergeSummary, newBot, serverRef } from 
 import { removeBotFromServer } from "./serverState";
 import * as api from "../api/client";
 
-/** Bot 的创建、资料、删除、定义文件、心跳与记忆文件 */
+/** Bot 的创建、资料、删除、定义文件与记忆文件 */
 export function createBotProfileActions(env: BotEnv) {
   const { set, get, fail, ctx } = env;
 
@@ -116,25 +116,6 @@ export function createBotProfileActions(env: BotEnv) {
             s.panelPath.pop();
           }
         });
-      } catch (error) {
-        fail(error);
-      }
-    },
-
-    saveHeartbeat: async (enabled: boolean, minutes: number) => {
-      const c = ctx();
-      if (!c) return;
-      try {
-        const heartbeat = await api.saveHeartbeat(
-          serverRef(c.server),
-          c.bot.id,
-          { enabled, minutes },
-        );
-        set((s) => {
-          const bot = findBot(s, c.serverId, c.bot.id);
-          if (bot) bot.heartbeat = heartbeat;
-        });
-        get().showToast("已保存");
       } catch (error) {
         fail(error);
       }

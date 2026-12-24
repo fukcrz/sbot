@@ -1,15 +1,12 @@
 /** core 内部共享常量与纯函数 */
 import fs from "node:fs";
 import path from "node:path";
-import type { Attachment, CompactionThresholds, Heartbeat, ProviderAuthMethod, QuestionTimeout } from "@sbot/protocol";
+import type { Attachment, CompactionThresholds, ProviderAuthMethod, QuestionTimeout } from "@sbot/protocol";
 import { MEMORY_CORE } from "../botData.ts";
 import { badRequest, listFilesRecursive } from "../util.ts";
 
 export const PROTOCOLS = ["openai-completions", "openai-responses", "anthropic-messages", "google-generative-ai"];
 export const AUTH_METHODS: ProviderAuthMethod[] = ["api_key", "oauth", "none"];
-/** 心跳间隔（分钟）允许范围 */
-export const HEARTBEAT_MINUTES_MIN = 1;
-export const HEARTBEAT_MINUTES_MAX = 10080;
 /** 提问超时时长（分钟）允许范围 */
 export const QUESTION_TIMEOUT_MINUTES_MIN = 1;
 export const QUESTION_TIMEOUT_MINUTES_MAX = 10080;
@@ -44,18 +41,6 @@ export function dirsEqual(a: string, b: string): boolean {
     if (!bufA.equals(bufB)) return false;
   }
   return true;
-}
-
-export function personHeartbeat(heartbeat: Heartbeat): string {
-  return heartbeat.enabled ? `开启，每 ${heartbeat.minutes} 分钟` : "关闭";
-}
-
-/** 心跳参数的唯一校验点（保存心跳、bot_config_update 共用） */
-export function validateHeartbeat(heartbeat: Heartbeat): void {
-  if (typeof heartbeat?.enabled !== "boolean") throw badRequest("heartbeat.enabled 必须是布尔值");
-  if (!Number.isInteger(heartbeat.minutes) || heartbeat.minutes < HEARTBEAT_MINUTES_MIN || heartbeat.minutes > HEARTBEAT_MINUTES_MAX) {
-    throw badRequest(`heartbeat.minutes 必须是 ${HEARTBEAT_MINUTES_MIN} 到 ${HEARTBEAT_MINUTES_MAX} 的整数`);
-  }
 }
 
 /** 压缩阈值的唯一校验点（保存压缩设置、bot_config_update 共用） */

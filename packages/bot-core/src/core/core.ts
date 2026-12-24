@@ -11,6 +11,7 @@ import { createInheritance } from "./inheritance.ts";
 import { createLifecycle } from "./lifecycle.ts";
 import { createMessages } from "./messages.ts";
 import { createModels } from "./models.ts";
+import { createMatters } from "./matters.ts";
 import { createProviders } from "./providers.ts";
 import { createRoutines } from "./routines.ts";
 import { createStore } from "./store.ts";
@@ -59,6 +60,7 @@ export function createCore(options: SbotServiceOptions): Core {
     createStore(core),
     createViews(core),
     createModels(core),
+    createMatters(core),
     createInheritance(core),
     createDefinitions(core),
     createProviders(core),

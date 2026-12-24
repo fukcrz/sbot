@@ -56,8 +56,11 @@ import type {
 } from "./types.ts";
 import {
   AnswerEntry,
+  AdmittedUserInputEntry,
   BotMessageEntry,
   ExpiredEntry,
+  QuestionTimeoutNudgeEntry,
+  QuestionTimeoutNudgeAdmittedEntry,
   InternalInputEntry,
   QuestionEntry,
   SystemStatusEntry,
@@ -100,7 +103,7 @@ const TaskKeysDoc = defineDoc<{ keys: { [key: string]: JsonValue } }>({
 const delay = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 /** 可见用户消息 id：带 requestId 时确定性生成（重试/去重稳定），否则新生成。 */
-function messageIdFor(requestId: string | undefined): string {
+export function messageIdFor(requestId: string | undefined): string {
   const seed = requestId && requestId !== "" ? requestId : randomUUID();
   return "msg_" + createHash("sha1").update(seed).digest("hex").slice(0, 16);
 }
@@ -239,11 +242,12 @@ export class Runtime implements BotRuntime {
       trackSubmissionOrigin: (submissionId, peerOrigin) => {
         this.submissionOrigins.set(submissionId, peerOrigin ? { ...peerOrigin } : "user");
       },
+      enqueueWorkerReport: options.enqueueWorkerReport,
       logger: this.logger,
     });
     const questionTimeoutHost: QuestionTimeoutHost = {
       questionState: (messageId) => this.questionStateOf(messageId),
-      expireQuestion: (messageId) => this.expireQuestion(messageId),
+      nudgeQuestion: (messageId) => this.nudgeQuestion(messageId),
     };
     this.questionTimeoutTask = createQuestionTimeoutTask(questionTimeoutHost);
   }
@@ -266,17 +270,16 @@ export class Runtime implements BotRuntime {
     if (Number.isFinite(minutes) && minutes > 0) this.questionTimeoutMinutes = minutes;
   }
 
-  /** 提问状态：已回答、已过期或仍待回答（重读 transcript，供超时任务判定） */
-  private async questionStateOf(messageId: string): Promise<"answered" | "expired" | "open"> {
+  /** 提问状态：已回答、已送达提醒或仍待回答（重读 transcript，供超时任务判定） */
+  private async questionStateOf(messageId: string): Promise<"answered" | "nudged" | "open"> {
     const entries = await this.allRootEntries();
     const id = this.questionIdOf(entries, messageId);
-    if (!id) return "expired";
-    const hasExpired = entries.some((entry) => {
-      if (entry.kind !== ExpiredEntry.kind) return false;
-      return entryData<{ messageId?: string }>(entry)?.messageId === id;
-    });
-    if (hasExpired) return "expired";
-    return answerMapOf(entries).has(id) ? "answered" : "open";
+    if (!id) return "nudged";
+    if (answerMapOf(entries).has(id)) return "answered";
+    const admitted = entries.some(
+      (entry) => entry.kind === QuestionTimeoutNudgeAdmittedEntry.kind && entryData<{ messageId?: string }>(entry)?.messageId === id,
+    );
+    return admitted ? "nudged" : "open";
   }
 
   /** 按字符串或数字形式在 transcript 中找到提问 entry 的真实 id */
@@ -289,30 +292,39 @@ export class Runtime implements BotRuntime {
     return match ? String(match.id) : null;
   }
 
-  /** 提问到期：追加过期标记、通知事件，并向 Bot 提交隐藏的内部输入告知超时 */
-  private async expireQuestion(messageId: string): Promise<void> {
+  /** 提问超时提醒：提醒创建与 Durable admission 分开记录；问题仍可回答。 */
+  private async nudgeQuestion(messageId: string): Promise<void> {
     const root = this.requireRoot();
     const entries = await this.allRootEntries();
     const id = this.questionIdOf(entries, messageId);
     if (!id) return;
-    const already = entries.some(
-      (entry) => entry.kind === ExpiredEntry.kind && entryData<{ messageId?: string }>(entry)?.messageId === id,
+    const requestId = `question-timeout:${id}`;
+    const admitted = entries.some(
+      (entry) => entry.kind === QuestionTimeoutNudgeAdmittedEntry.kind && entryData<{ messageId?: string }>(entry)?.messageId === id,
     );
-    if (already) return;
+    if (admitted) return;
+    const created = entries.some(
+      (entry) => entry.kind === QuestionTimeoutNudgeEntry.kind && entryData<{ messageId?: string }>(entry)?.messageId === id,
+    );
     const question = entries.find((entry) => String(entry.id) === id);
     const data = question ? entryData<{ question?: string }>(question) : undefined;
     const now = Date.now();
-    await root.commit((tx) => tx.appendEntry(ExpiredEntry, root.id, { data: { messageId: id, time: now } }), ROOT);
-    this.emit({ type: "message.expired", botId: this.botId, messageId: id });
-    const text = `提问已超时未回答：「${data?.question ?? ""}」（若用户已用文字回复过，可忽略本提醒）`;
+    if (!created) {
+      await root.commit((tx) => tx.appendEntry(QuestionTimeoutNudgeEntry, root.id, { data: { messageId: id, time: now } }), ROOT);
+    }
+    const text = `用户暂时未回答提问：「${data?.question ?? ""}」。用户可能暂时没空，请根据已有信息决定是否先继续处理；该问题仍可回答。`;
     await root.submit(
       {
         type: "input",
         content: withInternalEventMarker("提问超时", text),
-        requestId: `question-timeout:${id}`,
+        requestId,
         onAbort: "keep",
         entry: { kind: InternalInputEntry.kind, data: { from: "system", time: now } },
       },
+      ROOT,
+    );
+    await root.commit(
+      (tx) => tx.appendEntry(QuestionTimeoutNudgeAdmittedEntry, root.id, { data: { messageId: id, time: now, requestId } }),
       ROOT,
     );
   }
@@ -346,7 +358,8 @@ export class Runtime implements BotRuntime {
       return;
     }
     const answered = new Set<string>();
-    const expired = new Set<string>();
+    const admitted = new Set<string>();
+    const created = new Set<string>();
     const questions: Array<{ id: string; time: number }> = [];
     for (const entry of entries) {
       if (entry.kind === AnswerEntry.kind) {
@@ -354,18 +367,31 @@ export class Runtime implements BotRuntime {
         if (id) answered.add(id);
         continue;
       }
-      if (entry.kind === ExpiredEntry.kind) {
+      if (entry.kind === QuestionTimeoutNudgeEntry.kind) {
         const id = entryData<{ messageId?: string }>(entry)?.messageId;
-        if (id) expired.add(id);
+        if (id) created.add(id);
         continue;
       }
+      if (entry.kind === QuestionTimeoutNudgeAdmittedEntry.kind) {
+        const id = entryData<{ messageId?: string }>(entry)?.messageId;
+        if (id) admitted.add(id);
+        continue;
+      }
+      // 旧版本过期标记只用于兼容读取；新语义下不再阻止回答或重建提醒。
+      if (entry.kind === ExpiredEntry.kind) continue;
       if (entry.kind === QuestionEntry.kind) {
         const data = entryData<{ time?: number }>(entry);
         questions.push({ id: String(entry.id), time: Number(data?.time ?? Date.now()) });
       }
     }
     for (const question of questions) {
-      if (answered.has(question.id) || expired.has(question.id)) continue;
+      if (answered.has(question.id) || admitted.has(question.id)) continue;
+      if (created.has(question.id)) {
+        // The reminder was created before admission but may have been lost on crash.
+        // Reuse the stable request id through the existing timeout task.
+        await this.nudgeQuestion(question.id).catch((err) => this.logger.warn("retry question timeout nudge failed", { messageId: question.id, error: err }));
+        continue;
+      }
       if (this.questionTasks.has(question.id)) continue;
       await this.startQuestionTimeout(question.id, question.time);
     }
@@ -494,6 +520,7 @@ export class Runtime implements BotRuntime {
     const harness = this.requireHarness();
     harness.resume();
     await this.reconcileStuckWorkerAnchors();
+    await this.reconcileMissingTaskDefs();
     await this.refreshGraph();
     this.pruneAnchorWorkers();
     this.refreshStatus();
@@ -506,6 +533,31 @@ export class Runtime implements BotRuntime {
       /* ignore */
     }
     return { activeWorkers: this.directory.countActive(), failedTasks, dueScheduled: 0 };
+  }
+
+  /**
+   * 清理已不存在定义（missing_task）的遗留任务：它们不可能再运行，不清理会一直被算作恢复失败任务
+   * 并出现在启动检查里。中止后以 terminal orphaned 结算。
+   */
+  private async reconcileMissingTaskDefs(): Promise<void> {
+    const harness = this.harness;
+    if (!harness) return;
+    let inspection;
+    try {
+      inspection = await harness.inspect(ROOT);
+    } catch (err) {
+      this.logger.warn("inspect tasks for missing definitions failed", { error: err });
+      return;
+    }
+    for (const item of inspection.tasks) {
+      if (item.state.kind !== "blocked" || item.state.reason !== "missing_task") continue;
+      try {
+        await harness.abortTask(item.record.id, ROOT);
+        this.logger.info("aborting task with missing definition", { taskId: String(item.record.id), kind: item.record.kind });
+      } catch (err) {
+        this.logger.warn("abort orphaned task failed", { taskId: String(item.record.id), kind: item.record.kind, error: err });
+      }
+    }
   }
 
   /**
@@ -739,6 +791,25 @@ export class Runtime implements BotRuntime {
   // Bot 主会话：输入与消息条目
   // ------------------------------------------------------------------
 
+  async admitUserMessage(input: Pick<BotInputDraft, "text" | "attachments" | "quote" | "from" | "wake" | "requestId">): Promise<{ messageId: string }> {
+    const root = this.requireRoot();
+    const messageId = messageIdFor(input.requestId);
+    const entries = await this.allRootEntries();
+    const existing = entries.find((entry) => entry.kind === UserMessageEntry.kind && entryData<{ messageId?: string }>(entry)?.messageId === messageId);
+    if (!existing) {
+      await root.commit((tx) => tx.appendEntry(UserMessageEntry, root.id, { data: {
+        text: input.text ?? "",
+        time: Date.now(),
+        messageId,
+        ...(input.from ? { from: input.from } : {}),
+        ...(input.wake ? { wake: input.wake } : {}),
+        ...(input.quote ? { quote: input.quote as unknown as JsonValue } : {}),
+        ...((input.attachments ?? []).length ? { attachments: input.attachments as unknown as JsonValue } : {}),
+      } }), ROOT);
+    }
+    return { messageId };
+  }
+
   async submitInput(input: BotInputDraft): Promise<{ submissionId: string; messageId?: string }> {
     const root = this.requireRoot();
     const attachments = input.attachments ?? [];
@@ -770,7 +841,11 @@ export class Runtime implements BotRuntime {
         // 中止只停当前轮：排队中的输入（含用户消息与内部输入）一律保留，不随中止撤回，
         // 由 abortRoot 在轮次结束后接着起新一轮处理。
         onAbort: "keep" as const,
-        entry: { kind, data },
+        // 已 admission 的可见消息已经写成 sbot.user_message（立即显示），这里只承载模型输入；
+        // 不能省略 entry：pi-durable 缺省回退为 `pi.user`，会被投影成第二条可见用户消息。
+        entry: input.admitted
+          ? { kind: AdmittedUserInputEntry.kind, data: { time: Date.now(), ...(messageId ? { messageId } : {}) } }
+          : { kind, data },
       },
       ROOT,
     );

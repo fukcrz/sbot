@@ -5,6 +5,10 @@ import { requestDesktopPermission } from "../../lib/notify";
 import type { FrpState, SelectOption, ThemeMode } from "../../types";
 import { Icon, type IconName } from "../../components/Icon";
 import { desktopHandlesDownloads } from "../../lib/downloadPrefs";
+import {
+  desktopHandlesWindowPrefs,
+  loginItemSupported,
+} from "../../lib/desktopWindowPrefs";
 import { Avatar } from "../../components/Avatar";
 import {
   ChoiceRow,
@@ -26,37 +30,52 @@ const ACCENTS = ["#66a9ff", "#45b99a", "#e9a15d", "#ee7d9a", "#9c8cf0"];
 export function GeneralPage() {
   const store = useAppStore();
   const prefs = store.settings;
+  const [launchAvailable, setLaunchAvailable] = useState(false);
   const startupOptions: SelectOption[] = [
     ["", "上次使用的 Bot"],
     ...allBots(store).map((b) => [b.id, b.name] as SelectOption),
   ];
+  useEffect(() => {
+    let active = true;
+    void loginItemSupported().then((supported) => {
+      if (active) setLaunchAvailable(supported);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
   return (
     <>
       <SettingGroup>
-        <ChoiceRow
-          label="界面语言"
-          prefKey="language"
-          options={[
-            ["zh", "简体中文"],
-            ["system", "跟随系统"],
-          ]}
-        />
         <ChoiceRow
           label="启动时打开"
           prefKey="startup"
           options={startupOptions}
         />
       </SettingGroup>
-      <h4>窗口与启动</h4>
-      <SettingGroup>
-        <SwitchRow label="开机时启动 Sbot" prefKey="launch" checked={prefs.launch} />
-        <SwitchRow
-          label="关闭窗口时最小化到托盘"
-          prefKey="minimize"
-          checked={prefs.minimize}
-        />
-        <SwitchRow label="窗口置顶" prefKey="top" checked={!!prefs.top} />
-      </SettingGroup>
+      {desktopHandlesWindowPrefs() ? (
+        <>
+          <h4>窗口与启动</h4>
+          <SettingGroup>
+            {launchAvailable ? (
+              <SwitchRow
+                label="开机时启动 Sbot"
+                prefKey="launch"
+                checked={prefs.launch}
+              />
+            ) : (
+              <SettingRow label="开机时启动 Sbot">
+                <span className="muted">当前安装不支持</span>
+              </SettingRow>
+            )}
+            <SwitchRow
+              label="关闭窗口时最小化到托盘"
+              prefKey="minimize"
+              checked={prefs.minimize}
+            />
+          </SettingGroup>
+        </>
+      ) : null}
     </>
   );
 }
@@ -334,22 +353,23 @@ export function StoragePage() {
   );
 }
 
-const shortcutRows = (sendMode: string): [string, string][] => [
-  ["搜索对话", "Ctrl K"],
-  ["新建 Bot", "Ctrl N"],
-  ["折叠侧栏", "Ctrl B"],
-  ["打开设置", "Ctrl ,"],
-  ["聚焦输入框", "Ctrl I"],
-  ["发送消息", sendMode === "ctrl" ? "Ctrl Enter" : "Enter"],
-  ["换行", "Shift Enter"],
+const shortcutRows = (sendMode: string, mod: string): [string, string][] => [
+  ["搜索对话", `${mod} K`],
+  ["新建 Bot", `${mod} N`],
+  ["折叠侧栏", `${mod} B`],
+  ["打开设置", `${mod} ,`],
+  ["聚焦输入框", `${mod} I`],
+  ["发送消息", sendMode === "ctrl" ? `${mod} Enter` : "Enter"],
+  ["换行", sendMode === "ctrl" ? "Enter" : "Shift Enter"],
   ["切换 Bot", "Alt ↑ / ↓"],
 ];
 
 export function KeysPage() {
   const sendMode = useAppStore((s) => s.settings.send);
+  const mod = clientPlatform() === "macOS" ? "⌘" : "Ctrl";
   return (
     <SettingGroup>
-      {shortcutRows(sendMode).map(([label, key]) => (
+      {shortcutRows(sendMode, mod).map(([label, key]) => (
         <SettingRow label={label} key={label}>
           <kbd>{key}</kbd>
         </SettingRow>

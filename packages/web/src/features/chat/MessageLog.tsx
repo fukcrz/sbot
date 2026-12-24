@@ -219,7 +219,7 @@ function MessageList({
           m.role === "bot" &&
           i === messages.length - 1 &&
           (bot.status === "running" ||
-            !!(m.question && !m.question.answered && !m.question.expired));
+            !!(m.question && !m.question.answered));
         return (
           <MessageItem
             key={m.id || i}
@@ -258,7 +258,6 @@ function MessageList({
 function waitingLabel(last: MessageView | undefined): string {
   const wake = last?.role === "system" ? last.wake || last.text : "";
   if (wake.startsWith("定时唤醒")) return "正在处理定时任务";
-  if (wake === "心跳") return "正在处理心跳";
   if (wake === "启动检查") return "正在做启动检查";
   if (wake.startsWith("来自 ")) return "正在回复消息";
   return "正在琢磨";

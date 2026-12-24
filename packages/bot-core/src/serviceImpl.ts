@@ -8,7 +8,6 @@ import type {
   QuestionTimeout,
   CreateBotRequest,
   CreateProviderRequest,
-  Heartbeat,
   ImportArchiveOptions,
   ImportDefinitionResult,
   InheritanceView,
@@ -30,7 +29,7 @@ import type {
   UpdateProviderRequest,
   UsageRange,
   UsageSummary,
-  WatchEvent,
+  WatchEvent, Matter, MatterCreateInput, MatterPatch, MatterEvent, MatterEventInput, MatterDeliverable, MatterDeliverableInput, MatterState,
 } from "@sbot/protocol";
 import type { Core } from "./core/types.ts";
 import { createCore } from "./core/core.ts";
@@ -60,6 +59,10 @@ export class BotCoreService implements SbotService, CoreHost, TaskHost {
 
   getServerId(): string {
     return this.core.getServerId();
+  }
+
+  availableModels(botId: string) {
+    return (this.core as typeof this.core & { availableModels: (id: string) => import("./host.ts").SchedulableModelView[] }).availableModels(botId);
   }
 
   listBots(): BotSummary[] {
@@ -119,14 +122,6 @@ export class BotCoreService implements SbotService, CoreHost, TaskHost {
 
   listRoutines(botId: string): Promise<RoutineView[]> {
     return this.core.listRoutines(botId);
-  }
-
-  getHeartbeat(botId: string): Promise<Heartbeat> {
-    return this.core.getHeartbeat(botId);
-  }
-
-  saveHeartbeat(botId: string, heartbeat: Heartbeat): Promise<Heartbeat> {
-    return this.core.saveHeartbeat(botId, heartbeat);
   }
 
   saveCompaction(botId: string, input: CompactionThresholds): Promise<CompactionThresholds> {
@@ -240,6 +235,19 @@ export class BotCoreService implements SbotService, CoreHost, TaskHost {
   queryUsage(botId: string, range: UsageRange): Promise<UsageSummary> {
     return this.core.queryUsage(botId, range);
   }
+
+  listMatterState(botId: string): MatterState { return this.core.listMatterState(botId); }
+  getMatter(botId: string, id: string): Matter { return this.core.getMatter(botId, id); }
+  createMatter(botId: string, input: MatterCreateInput): Promise<Matter> { return this.core.createMatter(botId, input); }
+  updateMatter(botId: string, id: string, patch: MatterPatch): Promise<Matter> { return this.core.updateMatter(botId, id, patch); }
+  deleteMatter(botId: string, id: string): Promise<void> { return this.core.deleteMatter(botId, id); }
+  listMatterEvents(botId: string, matterId?: string): MatterEvent[] { return this.core.listMatterEvents(botId, matterId); }
+  appendMatterEvent(botId: string, input: MatterEventInput): Promise<MatterEvent> { return this.core.appendMatterEvent(botId, input); }
+  updateMatterEvent(botId: string, id: string, status: MatterEvent["handledStatus"]): Promise<MatterEvent> { return this.core.updateMatterEvent(botId, id, status); }
+  enqueueSchedulerEvent(botId: string, input: Parameters<Core["enqueueSchedulerEvent"]>[1]): Promise<string> { return this.core.enqueueSchedulerEvent(botId, input); }
+  listDeliverables(botId: string, matterId?: string): MatterDeliverable[] { return this.core.listDeliverables(botId, matterId); }
+  addDeliverable(botId: string, matterId: string, input: MatterDeliverableInput): Promise<MatterDeliverable> { return this.core.addDeliverable(botId, matterId, input); }
+  updateDeliverable(botId: string, id: string, patch: Partial<Pick<MatterDeliverable, "path" | "summary" | "workerCheck" | "validationStatus" | "deliveryStatus">>): MatterDeliverable { return this.core.updateDeliverable(botId, id, patch); }
 
   subscribe(listener: (event: WatchEvent) => void): () => void {
     return this.core.subscribe(listener);

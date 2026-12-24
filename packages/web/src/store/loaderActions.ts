@@ -43,7 +43,6 @@ export function createLoaderActions(env: BotEnv) {
         case "transfer":
           await get().getTransferItems(serverId, botId);
           break;
-        case "heartbeat":
         case "compaction":
         case "questionTimeout":
           break;

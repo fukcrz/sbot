@@ -32,6 +32,10 @@ let updateState = { state: "idle", progress: 0, version: "", notes: "" };
 let updateFlowStarted = false;
 let updaterConfigured = false;
 let downloadPrefs = { path: "下载", ask: true };
+let windowPrefs = { launch: false, minimize: true };
+let loginItemApplied = null;
+const LOGIN_FLAG = "--sbot-login";
+const LOGIN_ITEM_PLATFORMS = ["win32", "darwin"];
 
 function logDesktop(msg, extra = {}) {
   const entry = { ts: new Date().toISOString(), scope: "desktop", msg, ...extra };
@@ -153,6 +157,71 @@ function toggleMainWindow() {
   }
 }
 
+/** 开机启动只对打包态的 Windows / macOS 有效：源码态注册的是 Electron 自身，登录启动拿不到应用入口 */
+function loginItemSupported() {
+  return app.isPackaged && LOGIN_ITEM_PLATFORMS.includes(process.platform);
+}
+
+function applyLoginItem({ fromUser = false } = {}) {
+  if (!loginItemSupported()) {
+    logDesktop("login_item.unsupported", { platform: process.platform, packaged: app.isPackaged });
+    return;
+  }
+  const openAtLogin = windowPrefs.launch === true;
+  // Web 端每次改任意偏好都会同步一次：偏好没变就不重复写系统登录项
+  if (loginItemApplied === openAtLogin) return;
+  try {
+    if (process.platform === "win32") {
+      const options = { path: process.execPath, args: [LOGIN_FLAG] };
+      // 启动恢复时系统登记与偏好一致则不动系统设置
+      if (!fromUser && app.getLoginItemSettings(options).openAtLogin === openAtLogin) {
+        loginItemApplied = openAtLogin;
+        return;
+      }
+      app.setLoginItemSettings({ openAtLogin, ...options });
+      loginItemApplied = openAtLogin;
+      logDesktop("login_item.applied", { openAtLogin, registered: app.getLoginItemSettings(options).openAtLogin });
+    } else {
+      if (!fromUser && app.getLoginItemSettings().openAtLogin === openAtLogin) {
+        loginItemApplied = openAtLogin;
+        return;
+      }
+      app.setLoginItemSettings({ openAtLogin });
+      loginItemApplied = openAtLogin;
+      logDesktop("login_item.applied", { openAtLogin, registered: app.getLoginItemSettings().openAtLogin });
+    }
+  } catch (error) {
+    loginItemApplied = null;
+    logDesktop("login_item.failed", { openAtLogin, error: String(error?.stack || error) });
+  }
+}
+
+/** 启动时从后端读回持久化的窗口偏好（与 Web 端 `/api/prefs` 同一来源），再按偏好登记登录启动项 */
+async function loadWindowPrefs() {
+  try {
+    const res = await fetch(`${baseUrl}/api/prefs`, { signal: AbortSignal.timeout(3000) });
+    if (!res.ok) throw new Error(`prefs ${res.status}`);
+    const prefs = await res.json();
+    const settings = prefs && typeof prefs.settings === "object" && prefs.settings ? prefs.settings : {};
+    windowPrefs = { launch: settings.launch === true, minimize: settings.minimize !== false };
+    logDesktop("window.prefs_loaded", windowPrefs);
+    applyLoginItem();
+  } catch (error) {
+    // 读不到偏好就保持系统现状，不拿默认值去改登录项
+    logDesktop("window.prefs_load_failed", { error: String(error?.stack || error) });
+  }
+}
+
+function launchedAtLogin() {
+  if (process.argv.includes(LOGIN_FLAG)) return true;
+  if (process.platform !== "darwin") return false;
+  try {
+    return app.getLoginItemSettings().wasOpenedAtLogin === true;
+  } catch {
+    return false;
+  }
+}
+
 function createTray() {
   const iconPath = app.isPackaged
     ? path.join(process.resourcesPath, "tray.ico")
@@ -182,12 +251,13 @@ function createTray() {
   logDesktop("tray.created", { iconPath });
 }
 
-function createWindow() {
+function createWindow({ show = true } = {}) {
   mainWindow = new BrowserWindow({
     width: 1280,
     height: 840,
     minWidth: 960,
     minHeight: 640,
+    show,
     backgroundColor: "#111214",
     autoHideMenuBar: true,
     title: "Sbot",
@@ -202,13 +272,20 @@ function createWindow() {
   Menu.setApplicationMenu(null);
   mainWindow.on("close", (event) => {
     if (isQuitting) return;
-    event.preventDefault();
-    mainWindow.hide();
-    logDesktop("window.hide_to_tray");
-    if (!trayHintShown && tray) {
-      trayHintShown = true;
-      tray.displayBalloon({ title: "Sbot", content: "仍在后台运行，右键托盘图标可退出" });
+    if (windowPrefs.minimize && tray) {
+      event.preventDefault();
+      mainWindow.hide();
+      logDesktop("window.hide_to_tray");
+      if (process.platform === "win32" && !trayHintShown) {
+        trayHintShown = true;
+        tray.displayBalloon({ title: "Sbot", content: "仍在后台运行，右键托盘图标可退出" });
+      }
+      return;
     }
+    // 未开启最小化到托盘（或托盘不可用）：关闭即退出，保证总有可用的退出路径
+    logDesktop("window.close_quit", { minimize: windowPrefs.minimize, tray: !!tray });
+    isQuitting = true;
+    app.quit();
   });
   mainWindow.on("closed", () => {
     mainWindow = null;
@@ -448,7 +525,7 @@ ipcMain.on("notification:show", (event, payload) => {
   const icon = app.isPackaged
     ? path.join(process.resourcesPath, "tray.ico")
     : path.join(__dirname, "build", "icon.ico");
-  const notice = new Notification({ title, body, icon });
+  const notice = new Notification({ title, body, icon, silent: payload?.silent === true });
   notice.on("click", () => {
     showMainWindow();
     logDesktop("notification.click", { botId });
@@ -549,6 +626,12 @@ ipcMain.on("window:close", (event) => {
 ipcMain.handle("window:is-maximized", (event) => {
   return BrowserWindow.fromWebContents(event.sender)?.isMaximized() ?? false;
 });
+ipcMain.on("window:set-prefs", (_event, payload) => {
+  windowPrefs = { launch: payload?.launch === true, minimize: payload?.minimize !== false };
+  logDesktop("window.prefs", windowPrefs);
+  applyLoginItem({ fromUser: true });
+});
+ipcMain.handle("window:capabilities", () => ({ loginItem: loginItemSupported() }));
 
 ipcMain.handle("update:get-state", () => updateState);
 ipcMain.handle("update:show-window", () => {
@@ -602,8 +685,10 @@ if (!gotLock) {
     try {
       await startBackend();
       setupDownloads();
-      const win = createWindow();
+      await loadWindowPrefs();
+      const loginStart = launchedAtLogin();
       if (testMode) {
+        const win = createWindow();
         // 自检截图模式：按需加载，正常启动不加载这段代码
         const { runTestCapture } = await import("./capture.js");
         const captureRoot = process.env.SBOT_CAPTURE_ROOT || (app.isPackaged ? app.getPath("userData") : repoRoot);
@@ -613,6 +698,10 @@ if (!gotLock) {
         return;
       }
       createTray();
+      // 登录启动且允许驻留托盘（托盘可用）时只起后台，不弹窗；用户从托盘或再次启动唤起
+      const startHidden = loginStart && windowPrefs.minimize && !!tray;
+      createWindow({ show: !startHidden });
+      if (startHidden) logDesktop("app.login_start_hidden");
       setupUpdater();
     } catch (error) {
       logDesktop("startup.failed", { error: String(error?.stack || error) });

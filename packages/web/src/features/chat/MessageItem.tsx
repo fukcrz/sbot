@@ -504,13 +504,10 @@ function WakeNote({ wake, text }: { wake: string; text: string }) {
   const [open, setOpen] = useState(false);
   const icon: IconName = wake.startsWith("定时唤醒")
     ? "calendar-clock"
-    : wake === "心跳"
-      ? "activity"
-      : wake === "启动检查"
-        ? "history"
-        : "bell";
-  const label =
-    wake === "心跳" ? "心跳唤醒" : wake;
+    : wake === "启动检查"
+      ? "history"
+      : "bell";
+  const label = wake;
   return (
     <div className="wakeNote">
       <button
@@ -704,7 +701,7 @@ export function MessageItem({
     : wake;
   const peerMessage = m.role === "bot" && !!peerWake;
   const pendingQuestion =
-    m.role === "bot" && live && !!m.question && !m.question.answered && !m.question.expired;
+    m.role === "bot" && live && !!m.question && !m.question.answered;
   const tools: ReactNode = chat ? (
     <MessageTools onCopy={onCopy} onReply={onReply} />
   ) : null;
@@ -794,14 +791,12 @@ export function MessageItem({
               <button
                 key={choice}
                 className="secondary choice"
-                disabled={m.question?.expired}
                 onClick={() => onChooseAnswer(m.id, choice)}
               >
                 {choice}
               </button>
             ))}
           </div>
-          {m.question.expired && <div className="expiredNote">已超时未回答</div>}
         </div>
       )}
     </article>

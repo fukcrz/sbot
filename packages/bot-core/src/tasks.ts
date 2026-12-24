@@ -1,17 +1,30 @@
 import { defineTask, type TaskOutcome, type TaskRuntime } from "@earendil-works/pi-durable";
 import type { BotRuntime } from "@sbot/runtime";
-import { DEFAULT_HEARTBEAT_MINUTES, type StoredBot } from "./botData.ts";
+import type { StoredBot } from "./botData.ts";
 import { errMessage } from "./util.ts";
 import { nextOccurrence, parseSchedule } from "./schedule.ts";
 
 export const ROUTINE_TASK_NAME = "sbot.routine";
-export const HEARTBEAT_TASK_NAME = "sbot.heartbeat";
+
+/** Scheduling policy shared by admission paths. Lower numeric value wins. */
+export const SCHEDULER_PRIORITY = {
+  user: 0,
+  urgent: 1,
+  acceptance: 2,
+  worker: 3,
+  routine: 4,
+} as const;
+
+export type SchedulerPriority = keyof typeof SCHEDULER_PRIORITY;
 
 export interface TaskHost {
   readBot(botId: string): StoredBot;
   saveBot(botId: string, bot: StoredBot): void;
   runtimeOf(botId: string): BotRuntime;
   emitRoutines(botId: string): void;
+  appendMatterEvent(botId: string, input: { id: string; type: string; source: string; priority: SchedulerPriority }): Promise<import("@sbot/protocol").MatterEvent>;
+  updateMatterEvent(botId: string, id: string, status: import("@sbot/protocol").MatterEvent["handledStatus"]): Promise<import("@sbot/protocol").MatterEvent>;
+  enqueueSchedulerEvent(botId: string, input: { requestId: string; type: string; source: string; priority: SchedulerPriority; payload: { text: string; wake?: string; visible?: boolean; from?: "user" | "wake" } }): Promise<string>;
 }
 
 export interface RoutineTaskInput {
@@ -24,11 +37,9 @@ export interface TaskDone {
   done: boolean;
 }
 
-export type HeartbeatTaskState = { phase: "schedule" } | { phase: "fire"; at: number };
-
 type TaskContext = Parameters<TaskRuntime<RoutineTaskInput, RoutineTaskState, TaskDone, object>["commit"]>[1];
 type TerminalChange = () => { status: "terminal"; outcome: TaskOutcome<TaskDone> };
-/** 只依赖 commit 的提交者接口：两种任务（Routine / 心跳）的 runtime 都满足 */
+/** 只依赖 commit 的提交者接口：任务 runtime 满足 */
 interface TerminalCommitter {
   commit(change: TerminalChange, context: TaskContext): Promise<void>;
 }
@@ -43,9 +54,14 @@ async function finishFailed(rt: TerminalCommitter, ctx: TaskContext, error: unkn
   await rt.commit(() => ({ status: "terminal", outcome: { status: "failed", error: { message: errMessage(error) } } }), ctx);
 }
 
-/** 心跳间隔缺省值：未设置（<=0）时回落到默认分钟数 */
-function heartbeatMinutes(bot: StoredBot): number {
-  return bot.heartbeat.minutes > 0 ? bot.heartbeat.minutes : DEFAULT_HEARTBEAT_MINUTES;
+async function submitScheduledWake(host: TaskHost, botId: string, input: { requestId: string; type: string; text: string; wake: string }): Promise<void> {
+  await host.enqueueSchedulerEvent(botId, {
+    requestId: input.requestId,
+    type: input.type,
+    source: "system",
+    priority: "routine",
+    payload: { text: input.text, visible: true, from: "wake", wake: input.wake },
+  });
 }
 
 /** 读 Routine 并按当前状态提交下一次唤醒；不存在/停用则终止该任务 */
@@ -103,12 +119,11 @@ export function createRoutineTask(host: TaskHost, botId: string) {
         const at = task.state.checkpoint.at;
         // 先投递唤醒再推进定时器状态：收件箱（submissions）是唯一事实来源，requestId 幂等。
         // 若在两步之间崩溃，重启后本 fire 阶段重跑，submit 命中原记录，不会漏掉这一轮。
-        await host.runtimeOf(botId).submitInput({
+        await submitScheduledWake(host, botId, {
           text: `定时任务「${routine.name}」：\n${routine.prompt}`,
-          visible: true,
-          from: "wake",
           wake: `定时唤醒 · ${routine.name}`,
           requestId: `routine:${routine.id}:${at}`,
+          type: "routine",
         });
         const nowMs = rt.now();
         routine.lastRun = new Date(nowMs).toISOString();
@@ -128,45 +143,6 @@ export function createRoutineTask(host: TaskHost, botId: string) {
         } else {
           await rt.sleepUntil(nextAt, { phase: "fire", at: nextAt }, ctx);
         }
-      },
-    },
-    abort: async (_task, rt, ctx) => {
-      await finishAborted(rt, ctx);
-    },
-  });
-}
-
-export function createHeartbeatTask(host: TaskHost, botId: string) {
-  return defineTask<Record<string, never>, HeartbeatTaskState, TaskDone>({
-    name: HEARTBEAT_TASK_NAME,
-    version: 1,
-    initial: () => ({ phase: "schedule" }),
-    phases: {
-      schedule: async (_task, rt, ctx) => {
-        const bot = host.readBot(botId);
-        if (!bot.heartbeat.enabled) {
-          await finishAborted(rt, ctx, "心跳已关闭");
-          return;
-        }
-        const next = rt.now() + heartbeatMinutes(bot) * 60_000;
-        await rt.sleepUntil(next, { phase: "fire", at: next }, ctx);
-      },
-      fire: async (task, rt, ctx) => {
-        const bot = host.readBot(botId);
-        if (!bot.heartbeat.enabled) {
-          await finishAborted(rt, ctx, "心跳已关闭");
-          return;
-        }
-        const at = task.state.checkpoint.at;
-        await host.runtimeOf(botId).submitInput({
-          text: "心跳：检查是否有待处理的工作、未完成的 Worker 或需要跟进的事项；没有就保持安静。",
-          visible: true,
-          from: "wake",
-          wake: "心跳",
-          requestId: `heartbeat:${at}`,
-        });
-        const next = rt.now() + heartbeatMinutes(bot) * 60_000;
-        await rt.sleepUntil(next, { phase: "fire", at: next }, ctx);
       },
     },
     abort: async (_task, rt, ctx) => {

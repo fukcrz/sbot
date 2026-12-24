@@ -66,5 +66,14 @@ export function uiStateOf(state: {
 }
 
 export function prefsPayload(theme: ThemeMode, settings: SettingsPrefs): ClientPrefs {
-  return { theme, settings: settings as unknown as Record<string, unknown> };
+  return { theme, settings: sanitizePrefs(settings) };
+}
+
+/** 已移除的设置项：旧 client-prefs.json 里残留的字段不再写回，也不进入前端状态 */
+const REMOVED_PREF_KEYS = ["language", "top"];
+
+export function sanitizePrefs<T extends object>(settings: T): Record<string, unknown> {
+  const next = { ...(settings as Record<string, unknown>) };
+  for (const key of REMOVED_PREF_KEYS) delete next[key];
+  return next;
 }

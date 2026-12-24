@@ -1,12 +1,22 @@
-/** Routine 与心跳的后台任务调度 */
+/** Routine 的后台任务调度 */
 import { createHash } from "node:crypto";
-import type { Heartbeat, RoutineView } from "@sbot/protocol";
+import type { RoutineView } from "@sbot/protocol";
 import { writeBotJson, type StoredBot, type StoredRoutine } from "../botData.ts";
 import { computeNextRun, parseSchedule } from "../schedule.ts";
-import { HEARTBEAT_TASK_NAME, ROUTINE_TASK_NAME } from "../tasks.ts";
+import { ROUTINE_TASK_NAME, type SchedulerPriority } from "../tasks.ts";
+import { encodeSchedulerPayload } from "./messages.ts";
 import { badRequest, errMessage, logJson, newId, notFound } from "../util.ts";
-import { validateHeartbeat } from "./shared.ts";
 import type { Core } from "./types.ts";
+
+async function submitLowPriorityWake(core: Core, botId: string, input: { requestId: string; type: string; text: string; wake: string }): Promise<void> {
+  await core.enqueueSchedulerEvent(botId, {
+    requestId: input.requestId,
+    type: input.type,
+    source: "system",
+    priority: "routine" satisfies SchedulerPriority,
+    payload: { text: input.text, visible: true, from: "wake", wake: input.wake },
+  });
+}
 
 export function createRoutines(core: Core) {
   return {
@@ -48,40 +58,12 @@ export function createRoutines(core: Core) {
       }
     },
 
-    async scheduleHeartbeatTaskUnlocked(botId: string, bot: StoredBot, abortExisting: boolean): Promise<void> {
-      const handle = core.handles.get(botId);
-      if (!handle) return;
-      const previousTaskId = bot.heartbeatTaskId;
-      if (previousTaskId && (abortExisting || !bot.heartbeat.enabled)) {
-        try {
-          await handle.runtime.abortTask(previousTaskId);
-        } catch (error) {
-          logJson("warn", "core.abort_heartbeat_task_failed", { botId, taskId: previousTaskId, error: errMessage(error) });
-        }
-      }
-      if (!bot.heartbeat.enabled) {
-        if (bot.heartbeatTaskId !== undefined) {
-          delete bot.heartbeatTaskId;
-          writeBotJson(core.botDirOf(botId), bot);
-        }
-        return;
-      }
-      try {
-        const { taskId } = await handle.runtime.createBackgroundTask({ taskName: HEARTBEAT_TASK_NAME, input: {}, key: "heartbeat" });
-        bot.heartbeatTaskId = taskId;
-        writeBotJson(core.botDirOf(botId), bot);
-      } catch (error) {
-        logJson("error", "core.schedule_heartbeat_failed", { botId, error: errMessage(error) });
-      }
-    },
-
     async ensureSchedules(botId: string): Promise<void> {
       await core.withDefsLock(async () => {
         const bot = core.readBot(botId);
         for (const routine of bot.routines) {
           await core.scheduleRoutineTaskUnlocked(botId, routine.id, bot, false);
         }
-        await core.scheduleHeartbeatTaskUnlocked(botId, bot, false);
       });
     },
 
@@ -128,10 +110,9 @@ export function createRoutines(core: Core) {
         routines: dueRoutines.map((routine) => `${routine.id}:${routine.nextRun ?? ""}`).sort(),
       });
       const fingerprint = createHash("sha1").update(pendingKey).digest("hex").slice(0, 16);
-      await handle.runtime.submitInput({
+      await submitLowPriorityWake(core, botId, {
+        type: "startup_check",
         text: lines.join("\n"),
-        visible: true,
-        from: "wake",
         wake: "启动检查",
         requestId: `startup:${botId}:${fingerprint}`,
       });
@@ -243,20 +224,6 @@ export function createRoutines(core: Core) {
         from: "wake",
         wake: `定时唤醒 · ${routine.name}`,
         requestId: `routine:${routine.id}:manual:${Date.now()}`,
-      });
-    },
-
-    async saveHeartbeat(botId: string, heartbeat: Heartbeat): Promise<Heartbeat> {
-      return core.withDefsLock(async () => {
-        validateHeartbeat(heartbeat);
-        const bot = core.readBot(botId);
-        const changed = bot.heartbeat.enabled !== heartbeat.enabled || bot.heartbeat.minutes !== heartbeat.minutes;
-        bot.heartbeat = { enabled: heartbeat.enabled, minutes: heartbeat.minutes };
-        writeBotJson(core.botDirOf(botId), bot);
-        if (changed) await core.scheduleHeartbeatTaskUnlocked(botId, bot, true);
-        core.emitDefinition(botId, "heartbeat");
-        core.emitBotUpdated(botId);
-        return { ...bot.heartbeat };
       });
     },
   };

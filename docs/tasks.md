@@ -1,77 +1,90 @@
-# Sbot 实现任务
+# Sbot 改造任务清单
 
-## 原型（已完成）
+本文把已确认的产品与架构目标拆成可执行任务，供 Bot 调度子代理实施与验收。目标行为以[产品规则](产品规则.md)和[技术方案](技术方案.md)为准，验收方向见[验收场景](验收场景.md)。每项完成后补“证据”（改动路径、测试命令或联调记录）；未验证项不得标为完成。连续用户消息批处理当前按实现默认值落地：合并窗口 300ms，单批最多 8 条或 12,000 字符，任一先到即提交；这些参数用户尚未逐项确认，按待确认规则对待，可按实测与用户反馈调整。不得把未验证行为写成既有事实。
 
-- [x] 聊天主界面与 Grok Bot 深色视觉
-- [x] 多服务器 Bot 分组、筛选与切换
-- [x] 新建/复制/继承选择项、Bot 导入导出、继承关系和删除
-- [x] 独立设置窗与常用客户端偏好
-- [x] 自定义选择菜单、键盘及外部点击行为
-- [x] 桌面/移动端浏览器交互和截图验收（1440×900、390×844；新建、继承、设置、主题和选择菜单）
-- [x] 迁移为 React + TypeScript + Vite 工程（`packages/web`），保留原有视觉与交互
+## 当前实现进度
 
-## 正式产品
+以下为文档同步时已知的部分实现状态；未完成项保持未勾选，未做真实联调的项目不得视为验收通过。
 
-- [x] 工作区与依赖（npm workspaces、pi-durable/pi-ai/pi-coding-agent 1.10.0、fastify、ws、tsx）
-- [x] 接口契约 `docs/接口契约.md` 与 `packages/protocol` 类型
-- [x] 运行时契约 `packages/runtime/src/types.ts`
-- [x] 服务契约 `packages/bot-core/src/service.ts`
-- [x] `packages/runtime`：Harness 生命周期、provider/model 接线、用量采集、消息投影与流式、Worker anchor 与删除
-- [x] `packages/backend`：HTTP 路由、watch、上传与文件、静态资源
-- [x] `packages/bot-core`：Bot 定义/文件/继承/工具/Routine/心跳/服务
-- [x] `packages/web`：接入真实 API + watch、清除原型数据
-- [x] 端到端联调：真实模型 Bot 对话、流式、Worker、提问、重启恢复、删除、继承、Routine、附件、用量
-- [x] 视觉验收：桌面 1440×900 与移动 390×844 截图（结论见 `docs/验收记录.md`）
-- [x] `packages/desktop`：Electron 客户端壳（启动/复用本地后端、预加载文件路径桥、自检截图）
-- [x] 文档同步（README、技术方案、接口契约、运行验证记录、验收记录、未确认业务规则）
+- 事项/事件/交付物已持久化到 Bot 目录 `matters.json`，service/API 与边界校验已提供，Web 有只读事项面板并每 3 秒刷新（隔离后端 + 真实模型下桌面/移动浏览器复核通过）；Bot 侧事项工具已接入，核心校验枚举和旧目标版本交付物；完整 Worker 关联、验收/交付与重启恢复工作流仍未完成。
+- 调度器已实现持久队列消费和默认有限批处理边界（300ms、8 条、12,000 字符，先到边界提交）；用户消息、启动检查/Routine 与 Worker 报告均接入队列，提交成功后才标为已处理。2026-12-24 隔离实测通过：一次输入只一条可见用户消息、重复 `requestId` 幂等、连续消息保序、崩溃后 `pending` 事件重启重放并产生真实回复、优雅重启消息 id 集合不变；Worker 优先级仍按状态与报告文本关键词分类，无运行断言。
+- Worker 报告已改为结构化短字段（`status`/`summary`/`issues`/`artifacts`/`workerSelfCheck`/`nextAction`）；真实模型实测完成报告以 `priority=acceptance` 入队并标 `handled`；分组汇总与完整验收/交付工作流仍未完成。
+- 提问超时已改为写入提醒并保留问题可回答，旧过期路径仅兼容读取；2026-12-24 隔离实测通过：真实模型 `ask_user` → 崩溃重启 → 超时提醒创建并 admission、问题保持可回答且可作答；界面侧回答入口未做浏览器验收。
+- 紧凑可用模型目录已由 Bot 扩展注入；Bot 已有 `memory_list/read/write/delete` 记忆维护工具（真实模型实测写入/列出/删除通过），压缩前自动整理记忆尚未实现。
 
-## 代码整洁整改（第二轮）
+## 依赖
 
-- [x] 移除自动化测试代码与 test 脚本，项目规则改为实际运行验证（`AGENTS.md`）
-- [x] 第一轮：后果性缺陷修复与重复实现合并（提交 `5bfacb0`）
-- [x] 本机 `serverId` 修复：`initIdentity()` 在 `createApp` 之前确定身份
-- [x] UI 讲解文案清理（`TransferPanels.tsx` 4 条）
-- [x] 头像任务动效死代码清理（`Avatar.tsx`、`avatar.css`、`docs/UI设计.md`）
-- [x] backend：路由按域拆分、请求体边界校验、watch 聚合拆分、desktop 自检模式分离
-- [x] runtime：`runtime.ts` 拆分、Worker meta 边界解析、SDK kind 常量、路径越界统一、`computeClosure` 重写
-- [x] web store：`botActions`/`serverActions`/`handleWatchEvent` 拆分、`active` 不变量统一、watch 帧边界校验
-- [x] web UI：`ChatView`/`ProviderPanel`/`SettingsModal`/`Viewer` 拆分、面板 key/标题清单统一
-- [x] bot-core：`BotCoreService` 按域拆分、工具名与路径校验派生、预览与日志统一
-- [x] 整合验证：`npm run typecheck`、`npm run build`、实跑后端接口与页面
-- [x] 提交
+- T2 依赖 T1 的持久事件与事项记录；T3 依赖 T2 的优先级与批处理边界。
+- T4 依赖 T1 的交付物、验收与交付状态；T6 依赖 T1 的待答问题持久记录。
+- T7 可与 T2/T4 并行；T5 可在 T1 后并行，但需在 T8 前确定目录字段。
+- T8 依赖 T1~T7 接口定型；T9 依赖 T1~T8。
+- 共享工作区先定 `packages/protocol` 类型再并行实现，避免多个子代理改同一文件。
 
-## 桌面打包与自动更新
+## 任务
 
-- [x] esbuild 打包主进程与后端（含 knowledge 资源）
-- [x] electron-builder Windows NSIS 安装包与 latest.yml
-- [x] electron-updater 启动静默检查、下载进度、更新并重启
-- [x] GitHub Actions v* tag 发布公开 Release
-- [x] 发版脚本与版本号校验
-- [x] 本地实际安装包验证与跨版本自动更新验证
-- [x] 文档同步（README、desktop README、客户端自动更新方案、验证记录）
+### T1 事项、事件与交付物持久化
 
-## Bot 间静默协作（2026-12-22）
+- [ ] 保存事项（id、title、goal、goalRevision、status、关联消息/Worker、待用户决定、交付物 id、时间）、事件（id、类型、来源、priority、关联事项、顺序、处理状态）和交付物（id、路径、摘要、Worker 自检、validationStatus、deliveryStatus、关联 goalRevision）。
+- [ ] 事项状态支持 `active`/`waiting_user`/`blocked`/`reviewing`/`ready_to_deliver`/`delivered`/`cancelled`；改目标递增 `goalRevision`，受影响 Worker 标记 `superseded` 不自动删除，旧版本成果不能直接用于新版本验收。
+- [ ] 区分 Worker 完成、Bot 验收、用户交付；重启后已验收未交付成果可找到且不重复交付。
+- 依赖：无。
+- 证据：部分实现：`packages/bot-core/src/core/matters.ts`、`packages/protocol/src/index.ts`、`packages/backend/src/routes/bots.ts`、`packages/bot-core/src/botTools.ts`、`packages/web/src/features/panels/MattersPanel.tsx`；核心已校验枚举与旧目标版本交付物，Bot 事项工具已接入；只读事项面板已完成隔离后端 + 真实模型的桌面/移动浏览器复核（3 秒刷新，见运行验证记录 2026-12-24）；完整 Worker 关联、验收/交付工作流、调度器消费与重启恢复验证未完成。
 
-- [x] runtime：`RunSourceTracker`/peer 来源标记与整轮 assistant 抑制（历史投影 + 流式占位）、`peer`/`peerOrigin` entry 字段、回信记录幂等、Worker anchor 来源传递
-- [x] bot-core：Bot 主会话新增 `send_to_bot`、`notify_user`，Worker 共享 `send_to_bot` 投递与幂等键；提示词与工具描述同步
-- [x] web/backend 摘要：Bot 间收发记录单行展示，不计未读、不通知/响铃、不更新 `lastMessage`
-- [x] 文档同步（产品规则、技术方案、接口契约、UI 设计、未确认业务规则、运行验证记录、验收记录）
-- [x] 实跑验证：真实后端 + mock SSE 两 Bot 往返、显式通知、peer Worker 汇报、用户 Worker 不变、流式抑制、重启、幂等；桌面与移动截图验收
-- [x] `npm run typecheck`、`npm run build`
+### T2 事件队列、优先级与有限批处理
 
-## 结构化提问超时（2026-12-22）
+- [ ] 用户消息、Worker 事件和系统事件分别持久记录，由 Sbot 调度器决定进入下一次 Bot 运行的输入。
+- [ ] 优先级：用户消息 > Worker 求助/阻塞/影响目标的异常 > 用户明确要求的验收或交付事件 > 普通 Worker 完成 > Routine 等低优先级系统事件；同优先级保序。
+- [ ] 连续用户消息可合并为有限批次：默认合并窗口 300ms，单批最多 8 条或 12,000 字符，任一先到即提交；不无限扩张；不强行抢占正在运行的模型请求；求助/阻塞及时唤醒，普通完成按分组或汇总条件唤醒；`followUpMode: "all"` 不能冒充完整调度。
+- 依赖：T1。
+- 证据：部分实现：`packages/bot-core/src/core/messages.ts` 已实现持久队列消费与 300ms/8 条/12,000 字符默认边界，用户消息与启动检查/Routine 保存文本/附件/引用载荷；`packages/runtime/src/worker-task.ts` 的求助/阻塞/完成报告也经 `packages/bot-core/src/core/lifecycle.ts` 接入队列。提交成功后标 `handled`，启动时按优先级回放待处理事件。2026-12-24 隔离实测（`.tmp/worker-6306/verify/`）：崩溃前 `pending` → 重启重放并产生真实回复、连续消息保序、重复 `requestId` 幂等、Worker 完成报告以 `acceptance` 入队并消费；8 条 / 12,000 字符边界数值、优先级排序与分类覆盖仍缺运行断言。
 
-- [x] protocol/runtime：`questionTimeout` 配置、`sbot.question_timeout` 持久化超时任务、过期 entry 与 `message.expired` 事件、超时后向 Bot 提交隐藏内部输入通知、重启恢复开放提问的超时
-- [x] runtime：只有显式回答才标记已回答（用户发文字不推断为回答，交由 Bot 判断）；默认超时 10 分钟
-- [x] bot-core/backend：`bot.json` 保存 `questionTimeout`，`GET/PUT /api/bots/:id/question-timeout`，Bot 摘要与 `bot_config_read/update` 同步
-- [x] web：Bot 主页「提问超时」面板、过期提问禁用选项与「已超时未回答」标注、过期不再计入待交互
-- [x] 文档同步（产品规则、接口契约、未确认业务规则）
-- [x] 实跑验证：真实后端 + mock SSE 超时过期与通知、文字回复仍过期、显式回答不过期、重启保持；桌面截图验收
+### T3 连续消息体验
 
-## 发现信息与 Worker 同行协作
+- [ ] 用户连续消息逐条持久化、立即显示、保序并保留引用关系；Bot 能区分已发送、处理中与已回复，不把发送成功显示为已回复。
+- [ ] 尚未开始下一轮时可合并短时间连续补充但保留独立消息；生成中排队并在安全边界后优先处理；能处理补充、纠正、新事项与目标版本变化。
+- 依赖：T2。
+- 证据：部分实现：用户消息逐条持久化并进入调度队列，事件记录与默认有限合并边界已实现；2026-12-24 隔离实测：单条/连续消息各自一条可见、保序、重复 `requestId` 幂等（见运行验证记录）；安全边界后优先调度、实际合并行为与处理状态验收未完成。
 
-- [x] Bot 发现：复用标签（role），其他 Bot 清单补状态与活跃 Worker 数；`sbot-env` 与 Worker `list(bots:true)` 同源；`bot_config_update` 可改标签
-- [x] Worker 同行：`worker_list`/`worker_status`/`message_worker`/`worker_note`；`sendPeerWorkerMessage` 来源标记与不当作 `ask_bot` 回复；`WorkerInfo.note` 持久化
-- [x] 提示词与文档同步（产品规则、技术方案、未确认业务规则）
-- [x] 实跑验证：真实后端 + mock SSE 两 Bot 四 Worker 的发现、标签修改、备注、互发与回复、停在 `ask_bot`
-- [x] `npm run typecheck`、`npm run build`
+### T4 Worker 结构化交付与 Bot 验收
+
+- [ ] Worker 报告短摘要、状态（done/failed/blocked/partial）、问题/待决策项、产物路径与类型、Worker 自检信息和下一步建议；完整报告与长成果保存在 Markdown/文件，Bot 按需读取。
+- [ ] 不再把最后一条 assistant 文本全文灌入主会话；Bot 独立记录 `validationStatus` 与 `deliveryStatus`；Worker 完成不等于事项完成；失败、未交付、产物不可用保持可恢复；已验收未交付成果重启后可交付且不重复。
+- 依赖：T1。
+- 证据：部分实现：`packages/runtime/src/worker-task.ts` 已改为结构化短报告并保留 idempotency/peer 语义；Bot 事项工具已接入；2026-12-24 隔离实测真实模型创建的 Worker 完成报告以 `type=worker_acceptance`、`priority=acceptance` 入队并标 `handled`；验收/交付工作流与重启后不重复交付未完成。
+
+### T5 模型目录与可用性刷新
+
+- [ ] Bot 默认获得该 Bot 全部已配置且可调度模型的紧凑目录（供应商、模型 id、上下文、模态等），不含凭据。
+- [ ] “可用”为配置完整且凭据已准备好（API Key 已填写或账号登录已连接），不要求每次运行前实时探活；配置更新从下一次 Bot 运行生效；运行中请求和已有 Worker 不自动切换，由 Bot 显式换模型；目录可在运行时获取；不做自动路由或失败冷却。
+- 依赖：T1（可与 T2/T4 并行）。
+- 证据：部分实现：`packages/bot-core/src/core/models.ts` 的 `availableModels` 返回配置完整且凭据就绪的模型，`botTools.ts` 注入 `sbot-model-catalog` 且不含凭据；动态 Bot 运行中的目录刷新与实际执行尚未验收。
+
+### T6 提问时限提醒改造
+
+- [ ] 到达设定时限只向 Bot 记录“用户暂时没空回复”提醒事件；问题保持待回答，用户之后仍可点击选项或引用回答。
+- [ ] Bot 判断继续或转为等待用户并处理其他事项；晚到回答先判断是否仍适用于当前目标版本，不覆盖已发生处理结果；事项变化或问题不再需要时才关闭；待答问题跨历史窗口、压缩和重启可查询。
+- [ ] 处理现有 `packages/runtime/src/question-timeout.ts` 写入 `sbot.question_expired`、禁用选项及 `message.expired`/界面“已超时未回答”的旧过期路径，使其符合目标或停用并记录迁移。
+- 依赖：T1。
+- 证据：部分实现：`packages/runtime/src/question-timeout.ts`、`runtime.ts`、`entries.ts` 已写入 `sbot.question_timeout_nudge`，问题保持可回答，旧 `sbot.question_expired` 仅兼容读取；2026-12-24 隔离实测：真实模型 `ask_user` → 崩溃重启 → 超时提醒创建并 admission、问题保持可回答且可作答（见运行验证记录）；晚到回答的界面入口未做浏览器验收。
+
+### T7 记忆维护与压缩结果分离
+
+- [ ] Bot 可自行维护长期记忆；压缩时可顺带整理候选记忆。
+- 已实现：`memory_list/read/write/delete` 工具复用现有记忆 API、路径校验与原子写入；压缩前自动整理候选记忆尚未实现。
+- [ ] 记忆整理是独立于压缩事务的可选 Bot 行为；压缩成功与记忆写入分别记录，失败/待重试/冲突可向 Bot 报告；采用原子文件写入避免覆盖用户同时修改；事项、待答问题、Worker 执行与待交付结果不依赖摘要或记忆恢复。
+- 依赖：T1（可与 T2/T4 并行）。
+- 证据：部分实现：Bot 可通过 `memory_list/read/write/delete` 显式维护记忆，2026-12-24 隔离实测真实模型写入/列出/删除通过；压缩前整理候选记忆、分别记录压缩与写入结果仍未实现。
+
+### T8 前端与接口展示
+
+- [ ] 用户能区分消息已发送、处理中与已回复；提问等待提醒不使问题失效，界面保留回答入口；事项、待决定与待交付结果有可查看入口。
+- [ ] 不新增“正在输入”伪装；系统提醒不打扰用户；结构化交付物摘要、文件路径与状态可查看；兼容现有界面。
+- 依赖：T1~T7 接口定型。
+- 证据：部分实现：只读事项面板已接入 `GET /api/bots/:botId/matters`，每 3 秒刷新；2026-12-24 隔离后端 + 真实模型浏览器复核通过（1440×900 与 390×844，含消息唯一展示、设置七分区、事项面板自动刷新，截图见 `.tmp/worker-6306/verify/shots/`）；交互操作、超时后回答入口与已发送/处理中状态展示浏览器验收未完成。
+
+### T9 集成联调与验收记录
+
+- [ ] 按[验收场景](验收场景.md)完成真实路径联调：连续消息、并行事项、用户中途改目标、Worker 分组完成与求助、合理汇报、Markdown 交付、未交付恢复、跨压缩提问、模型目录动态更新、记忆整理和非开发事项。
+- [ ] 记录真实命令与结果，不把未运行项写成通过；类型检查、构建和相关测试通过；更新运行验证记录或验收记录并保留现状与目标区分。
+- 依赖：T1~T8。
+- 证据：部分完成：已运行 `npm run typecheck`、`npm run build`；隔离后端 + 真实 `opencode` DS 实测单条输入只一条可见用户消息、重复 `requestId` 幂等、连续消息保序、崩溃/优雅重启恢复、提问超时提醒与作答、记忆工具、Worker 报告入队、桌面与移动浏览器验收（22 项）；结果见运行验证记录与验收记录 2026-12-24。尚未运行：批处理 8 条 / 12,000 字符边界与优先级专项断言、超时提醒后的界面回答入口、并行事项中改目标、Worker 分组汇总与不重复交付、跨压缩提问、模型目录动态刷新；未记录整体验收通过。

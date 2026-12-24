@@ -2,6 +2,7 @@
 import { type StoredBot, type StoredProvider, compactionOf } from "../botData.ts";
 import { badRequest } from "../util.ts";
 import type { Core } from "./types.ts";
+import type { SchedulableModelView } from "../host.ts";
 
 type FoundModel = { provider: StoredProvider; model: StoredProvider["models"][number] };
 
@@ -63,6 +64,26 @@ export function createModels(core: Core) {
     hasUsableModel(bot: StoredBot): boolean {
       const found = core.findModel(bot, bot.modelRef);
       return !!found && core.credentialUsable(bot, found.provider);
+    },
+
+    availableModels(botId: string): SchedulableModelView[] {
+      const bot = core.readBot(botId);
+      const models: SchedulableModelView[] = [];
+      for (const provider of bot.providers) {
+        if (!core.credentialUsable(bot, provider)) continue;
+        for (const model of provider.models) {
+          models.push({
+            providerId: provider.id,
+            providerName: provider.name,
+            modelId: model.id,
+            model: model.model,
+            contextWindow: model.contextWindow,
+            ...(model.maxTokens === undefined ? {} : { maxTokens: model.maxTokens }),
+            inputModalities: [...model.inputModalities],
+          });
+        }
+      }
+      return models;
     },
 
     /** 把用户/工具的「供应商/模型」「model:…」或裸名称解析为 model:<modelId>；"" 保持未设置 */

@@ -2,14 +2,205 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { AnswerQuestionRequest, Attachment, MessageQuote, MessagesPage, MessageView, SendMessageRequest, SendMessageResponse, UsageRange, UsageSummary } from "@sbot/protocol";
+import { messageIdFor } from "@sbot/runtime";
 import { writeBotJson, type StoredBot } from "../botData.ts";
 import type { UploadFileInput, RegisterFileRequest } from "../service.ts";
 import { badRequest, classifyKind, ensureDir, isFile, newId, notFound, resolveInside, resolveRealInside, sanitizeFileName } from "../util.ts";
 import type { Core } from "./types.ts";
 import { QUOTE_MAX_CHARS } from "./shared.ts";
+import { SCHEDULER_PRIORITY, type SchedulerPriority } from "../tasks.ts";
+
+function schedulerEventId(requestId: string): string {
+  return `scheduler:${requestId}`;
+}
+
+type SchedulerPayload = {
+  text: string;
+  attachments?: Attachment[];
+  quote?: MessageQuote;
+  wake?: string;
+  visible?: boolean;
+  from?: "user" | "wake";
+};
+
+export function encodeSchedulerPayload(source: string, payload: SchedulerPayload): string {
+  return `${source}|payload:${Buffer.from(JSON.stringify(payload), "utf8").toString("base64url")}`;
+}
+
+export function decodeSchedulerPayload(source: string): { source: string } & SchedulerPayload | null {
+  const marker = "|payload:";
+  const index = source.indexOf(marker);
+  if (index < 0) return null;
+  try {
+    const payload = JSON.parse(Buffer.from(source.slice(index + marker.length), "base64url").toString("utf8")) as {
+      text?: unknown; attachments?: unknown; quote?: unknown; wake?: unknown; visible?: unknown; from?: unknown;
+    };
+    if (typeof payload.text !== "string") return null;
+    return {
+      source: source.slice(0, index),
+      text: payload.text,
+      ...(Array.isArray(payload.attachments) ? { attachments: payload.attachments as Attachment[] } : {}),
+      ...(payload.quote && typeof payload.quote === "object" ? { quote: payload.quote as MessageQuote } : {}),
+      ...(typeof payload.wake === "string" ? { wake: payload.wake } : {}),
+      ...(typeof payload.visible === "boolean" ? { visible: payload.visible } : {}),
+      ...(payload.from === "user" || payload.from === "wake" ? { from: payload.from } : {}),
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function recordSchedulerEvent(core: Core, botId: string, input: { requestId: string; type: string; source: string; priority: SchedulerPriority; payload: SchedulerPayload }): Promise<string> {
+  const event = await core.appendMatterEvent(botId, {
+    id: schedulerEventId(input.requestId),
+    type: input.type,
+    source: encodeSchedulerPayload(input.source, input.payload),
+    priority: input.priority,
+  });
+  return event.id;
+}
+
+const USER_BATCH_WINDOW_MS = 300;
+const USER_BATCH_MAX_COUNT = 8;
+const USER_BATCH_MAX_CHARS = 12_000;
+
+type SchedulerAdmission = {
+  botId: string;
+  eventId: string;
+  requestId: string;
+};
 
 export function createMessages(core: Core) {
+  const drainTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  const retryTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  const draining = new Set<string>();
+  const drainAgain = new Set<string>();
+
+  const pendingEvents = (botId: string) => core.listMatterEvents(botId)
+    .filter((event) => event.handledStatus === "pending" && decodeSchedulerPayload(event.source))
+    .sort((a, b) => (SCHEDULER_PRIORITY[a.priority] - SCHEDULER_PRIORITY[b.priority]) || (a.sequence - b.sequence));
+
+  const drain = async (botId: string): Promise<void> => {
+    if (draining.has(botId)) return;
+    draining.add(botId);
+    try {
+      // Select a bounded batch, but submit each message separately so message identity and order remain visible.
+      const pending = pendingEvents(botId);
+      const selected: typeof pending = [];
+      let userChars = 0;
+      for (const event of pending) {
+        const payload = decodeSchedulerPayload(event.source);
+        if (!payload) continue;
+        const isUser = event.priority === "user";
+        if (isUser && selected.some((item) => item.priority !== "user")) continue;
+        if (isUser && (selected.length >= USER_BATCH_MAX_COUNT || (selected.length > 0 && userChars + payload.text.length > USER_BATCH_MAX_CHARS))) break;
+        selected.push(event);
+        if (isUser) userChars += payload.text.length;
+        if (selected.length >= USER_BATCH_MAX_COUNT || userChars >= USER_BATCH_MAX_CHARS) break;
+      }
+      for (const event of selected) {
+        const payload = decodeSchedulerPayload(event.source);
+        if (!payload) continue;
+        const requestId = event.id.startsWith("scheduler:") ? event.id.slice("scheduler:".length) : event.id;
+        if (payload.visible !== false) {
+          await core.runtimeOf(botId).admitUserMessage({
+            text: payload.text,
+            ...(payload.attachments ? { attachments: payload.attachments } : {}),
+            ...(payload.quote ? { quote: payload.quote } : {}),
+            visible: true,
+            from: payload.from,
+            wake: payload.wake,
+            requestId,
+          });
+        }
+        await core.runtimeOf(botId).submitInput({
+          text: payload.text,
+          ...(payload.attachments ? { attachments: payload.attachments } : {}),
+          ...(payload.quote ? { quote: payload.quote } : {}),
+          visible: payload.visible ?? true,
+          from: payload.from ?? (payload.visible === false ? "wake" : "user"),
+          ...(payload.wake ? { wake: payload.wake } : {}),
+          requestId,
+          ...(payload.visible !== false ? { admitted: true } : {}),
+        });
+        await core.updateMatterEvent(botId, event.id, "handled");
+      }
+    } catch {
+      if (!retryTimers.has(botId)) {
+        retryTimers.set(botId, setTimeout(() => {
+          retryTimers.delete(botId);
+          scheduleDrain(botId, true);
+        }, 1_000));
+      }
+    } finally {
+      draining.delete(botId);
+      if (drainAgain.delete(botId) || pendingEvents(botId).length > 0) scheduleDrain(botId, true);
+    }
+  };
+
+  const scheduleDrain = (botId: string, immediate = false): void => {
+    if (immediate) {
+      if (draining.has(botId)) {
+        drainAgain.add(botId);
+        return;
+      }
+      void drain(botId);
+      return;
+    }
+    if (drainTimers.has(botId)) return;
+    drainTimers.set(botId, setTimeout(() => {
+      drainTimers.delete(botId);
+      void drain(botId);
+    }, USER_BATCH_WINDOW_MS));
+  };
+
+  const admitSchedulerEvent = async (input: SchedulerAdmission): Promise<void> => {
+    const pending = pendingEvents(input.botId);
+    const event = pending.find((item) => item.id === input.eventId);
+    const payload = event ? decodeSchedulerPayload(event.source) : null;
+    let userCharsThroughEvent = 0;
+    let userCountThroughEvent = 0;
+    for (const item of pending) {
+      if (item.priority !== "user") continue;
+      const itemPayload = decodeSchedulerPayload(item.source);
+      if (!itemPayload) continue;
+      userCharsThroughEvent += itemPayload.text.length;
+      userCountThroughEvent += 1;
+      if (item.id === input.eventId) break;
+    }
+    const immediate = event?.priority !== "user" || pending.some((item) => item.priority !== "user") ||
+      userCountThroughEvent >= USER_BATCH_MAX_COUNT || userCharsThroughEvent >= USER_BATCH_MAX_CHARS ||
+      (payload?.text.length ?? 0) >= USER_BATCH_MAX_CHARS;
+    scheduleDrain(input.botId, immediate);
+  };
+
   return {
+    async enqueueSchedulerEvent(botId: string, input: { requestId: string; type: string; source: string; priority: SchedulerPriority; payload: SchedulerPayload }): Promise<string> {
+      const eventId = await recordSchedulerEvent(core, botId, input);
+      const payload = input.payload;
+      if (payload.visible !== false) {
+        await core.runtimeOf(botId).admitUserMessage({
+          text: payload.text,
+          ...(payload.attachments ? { attachments: payload.attachments } : {}),
+          ...(payload.quote ? { quote: payload.quote } : {}),
+          visible: true,
+          from: payload.from,
+          wake: payload.wake,
+          requestId: input.requestId,
+        });
+      }
+      await admitSchedulerEvent({ botId, eventId, requestId: input.requestId });
+      return eventId;
+    },
+
+    async replayPendingSchedulerEvents(botId: string): Promise<void> {
+      await drain(botId);
+    },
+
+    async _drainSchedulerEvents(botId: string): Promise<void> {
+      await drain(botId);
+    },
+
     async listMessages(botId: string, options: { before?: string; around?: string; limit?: number }): Promise<MessagesPage> {
       return core.runtimeOf(botId).listMessages(options ?? {});
     },
@@ -28,15 +219,15 @@ export function createMessages(core: Core) {
         attachments.push(await core.resolveAttachmentInput(bot, input));
       }
       const quote = await core.resolveQuote(botId, req.quoteMessageId, req.quoteAttachmentPath);
-      const result = await core.runtimeOf(botId).submitInput({
-        text,
-        attachments,
-        quote,
-        visible: true,
-        from: "user",
-        requestId: req.requestId ?? newId("req_"),
+      const requestId = req.requestId ?? newId("req_");
+      await this.enqueueSchedulerEvent(botId, {
+        requestId,
+        type: "user_message",
+        source: "user",
+        priority: "user",
+        payload: { text, attachments, quote, visible: true, from: "user" },
       });
-      return { accepted: true, messageId: result.messageId ?? "" };
+      return { accepted: true, messageId: messageIdFor(requestId) };
     },
 
     /** 引用回复：按消息 id 取被引用消息的作者、文本与附件摘要快照；给 attachmentPath 时只引用该附件。 */

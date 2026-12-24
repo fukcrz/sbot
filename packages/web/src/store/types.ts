@@ -30,9 +30,9 @@ export type PanelKey =
   | "skills"
   | "skillFiles"
   | "routines"
-  | "heartbeat"
   | "compaction"
   | "questionTimeout"
+  | "matters"
   | "inherit"
   | "transfer"
   | "usage";
@@ -68,7 +68,6 @@ export type ModalState =
   | { kind: "download-path" };
 
 export const defaultPrefs: SettingsPrefs = {
-  language: "zh",
   startup: "",
   launch: false,
   minimize: true,
@@ -80,6 +79,9 @@ export const defaultPrefs: SettingsPrefs = {
   images: "标准",
   wrap: true,
   desktop: true,
+  preview: false,
+  sound: false,
+  quiet: false,
   path: "下载",
   ask: true,
   copyFiles: false,
@@ -243,7 +245,6 @@ export interface AppState {
     content: string,
   ) => Promise<boolean>;
   deleteMemoryFile: (path: string) => Promise<void>;
-  saveHeartbeat: (enabled: boolean, minutes: number) => Promise<void>;
   saveCompaction: (botTokens: number, workerTokens: number) => Promise<void>;
   saveQuestionTimeout: (minutes: number) => Promise<void>;
 

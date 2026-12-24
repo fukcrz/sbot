@@ -10,7 +10,6 @@ import type {
   QuestionTimeout,
   CreateBotRequest,
   CreateProviderRequest,
-  Heartbeat,
   ImportArchiveOptions,
   ImportDefinitionResult,
   InheritanceView,
@@ -32,8 +31,9 @@ import type {
   UpdateProviderRequest,
   UsageRange,
   UsageSummary,
-  WatchEvent,
+  WatchEvent, Matter, MatterCreateInput, MatterPatch, MatterEvent, MatterEventInput, MatterDeliverable, MatterDeliverableInput, MatterState,
 } from "@sbot/protocol";
+import type { SchedulableModelView } from "./host.ts";
 
 
 export interface SbotServiceOptions {
@@ -88,12 +88,11 @@ export interface SbotService {
   deleteMemory(botId: string, name: string): Promise<MemoryFileView[]>;
   listSkills(botId: string): Promise<SkillView[]>;
   listRoutines(botId: string): Promise<RoutineView[]>;
-  getHeartbeat(botId: string): Promise<Heartbeat>;
-  saveHeartbeat(botId: string, heartbeat: Heartbeat): Promise<Heartbeat>;
   saveCompaction(botId: string, input: CompactionThresholds): Promise<CompactionThresholds>;
   saveQuestionTimeout(botId: string, input: QuestionTimeout): Promise<QuestionTimeout>;
 
   // ---- 供应商与模型 ----
+  availableModels(botId: string): SchedulableModelView[];
   listProviders(botId: string): Promise<ProviderView[]>;
   fetchProviderModels(botId: string, providerId: string): Promise<Array<{ id: string; name?: string }>>;
   createProvider(botId: string, req: CreateProviderRequest): Promise<ProviderView>;
@@ -142,6 +141,17 @@ export interface SbotService {
 
   // ---- 用量 ----
   queryUsage(botId: string, range: UsageRange): Promise<UsageSummary>;
+  listMatterState(botId: string): MatterState;
+  getMatter(botId: string, id: string): Matter;
+  createMatter(botId: string, input: MatterCreateInput): Promise<Matter>;
+  updateMatter(botId: string, id: string, patch: MatterPatch): Promise<Matter>;
+  deleteMatter(botId: string, id: string): Promise<void>;
+  listMatterEvents(botId: string, matterId?: string): MatterEvent[];
+  appendMatterEvent(botId: string, input: MatterEventInput): Promise<MatterEvent>;
+  updateMatterEvent(botId: string, id: string, handledStatus: MatterEvent["handledStatus"]): Promise<MatterEvent>;
+  listDeliverables(botId: string, matterId?: string): MatterDeliverable[];
+  addDeliverable(botId: string, matterId: string, input: MatterDeliverableInput): Promise<MatterDeliverable>;
+  updateDeliverable(botId: string, id: string, patch: Partial<Pick<MatterDeliverable, "path" | "summary" | "workerCheck" | "validationStatus" | "deliveryStatus">>): MatterDeliverable;
 
   // ---- watch 事件流 ----
   subscribe(listener: (event: WatchEvent) => void): () => void;
