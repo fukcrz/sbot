@@ -124,16 +124,6 @@ export function createLifecycle(core: Core) {
         workerExtensions: ["coding-tools", WORKER_EXTENSION_NAME],
         workerTools: workerToolNames(),
         onEvent: (event) => core.handleRuntimeEvent(botId, event),
-        onProviderLogin: (providerId, loginState, extra) => {
-          core.bus.emit({
-            type: "provider.login",
-            botId,
-            providerId,
-            loginState,
-            ...(extra?.authUrl ? { authUrl: extra.authUrl } : {}),
-            ...(extra?.instructions ? { instructions: extra.instructions } : {}),
-          });
-        },
         enqueueWorkerReport: async ({ requestId, type, priority, text, wake, peerOrigin }) => {
           await core.enqueueSchedulerEvent(botId, {
             requestId,
@@ -184,7 +174,6 @@ export function createLifecycle(core: Core) {
 
     handleRuntimeEvent(botId: string, event: RuntimeEvent): void {
       if (!core.handles.has(botId)) return;
-      if (event.type === "provider.login") return; // 由 onProviderLogin 统一发出
       if (event.type === "message.append" || event.type === "message.done") {
         const message = event.message;
         // 只带附件的消息也更新侧栏预览，用文件名代替正文；Bot 间协作记录不更新侧栏

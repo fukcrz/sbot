@@ -11,8 +11,6 @@ import type {
   ImportArchiveOptions,
   ImportDefinitionResult,
   InheritanceView,
-  LoginAction,
-  LoginStartResponse,
   MemoryFileView,
   MessagesPage,
   MessageView,
@@ -158,10 +156,6 @@ export class BotCoreService implements SbotService, CoreHost, TaskHost {
 
   setProviderApiKey(botId: string, providerId: string, apiKey: string): Promise<ProviderView> {
     return this.core.setProviderApiKey(botId, providerId, apiKey);
-  }
-
-  providerLogin(botId: string, providerId: string, action: LoginAction, body?: { code?: string }): Promise<LoginStartResponse> {
-    return this.core.providerLogin(botId, providerId, action, body);
   }
 
   addProviderModel(botId: string, providerId: string, input: ProviderModelInput): Promise<ProviderView> {

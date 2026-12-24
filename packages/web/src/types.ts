@@ -33,8 +33,6 @@ export type {
   FrpView,
   InheritanceView,
   InputModality,
-  LoginAction,
-  LoginStartResponse,
   MemoryFileView,
   MessageKind,
   MessageQuote,
@@ -44,7 +42,6 @@ export type {
   QuoteRole,
   ProviderAuthMethod,
   ProviderHeader,
-  ProviderLoginState,
   ProviderModel,
   ProviderModelInput,
   ProviderView,
@@ -116,20 +113,12 @@ export interface Bot extends Omit<BotSummary, "status" | "thinking"> {
   inheritanceLoaded?: boolean;
   usage?: { range: UsageRange; data: UsageSummary } | null;
   usageLoading?: boolean;
-  loginHints?: Record<string, LoginHint>;
 }
 
 /** 草稿附件：带稳定 id 便于列表渲染与移除 */
 export interface DraftFile {
   id: string;
   file: File;
-}
-
-export interface LoginHint {
-  authUrl?: string;
-  instructions?: string;
-  providerId: string;
-  botId: string;
 }
 
 /** 客户端侧服务器视图：由后端 /api/servers 下发，客户端不持久化服务器信息 */

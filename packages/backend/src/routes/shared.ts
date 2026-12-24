@@ -1,5 +1,5 @@
 import type { FastifyRequest } from "fastify";
-import type { LoginAction, ProviderAuthMethod, ThinkingLevel, UsageRange } from "@sbot/protocol";
+import type { ProviderAuthMethod, ThinkingLevel, UsageRange } from "@sbot/protocol";
 import { badRequest, httpError } from "../errors.ts";
 
 /** 与 @sbot/bot-core 的 UploadFileInput 结构一致（backend 只依赖 SbotService 契约） */
@@ -11,8 +11,7 @@ export interface UploadFileInput {
 
 export const USAGE_RANGES: readonly UsageRange[] = ["today", "yesterday", "week", "lastWeek", "month", "lastMonth", "all"];
 export const THINKING_LEVELS: readonly ThinkingLevel[] = ["off", "low", "medium", "high", "xhigh", "max"];
-export const LOGIN_ACTIONS: readonly LoginAction[] = ["start", "finish", "cancel", "logout"];
-export const AUTH_METHODS: readonly ProviderAuthMethod[] = ["api_key", "oauth", "none"];
+export const AUTH_METHODS: readonly ProviderAuthMethod[] = ["api_key", "none"];
 
 export interface BotParams {
   botId: string;
@@ -22,7 +21,6 @@ export type ProviderModelParams = ProviderParams & { modelId: string };
 export type MessageParams = BotParams & { messageId: string };
 export type DefinitionParams = BotParams & { key: string };
 export type FileParams = BotParams & { fileId: string };
-export type LoginParams = ProviderParams & { action: string };
 
 /** 请求体 JSON Schema 的公共形状：对象且允许额外字段（校验从宽，不吞掉未声明字段） */
 export function objectBody(properties: Record<string, unknown>): Record<string, unknown> {

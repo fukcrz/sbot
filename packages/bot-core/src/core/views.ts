@@ -90,22 +90,10 @@ export function createViews(core: Core) {
       return core.routineViews(core.readBot(botId));
     },
 
-    loginStateOf(botId: string, providerId: string): ProviderView["loginState"] {
-      const handle = core.handles.get(botId);
-      if (!handle?.runtime) return "idle";
-      try {
-        return handle.runtime.getLoginState(providerId);
-      } catch (error) {
-        logJson("warn", "core.login_state_failed", { botId, providerId, error: errMessage(error) });
-        return "idle";
-      }
-    },
-
     providerView(bot: StoredBot, provider: StoredProvider): ProviderView {
       return {
         ...providerBaseFields(provider),
         hasApiKey: provider.apiKey.trim().length > 0,
-        loginState: core.loginStateOf(bot.id, provider.id),
         models: provider.models.map((model) => ({ ...model, inputModalities: inputModalitiesOf(model) })),
       };
     },
@@ -133,7 +121,6 @@ export function createViews(core: Core) {
       return bot.providers.map((provider) => ({
         ...providerBaseFields(provider),
         apiKey: provider.apiKey,
-        loginState: core.loginStateOf(bot.id, provider.id),
         models: provider.models,
       }));
     },

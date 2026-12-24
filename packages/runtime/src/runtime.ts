@@ -38,7 +38,6 @@ import type {
   MessageQuote,
   MessageView,
   MessagesPage,
-  ProviderLoginState,
   ThinkingLevel,
   UsageRange,
   UsageSummary,
@@ -184,19 +183,7 @@ export class Runtime implements BotRuntime {
     this.logger = createLogger({ botId: options.botId, component: "runtime" });
     this.providers = new ProviderManager({
       botId: options.botId,
-      botDir: options.botDir,
       logger: this.logger,
-      onLoginState: (providerId, state, extra) => {
-        this.emit({
-          type: "provider.login",
-          botId: this.botId,
-          providerId,
-          loginState: state,
-          ...(extra?.authUrl ? { authUrl: extra.authUrl } : {}),
-          ...(extra?.instructions ? { instructions: extra.instructions } : {}),
-        });
-        this.options.onProviderLogin?.(providerId, state, extra);
-      },
     });
     this.usageStore = new UsageStore(path.join(options.botDir, "usage.jsonl"), (sessionId) =>
       this.sessionConversations.get(sessionId),
@@ -647,7 +634,6 @@ export class Runtime implements BotRuntime {
   async close(): Promise<void> {
     if (this.closing) return;
     this.closing = true;
-    this.providers.dispose();
     await this.pendingStore.stop();
     await this.teardownHarness();
   }
@@ -664,28 +650,8 @@ export class Runtime implements BotRuntime {
     return this.providers.hasUsableCredential(providerId);
   }
 
-  getLoginState(providerId: string): ProviderLoginState {
-    return this.providers.getLoginState(providerId);
-  }
-
   fetchProviderModels(providerId: string) {
     return this.providers.fetchProviderModels(providerId);
-  }
-
-  async startProviderLogin(providerId: string) {
-    return this.providers.startLogin(providerId);
-  }
-
-  async finishProviderLogin(providerId: string, code?: string) {
-    return this.providers.finishLogin(providerId, code);
-  }
-
-  async cancelProviderLogin(providerId: string): Promise<void> {
-    this.providers.cancelLogin(providerId);
-  }
-
-  async logoutProvider(providerId: string): Promise<void> {
-    await this.providers.logout(providerId);
   }
 
   async configureRoot(input: { modelRef: string; thinking: ThinkingLevel }): Promise<void> {

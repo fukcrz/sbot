@@ -1,7 +1,6 @@
 import type { AppState, StoreGet, StoreSet } from "./types";
 import type { BotSummary, MessageView, Server, WatchEvent } from "../types";
 import {
-  applyProviderLogin,
   locateBot,
   mergeSummary,
   newBot,
@@ -98,14 +97,6 @@ const EVENT_APPLIERS: {
   "message.expired": () => {},
   "definition.changed": () => {
     // 需要重新拉取面板数据，由调用方在 set 之后按 scope 刷新
-  },
-  "provider.login": ({ srv }, event) => {
-    const bot = findInServer(srv, event.botId);
-    if (!bot) return;
-    applyProviderLogin(bot, event.providerId, event.loginState, {
-      authUrl: event.authUrl,
-      instructions: event.instructions,
-    });
   },
   "provider.updated": ({ srv }, event) => {
     const bot = findInServer(srv, event.botId);

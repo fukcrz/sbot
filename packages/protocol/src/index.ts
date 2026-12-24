@@ -27,8 +27,7 @@ export type ThinkingLevel = "off" | "low" | "medium" | "high" | "xhigh" | "max";
 
 export type BotStatus = "running" | "idle";
 
-export type ProviderAuthMethod = "api_key" | "oauth" | "none";
-export type ProviderLoginState = "idle" | "waiting" | "connected";
+export type ProviderAuthMethod = "api_key" | "none";
 export type InputModality = "text" | "image";
 
 export interface ProviderHeader {
@@ -56,7 +55,6 @@ export interface ProviderView {
   headers: ProviderHeader[];
   authMethod: ProviderAuthMethod;
   hasApiKey: boolean;
-  loginState: ProviderLoginState;
   models: ProviderModel[];
 }
 
@@ -379,14 +377,6 @@ export interface FetchedProviderModel {
   maxTokens?: number;
 }
 
-export interface LoginStartResponse {
-  loginState: ProviderLoginState;
-  authUrl?: string;
-  instructions?: string;
-}
-
-export type LoginAction = "start" | "finish" | "cancel" | "logout";
-
 export interface InheritanceView {
   parentId: string;
   links: string[];
@@ -524,7 +514,6 @@ export type WatchEvent =
       botId: string;
       scope: "rules" | "memory" | "skills" | "providers" | "models" | "routines" | "inheritance";
     }
-  | { seq: number; type: "provider.login"; botId: string; providerId: string; loginState: ProviderLoginState; authUrl?: string; instructions?: string }
   | { seq: number; type: "provider.updated"; botId: string; provider: ProviderView }
   | { seq: number; type: "provider.deleted"; botId: string; providerId: string }
   | { seq: number; type: "routine.updated"; botId: string; routines: RoutineView[] }
@@ -547,8 +536,6 @@ export const Routes = {
   provider: (botId: string, providerId: string) => `/api/bots/${botId}/providers/${providerId}`,
   providerAuth: (botId: string, providerId: string) => `/api/bots/${botId}/providers/${providerId}/auth`,
   providerApiKey: (botId: string, providerId: string) => `/api/bots/${botId}/providers/${providerId}/api-key`,
-  providerLogin: (botId: string, providerId: string, action: "start" | "finish" | "cancel" | "logout") =>
-    `/api/bots/${botId}/providers/${providerId}/login/${action}`,
   providerModels: (botId: string, providerId: string) => `/api/bots/${botId}/providers/${providerId}/models`,
   fetchProviderModels: (botId: string, providerId: string) => `/api/bots/${botId}/providers/${providerId}/models/fetch`,
   providerModel: (botId: string, providerId: string, modelId: string) =>

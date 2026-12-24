@@ -1,6 +1,5 @@
 import type {
   BotStatus,
-  ProviderLoginState,
   ServerView,
   WatchEvent,
 } from "@sbot/protocol";
@@ -21,11 +20,6 @@ const isObject = (v: unknown): v is Record<string, unknown> =>
 const isString = (v: unknown): v is string => typeof v === "string";
 
 const BOT_STATUSES: readonly BotStatus[] = ["running", "idle"];
-const LOGIN_STATES: readonly ProviderLoginState[] = [
-  "idle",
-  "waiting",
-  "connected",
-];
 
 /** 每种事件的必填字段检查；未知事件类型一律拒绝 */
 const EVENT_CHECKS: Record<WatchEvent["type"], (e: Record<string, unknown>) => boolean> = {
@@ -44,10 +38,6 @@ const EVENT_CHECKS: Record<WatchEvent["type"], (e: Record<string, unknown>) => b
     isString(e.botId) && isString(e.messageId) && isString(e.choice),
   "message.expired": (e) => isString(e.botId) && isString(e.messageId),
   "definition.changed": (e) => isString(e.botId) && isString(e.scope),
-  "provider.login": (e) =>
-    isString(e.botId) &&
-    isString(e.providerId) &&
-    LOGIN_STATES.includes(e.loginState as ProviderLoginState),
   "provider.updated": (e) =>
     isString(e.botId) && isObject(e.provider) && isString(e.provider.id),
   "provider.deleted": (e) => isString(e.botId) && isString(e.providerId),

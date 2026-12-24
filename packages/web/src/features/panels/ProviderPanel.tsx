@@ -5,7 +5,7 @@ import { CustomSelect } from "../../components/CustomSelect";
 import { currentBot, useAppStore } from "../../store/appStore";
 import { modelLabel } from "../../lib/utils";
 import { customPreset, presetOf } from "../../data/providers";
-import { authLabel, authOptions } from "./providerAuth";
+import { authOptions } from "./providerAuth";
 import { formatContext } from "./shared";
 
 function ProviderTitle({ provider }: { provider: ProviderView }) {
@@ -34,6 +34,7 @@ function ProviderTitle({ provider }: { provider: ProviderView }) {
 function AuthMethodSelect({ provider }: { provider: ProviderView }) {
   const state = useAppStore();
   const preset = presetOf(provider.preset);
+  if (preset.auth.length <= 1) return null;
   return (
     <div className="field">
       <span>认证方式</span>
@@ -58,7 +59,7 @@ function ApiKeyField({ provider }: { provider: ProviderView }) {
   const [apiKey, setApiKey] = useState("");
   return (
     <div className="field">
-      <span>API Key · {authLabel(provider)}</span>
+      <span>API Key · {provider.hasApiKey ? "已配置" : "未配置"}</span>
       <div className="line headerRow">
         <input
           type="password"
@@ -86,107 +87,11 @@ function ApiKeyField({ provider }: { provider: ProviderView }) {
   );
 }
 
-function OAuthConnected({ provider }: { provider: ProviderView }) {
-  const state = useAppStore();
-  return (
-    <div className="field">
-      <span>账号 · 已登录</span>
-      <button
-        type="button"
-        className="secondary full"
-        onClick={() => void state.logoutProvider(provider.id)}
-      >
-        退出登录
-      </button>
-    </div>
-  );
-}
-
-function OAuthWaiting({ provider }: { provider: ProviderView }) {
-  const state = useAppStore();
-  const bot = currentBot(state);
-  const hint = bot?.loginHints?.[provider.id];
-  const [code, setCode] = useState("");
-  return (
-    <div className="field">
-      <span>账号 · 等待授权</span>
-      {hint?.instructions && (
-        <small className="loginHint">{hint.instructions}</small>
-      )}
-      {hint?.authUrl && (
-        <a
-          className="secondary full loginLink"
-          href={hint.authUrl}
-          target="_blank"
-          rel="noreferrer"
-        >
-          <Icon name="chevron-right" />
-          打开授权页
-        </a>
-      )}
-      <div className="line headerRow">
-        <input
-          type="text"
-          aria-label="授权码"
-          placeholder="授权码"
-          value={code}
-          onChange={(e) => setCode(e.target.value)}
-        />
-        <button
-          type="button"
-          className="secondary"
-          onClick={() => {
-            void state
-              .finishProviderLogin(provider.id, code.trim() || undefined)
-              .then(() => setCode(""));
-          }}
-        >
-          完成授权
-        </button>
-      </div>
-      <div className="line headerRow">
-        <button
-          type="button"
-          className="quiet grow"
-          onClick={() => void state.cancelProviderLogin(provider.id)}
-        >
-          取消
-        </button>
-      </div>
-    </div>
-  );
-}
-
-function OAuthIdle({ provider }: { provider: ProviderView }) {
-  const state = useAppStore();
-  return (
-    <div className="field">
-      <span>账号 · 未登录</span>
-      <button
-        type="button"
-        className="secondary full"
-        onClick={() => void state.startProviderLogin(provider.id)}
-      >
-        <Icon name="user-round" />
-        账号登录
-      </button>
-    </div>
-  );
-}
-
 function ProviderAuthFields({ provider }: { provider: ProviderView }) {
   return (
     <>
       <AuthMethodSelect provider={provider} />
       {provider.authMethod === "api_key" && <ApiKeyField provider={provider} />}
-      {provider.authMethod === "oauth" &&
-        (provider.loginState === "connected" ? (
-          <OAuthConnected provider={provider} />
-        ) : provider.loginState === "waiting" ? (
-          <OAuthWaiting provider={provider} />
-        ) : (
-          <OAuthIdle provider={provider} />
-        ))}
     </>
   );
 }
@@ -235,14 +140,20 @@ export function ProviderPanel() {
   if (!bot) return null;
   if (!bot.providersLoaded) return <div className="empty">加载中</div>;
   if (!provider) return <div className="empty">内容已移除，请返回列表。</div>;
+  const authEditable = presetOf(provider.preset).auth.length > 1;
+  const showAuth = authEditable || provider.authMethod === "api_key";
 
   return (
     <>
       <ProviderTitle provider={provider} />
-      <div className="section">认证</div>
-      <div className="group providerAuth">
-        <ProviderAuthFields provider={provider} />
-      </div>
+      {showAuth && (
+        <>
+          <div className="section">认证</div>
+          <div className="group providerAuth">
+            <ProviderAuthFields provider={provider} />
+          </div>
+        </>
+      )}
       <div className="section">模型</div>
       <ProviderModelList provider={provider} />
       <button

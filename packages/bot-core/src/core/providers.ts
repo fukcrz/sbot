@@ -1,8 +1,8 @@
-/** 供应商与模型管理、账号登录 */
-import type { BotSummary, CreateProviderRequest, LoginAction, LoginStartResponse, ProviderAuthMethod, ProviderModelInput, ProviderView, ThinkingLevel, UpdateProviderRequest } from "@sbot/protocol";
+/** 供应商与模型管理 */
+import type { BotSummary, CreateProviderRequest, ProviderAuthMethod, ProviderModelInput, ProviderView, ThinkingLevel, UpdateProviderRequest } from "@sbot/protocol";
 import { THINKING_LEVELS, writeBotJson, type StoredBot, type StoredProvider } from "../botData.ts";
 import { providerKey } from "../inherit.ts";
-import { badRequest, conflict, errMessage, logJson, newId, notFound } from "../util.ts";
+import { badRequest, conflict, newId, notFound } from "../util.ts";
 import type { Core } from "./types.ts";
 import { PROTOCOLS, AUTH_METHODS } from "./shared.ts";
 
@@ -52,9 +52,6 @@ export function createProviders(core: Core) {
         }
       }
       if (input.authMethod !== undefined && !AUTH_METHODS.includes(input.authMethod)) throw badRequest(`不支持的认证方式：${input.authMethod}`);
-      if ((input.preset === "custom" || input.preset === "") && input.authMethod === "oauth") {
-        throw badRequest("自定义供应商不支持账号登录", "oauth_unsupported");
-      }
     },
 
     validateModelInput(input: ProviderModelInput): void {
@@ -147,24 +144,10 @@ export function createProviders(core: Core) {
       });
     },
 
-    async changeProviderAuth(botId: string, bot: StoredBot, provider: StoredProvider, authMethod: ProviderAuthMethod): Promise<void> {
-      if ((provider.preset === "custom" || provider.preset === "") && authMethod === "oauth") {
-        throw badRequest("自定义供应商不支持账号登录", "oauth_unsupported");
-      }
+    async changeProviderAuth(_botId: string, _bot: StoredBot, provider: StoredProvider, authMethod: ProviderAuthMethod): Promise<void> {
       const previous = provider.authMethod;
       provider.authMethod = authMethod;
       if (previous === "api_key" && authMethod !== "api_key") provider.apiKey = "";
-      if (previous === "oauth" && authMethod !== "oauth") {
-        const handle = core.handles.get(botId);
-        if (handle) {
-          try {
-            await handle.runtime.cancelProviderLogin(provider.id);
-            await handle.runtime.logoutProvider(provider.id);
-          } catch (error) {
-            logJson("warn", "core.logout_on_auth_change_failed", { botId, providerId: provider.id, error: errMessage(error) });
-          }
-        }
-      }
     },
 
     async setProviderAuth(botId: string, providerId: string, authMethod: ProviderAuthMethod): Promise<ProviderView> {
@@ -177,7 +160,6 @@ export function createProviders(core: Core) {
         await core.afterProvidersChangedUnlocked(botId);
         const view = core.providerView(bot, provider);
         core.bus.emit({ type: "provider.updated", botId, provider: view });
-        core.bus.emit({ type: "provider.login", botId, providerId, loginState: view.loginState });
         return view;
       });
     },
@@ -193,32 +175,6 @@ export function createProviders(core: Core) {
         const view = core.providerView(bot, provider);
         core.bus.emit({ type: "provider.updated", botId, provider: view });
         return view;
-      });
-    },
-
-    async providerLogin(botId: string, providerId: string, action: LoginAction, body?: { code?: string }): Promise<LoginStartResponse> {
-      return core.withDefsLock(async () => {
-        core.readBot(botId);
-        const runtime = core.runtimeOf(botId);
-        let result: LoginStartResponse;
-        if (action === "start") {
-          result = await runtime.startProviderLogin(providerId);
-        } else if (action === "finish") {
-          result = await runtime.finishProviderLogin(providerId, body?.code);
-        } else if (action === "cancel") {
-          await runtime.cancelProviderLogin(providerId);
-          result = { loginState: "idle" };
-        } else if (action === "logout") {
-          await runtime.logoutProvider(providerId);
-          result = { loginState: "idle" };
-        } else {
-          throw badRequest(`未知登录动作：${String(action)}`);
-        }
-        core.bus.emit({ type: "provider.login", botId, providerId, loginState: result.loginState, ...(result.authUrl ? { authUrl: result.authUrl } : {}), ...(result.instructions ? { instructions: result.instructions } : {}) });
-        const updated = core.readBot(botId);
-        const provider = updated.providers.find((item) => item.id === providerId);
-        if (provider) core.bus.emit({ type: "provider.updated", botId, provider: core.providerView(updated, provider) });
-        return result;
       });
     },
 

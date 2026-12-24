@@ -1,6 +1,4 @@
-/** Bot 级 provider 接线、凭据存储（OAuth/文件）与账号登录流程。 */
-import fs from "node:fs";
-import path from "node:path";
+/** Bot 级 provider 接线与凭据解析 */
 import {
   createModels,
   createProvider,
@@ -13,19 +11,12 @@ import { anthropicMessagesApi } from "@earendil-works/pi-ai/api/anthropic-messag
 import { googleGenerativeAIApi } from "@earendil-works/pi-ai/api/google-generative-ai.lazy";
 import { builtinProviders } from "@earendil-works/pi-ai/providers/all";
 import type {
-  AuthEvent,
-  AuthInteraction,
-  AuthPrompt,
-  Credential,
-  CredentialInfo,
-  CredentialStore,
   Provider,
   ProviderAuth,
   ProviderStreams,
 } from "@earendil-works/pi-ai";
-import type { ProviderLoginState } from "@sbot/protocol";
 import type { RuntimeProviderInput } from "./types.ts";
-import { redact, type Logger } from "./log.ts";
+import { type Logger } from "./log.ts";
 
 const API_FACTORIES: Record<string, () => ProviderStreams> = {
   "openai-completions": openAICompletionsApi,
@@ -108,107 +99,20 @@ const MODEL_LIST_SPECS: Record<string, ModelListSpec> = {
   },
 };
 
-/** 基于文件的 CredentialStore（botDir/credentials.json），只存 OAuth 凭据。 */
-export class FileCredentialStore implements CredentialStore {
-  private chain: Promise<unknown> = Promise.resolve();
-  private cache: Record<string, Credential> | null = null;
-
-  constructor(private readonly filePath: string) {}
-
-  private load(): Record<string, Credential> {
-    if (this.cache) return this.cache;
-    try {
-      const raw = JSON.parse(fs.readFileSync(this.filePath, "utf8")) as { credentials?: Record<string, Credential> };
-      this.cache = raw.credentials && typeof raw.credentials === "object" ? raw.credentials : {};
-    } catch {
-      this.cache = {};
-    }
-    return this.cache;
-  }
-
-  private flush(): void {
-    fs.mkdirSync(path.dirname(this.filePath), { recursive: true });
-    const tmp = `${this.filePath}.${process.pid}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify({ credentials: this.cache ?? {} }, null, 2), { encoding: "utf8", mode: 0o600 });
-    fs.renameSync(tmp, this.filePath);
-  }
-
-  async read(providerId: string): Promise<Credential | undefined> {
-    await this.chain.catch(() => undefined);
-    return this.load()[providerId];
-  }
-
-  async list(): Promise<readonly CredentialInfo[]> {
-    await this.chain.catch(() => undefined);
-    const data = this.load();
-    return Object.keys(data).map((providerId) => ({ providerId, type: data[providerId].type }));
-  }
-
-  async modify(
-    providerId: string,
-    fn: (current: Credential | undefined) => Promise<Credential | undefined>,
-  ): Promise<Credential | undefined> {
-    const run = async () => {
-      const data = this.load();
-      const next = await fn(data[providerId]);
-      if (next !== undefined) {
-        data[providerId] = next;
-        this.flush();
-      }
-      return data[providerId];
-    };
-    const result = this.chain.then(run, run);
-    this.chain = result.catch(() => undefined);
-    return result;
-  }
-
-  async delete(providerId: string): Promise<void> {
-    const run = async () => {
-      const data = this.load();
-      if (providerId in data) {
-        delete data[providerId];
-        this.flush();
-      }
-    };
-    const result = this.chain.then(run, run);
-    this.chain = result.catch(() => undefined);
-    return result;
-  }
-}
-
-interface LoginFlow {
-  abort: AbortController;
-  authUrl?: string;
-  instructions?: string;
-  pendingPrompt?: { resolve: (value: string) => void; message: string };
-}
-
 export interface ProviderManagerHooks {
   botId: string;
-  botDir: string;
   logger: Logger;
-  onLoginState?: (
-    providerId: string,
-    state: ProviderLoginState,
-    extra?: { authUrl?: string; instructions?: string },
-  ) => void;
 }
 
 export class ProviderManager {
   private inputs: RuntimeProviderInput[] = [];
-  private readonly credentials: FileCredentialStore;
-  private readonly loginStates = new Map<string, ProviderLoginState>();
-  private readonly flows = new Map<string, LoginFlow>();
   private builtin: Map<string, Provider> | null = null;
   private baseModels: MutableModels | null = null;
 
-  constructor(private readonly hooks: ProviderManagerHooks) {
-    this.credentials = new FileCredentialStore(path.join(hooks.botDir, "credentials.json"));
-  }
+  constructor(private readonly hooks: ProviderManagerHooks) {}
 
-  async init(providers: RuntimeProviderInput[]): Promise<void> {
+  init(providers: RuntimeProviderInput[]): void {
     this.inputs = providers ?? [];
-    await this.refreshLoginStates();
     this.rebuild();
   }
 
@@ -230,19 +134,6 @@ export class ProviderManager {
     return prefixed.startsWith(prefix) ? prefixed.slice(prefix.length) : prefixed;
   }
 
-  private async refreshLoginStates(): Promise<void> {
-    const list = await this.credentials.list().catch(() => [] as readonly CredentialInfo[]);
-    const connectedIds = new Set(list.filter((c) => c.type === "oauth").map((c) => this.stripPrefix(c.providerId)));
-    for (const p of this.inputs) {
-      if (p.authMethod !== "oauth") {
-        this.loginStates.set(p.id, "idle");
-        continue;
-      }
-      if (this.flows.has(p.id)) continue;
-      this.loginStates.set(p.id, connectedIds.has(p.id) ? "connected" : "idle");
-    }
-  }
-
   getInput(providerId: string): RuntimeProviderInput | undefined {
     return this.inputs.find((p) => p.id === providerId);
   }
@@ -251,14 +142,7 @@ export class ProviderManager {
     const p = this.getInput(providerId);
     if (!p) return false;
     if (p.authMethod === "none") return true;
-    if (p.authMethod === "oauth") return this.loginStates.get(providerId) === "connected";
     return typeof p.apiKey === "string" && p.apiKey.trim().length > 0;
-  }
-
-  getLoginState(providerId: string): ProviderLoginState {
-    const p = this.getInput(providerId);
-    if (!p || p.authMethod !== "oauth") return "idle";
-    return this.loginStates.get(providerId) ?? "idle";
   }
 
   async fetchProviderModels(providerId: string): Promise<Array<{ id: string; name?: string; contextWindow?: number; maxTokens?: number }>> {
@@ -266,9 +150,6 @@ export class ProviderManager {
     if (!input) throw new Error(`供应商不存在：${providerId}`);
     if (input.authMethod === "api_key" && !input.apiKey.trim()) {
       throw new Error("请先配置 API Key");
-    }
-    if (input.authMethod === "oauth" && this.getLoginState(providerId) !== "connected") {
-      throw new Error("请先完成账号登录");
     }
     const baseUrl = input.baseUrl || this.builtinMap().get(input.preset)?.baseUrl || "";
     if (!baseUrl) throw new Error("请先配置 API 地址");
@@ -308,34 +189,14 @@ export class ProviderManager {
     }
   }
 
-  private setLoginState(
-    providerId: string,
-    state: ProviderLoginState,
-    extra?: { authUrl?: string; instructions?: string },
-  ): void {
-    const prev = this.loginStates.get(providerId);
-    this.loginStates.set(providerId, state);
-    if (prev !== state || extra) this.hooks.onLoginState?.(providerId, state, extra);
-  }
-
   update(providers: RuntimeProviderInput[]): void {
     this.inputs = providers ?? [];
-    // 清除已删除 provider 的运行态
-    const ids = new Set(this.inputs.map((p) => p.id));
-    for (const key of [...this.loginStates.keys()]) if (!ids.has(key)) this.loginStates.delete(key);
-    for (const [key, flow] of [...this.flows.entries()]) {
-      if (!ids.has(key)) {
-        flow.abort.abort();
-        this.flows.delete(key);
-      }
-    }
     this.rebuild();
-    void this.refreshLoginStates();
   }
 
   /** 重建 pi-ai Models（未包用量）。 */
   rebuild(): void {
-    const models = createModels({ credentials: this.credentials });
+    const models = createModels();
     let built = 0;
     for (const input of this.inputs) {
       const provider = this.buildProvider(input);
@@ -361,13 +222,7 @@ export class ProviderManager {
     }
     const builtin = this.builtinMap().get(input.preset);
     const auth: ProviderAuth = {};
-    if (input.authMethod === "oauth") {
-      if (!builtin?.auth?.oauth) {
-        this.hooks.logger.warn("provider preset has no oauth support", { providerId: input.id, preset: input.preset });
-        return null;
-      }
-      auth.oauth = builtin.auth.oauth;
-    } else if (input.authMethod === "none") {
+    if (input.authMethod === "none") {
       auth.apiKey = {
         name: "No auth",
         resolve: async () => ({ auth: { headers: {} }, source: "none" }),
@@ -460,116 +315,6 @@ export class ProviderManager {
     if (!input || modelId === "") return undefined;
     const model = input.models.find((m) => m.model === modelId) ?? input.models.find((m) => m.id === modelId);
     return `${input.name}/${model ? model.name || model.model : modelId}`;
-  }
-
-  startLogin(providerId: string): { loginState: ProviderLoginState; authUrl?: string; instructions?: string } {
-    const input = this.getInput(providerId);
-    if (!input) throw new Error(`供应商不存在：${providerId}`);
-    if (input.authMethod !== "oauth") throw new Error("该供应商当前认证方式不是账号登录");
-    if (!this.builtinMap().get(input.preset)?.auth?.oauth) {
-      throw new Error("该供应商预设不支持账号登录");
-    }
-    const existing = this.flows.get(providerId);
-    if (existing) {
-      return { loginState: "waiting", authUrl: existing.authUrl, instructions: existing.instructions };
-    }
-    const abort = new AbortController();
-    const flow: LoginFlow = { abort };
-    this.flows.set(providerId, flow);
-    this.setLoginState(providerId, "waiting");
-
-    const emitExtra = () =>
-      this.hooks.onLoginState?.(providerId, "waiting", {
-        authUrl: flow.authUrl,
-        instructions: flow.instructions,
-      });
-
-    const interaction: AuthInteraction = {
-      signal: abort.signal,
-      notify: (event: AuthEvent) => {
-        if (event.type === "auth_url") {
-          flow.authUrl = event.url;
-          if (event.instructions) flow.instructions = event.instructions;
-        } else if (event.type === "device_code") {
-          flow.authUrl = event.verificationUri;
-          flow.instructions = `在 ${event.verificationUri} 输入代码 ${event.userCode}`;
-        } else if (event.type === "info" || event.type === "progress") {
-          flow.instructions = event.message;
-        }
-        emitExtra();
-      },
-      prompt: (prompt: AuthPrompt) =>
-        new Promise<string>((resolve, reject) => {
-          if (prompt.type === "select" && prompt.options.length > 0) {
-            resolve(prompt.options[0].id);
-            return;
-          }
-          if (abort.signal.aborted) {
-            reject(new Error("aborted"));
-            return;
-          }
-          flow.pendingPrompt = { resolve, message: prompt.message };
-          flow.instructions = prompt.message;
-          abort.signal.addEventListener("abort", () => reject(new Error("aborted")), { once: true });
-          emitExtra();
-        }),
-    };
-
-    const models = this.models;
-    void models.login(this.prefixedId(providerId), "oauth", interaction).then(
-      () => {
-        if (this.flows.get(providerId) !== flow) return;
-        this.flows.delete(providerId);
-        this.setLoginState(providerId, "connected");
-        this.hooks.logger.info("provider login connected", { providerId });
-      },
-      (err: unknown) => {
-        if (this.flows.get(providerId) !== flow) return;
-        this.flows.delete(providerId);
-        const aborted = abort.signal.aborted;
-        const message = redact(String((err as Error)?.message ?? err ?? "login failed"));
-        this.setLoginState(providerId, "idle", aborted ? undefined : { instructions: `登录失败：${message}` });
-        this.hooks.logger.warn("provider login ended", { providerId, aborted, message });
-      },
-    );
-    return { loginState: "waiting", authUrl: flow.authUrl, instructions: flow.instructions };
-  }
-
-  finishLogin(providerId: string, code?: string): { loginState: ProviderLoginState } {
-    const flow = this.flows.get(providerId);
-    const pending = flow?.pendingPrompt;
-    if (pending) {
-      flow!.pendingPrompt = undefined;
-      pending.resolve(code ?? "");
-    }
-    return { loginState: this.getLoginState(providerId) };
-  }
-
-  cancelLogin(providerId: string): { loginState: ProviderLoginState } {
-    const flow = this.flows.get(providerId);
-    if (flow) {
-      this.flows.delete(providerId);
-      flow.abort.abort();
-      this.setLoginState(providerId, "idle");
-    }
-    return { loginState: this.getLoginState(providerId) };
-  }
-
-  async logout(providerId: string): Promise<{ loginState: ProviderLoginState }> {
-    const flow = this.flows.get(providerId);
-    if (flow) {
-      this.flows.delete(providerId);
-      flow.abort.abort();
-    }
-    await this.credentials.delete(this.prefixedId(providerId)).catch(() => undefined);
-    this.setLoginState(providerId, "idle");
-    return { loginState: "idle" };
-  }
-
-  /** 停止所有进行中的登录（close 时调用）。 */
-  dispose(): void {
-    for (const [, flow] of this.flows) flow.abort.abort();
-    this.flows.clear();
   }
 }
 

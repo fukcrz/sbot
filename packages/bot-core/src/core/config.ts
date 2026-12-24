@@ -107,9 +107,8 @@ function setModelNote(bot: StoredBot, spec: string): string {
       if (bot.providers.length === 0) lines.push("- （无）");
       for (const provider of bot.providers) {
         const key = provider.apiKey ? "已配置" : "未配置";
-        const login = core.loginStateOf(botId, provider.id);
         lines.push(
-          `- ${provider.name}（${provider.id}）协议 ${provider.api}，地址 ${provider.baseUrl}，认证 ${provider.authMethod}，API Key ${key}，登录态 ${login}`,
+          `- ${provider.name}（${provider.id}）协议 ${provider.api}，地址 ${provider.baseUrl}，认证 ${provider.authMethod}，API Key ${key}`,
         );
         for (const model of provider.models) {
           lines.push(`  - ${model.name}（${model.model}，modelRef=model:${model.id}，上下文 ${model.contextWindow}，输入 ${inputModalitiesOf(model).join("/")}）`);

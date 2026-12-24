@@ -1,4 +1,4 @@
-import type { BotSummary, MessageView, ProviderView, Server } from "../types";
+import type { BotSummary, MessageView, Server } from "../types";
 import type { Bot, Attachment } from "../types";
 import type { StoreGet, StoreSet } from "./types";
 import { absoluteUrl, ApiError, getBot, type ServerRef } from "../api/client";
@@ -148,30 +148,10 @@ export function toastError(showToast: (message: string) => void, error: unknown)
   if (shouldToast(error)) showToast(errorText(error));
 }
 
-/** 登录状态与提示的唯一写入点：本地 action 与 watch 事件共用 */
-export function applyProviderLogin(
-  bot: Bot,
-  providerId: string,
-  loginState: ProviderView["loginState"],
-  hints?: { authUrl?: string; instructions?: string },
-): void {
-  const provider = bot.providers.find((p) => p.id === providerId);
-  if (provider) provider.loginState = loginState;
-  const existing = bot.loginHints?.[providerId];
-  const authUrl = hints?.authUrl || existing?.authUrl;
-  const instructions = hints?.instructions || existing?.instructions;
-  if (authUrl || instructions) {
-    bot.loginHints ||= {};
-    bot.loginHints[providerId] = { providerId, botId: bot.id, authUrl, instructions };
-  }
-  if (loginState !== "waiting" && bot.loginHints?.[providerId]) delete bot.loginHints[providerId];
-}
-
-/** 从 Bot 移除供应商，清掉登录提示与属于该供应商的主模型选择 */
+/** 从 Bot 移除供应商，清掉属于该供应商的主模型选择 */
 export function removeProviderFromBot(bot: Bot, providerId: string): void {
   const removed = bot.providers.find((p) => p.id === providerId);
   bot.providers = bot.providers.filter((p) => p.id !== providerId);
-  if (bot.loginHints) delete bot.loginHints[providerId];
   if (!removed) return;
   const modelRefs = new Set(removed.models.map((m) => `model:${m.id}`));
   if (modelRefs.has(bot.modelRef)) bot.modelRef = "";

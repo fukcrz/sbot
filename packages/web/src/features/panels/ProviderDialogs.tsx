@@ -100,16 +100,18 @@ export function AddProviderDialog() {
         />
       </label>
       {custom && <HeadersEditor headers={headers} onChange={setHeaders} />}
-      <div className="field">
-        <span>认证方式</span>
-        <CustomSelect
-          label="认证方式"
-          options={authOptions(preset.auth)}
-          value={fields.authMethod}
-          onChange={(value) => set({ authMethod: value as ProviderAuthMethod })}
-          searchable={false}
-        />
-      </div>
+      {preset.auth.length > 1 && (
+        <div className="field">
+          <span>认证方式</span>
+          <CustomSelect
+            label="认证方式"
+            options={authOptions(preset.auth)}
+            value={fields.authMethod}
+            onChange={(value) => set({ authMethod: value as ProviderAuthMethod })}
+            searchable={false}
+          />
+        </div>
+      )}
     </DialogShell>
   );
 }

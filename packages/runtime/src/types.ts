@@ -13,7 +13,6 @@ import type {
   MessageView,
   ProviderAuthMethod,
   ProviderHeader,
-  ProviderLoginState,
   ProviderModel,
   ThinkingLevel,
   UsageRange,
@@ -30,7 +29,6 @@ export interface RuntimeProviderInput {
   headers: ProviderHeader[];
   authMethod: ProviderAuthMethod;
   apiKey: string;
-  loginState: ProviderLoginState;
   models: Array<ProviderModel & { reasoning?: boolean }>;
 }
 
@@ -44,8 +42,7 @@ export type RuntimeEvent = Extract<
       | "message.done"
       | "message.answered"
       | "message.expired"
-      | "bot.status"
-      | "provider.login";
+      | "bot.status";
   }
 >;
 
@@ -114,11 +111,6 @@ export interface OpenBotRuntimeOptions {
   onEvent: (event: RuntimeEvent) => void;
   /** bot-core 定义的 Durable 任务（Routine 等），按名字供 createBackgroundTask 使用 */
   taskDefs?: Record<string, unknown>;
-  onProviderLogin?: (
-    providerId: string,
-    loginState: ProviderLoginState,
-    extra?: { authUrl?: string; instructions?: string },
-  ) => void;
   /** Bot 主会话 run 失败时回调（runtime 内部同时负责兜底写系统状态消息） */
   onRunFailure?: (failure: { reason: string; detail?: string; conversationId: string }) => void;
   /** bot-core 注入的 Worker 通知队列入口；未提供时使用 runtime 直提交流程。 */
@@ -155,15 +147,10 @@ export interface BotRuntime {
   close(): Promise<void>;
 
   // ---- 供应商与模型 ----
-  /** 定义中 provider 变化后重建 pi-ai providers；OAuth 进行中的 provider 保留运行态 */
+  /** 定义中 provider 变化后重建 pi-ai providers */
   updateProviders(providers: RuntimeProviderInput[]): void;
   hasUsableCredential(providerId: string): boolean;
-  getLoginState(providerId: string): ProviderLoginState;
   fetchProviderModels(providerId: string): Promise<Array<{ id: string; name?: string }>>;
-  startProviderLogin(providerId: string): Promise<{ loginState: ProviderLoginState; authUrl?: string; instructions?: string }>;
-  finishProviderLogin(providerId: string, code?: string): Promise<{ loginState: ProviderLoginState }>;
-  cancelProviderLogin(providerId: string): Promise<void>;
-  logoutProvider(providerId: string): Promise<void>;
 
   // ---- Bot 主会话 ----
   /** 设置 Bot 主会话使用的模型与思考等级；模型来自 Bot 定义中的 modelRef（"model:<modelId>" 或 ""） */

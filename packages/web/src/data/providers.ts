@@ -13,7 +13,7 @@ export const providerPresets: ProviderPreset[] = [
     name: "Anthropic",
     api: "anthropic-messages",
     baseUrl: "https://api.anthropic.com",
-    auth: ["api_key", "oauth"],
+    auth: ["api_key"],
     models: [
       {
         name: "Claude Sonnet 4.5",
@@ -34,7 +34,7 @@ export const providerPresets: ProviderPreset[] = [
     name: "OpenAI",
     api: "openai-completions",
     baseUrl: "https://api.openai.com/v1",
-    auth: ["api_key", "oauth"],
+    auth: ["api_key"],
     models: [
       {
         name: "GPT-5",
@@ -55,7 +55,7 @@ export const providerPresets: ProviderPreset[] = [
     name: "Google",
     api: "google-generative-ai",
     baseUrl: "https://generativelanguage.googleapis.com",
-    auth: ["api_key", "oauth"],
+    auth: ["api_key"],
     models: [
       {
         name: "Gemini 2.5 Pro",

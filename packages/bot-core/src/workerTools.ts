@@ -79,7 +79,7 @@ function configTools(host: CoreHost, botId: string): ToolRegistration[] {
             api: str(),
             baseUrl: str(),
             headers: opt(arr(obj({ name: str(), value: str() }))),
-            authMethod: opt(oneOf(["api_key", "oauth", "none"] as const)),
+            authMethod: opt(oneOf(["api_key", "none"] as const)),
             apiKey: opt(str()),
           }),
         ),

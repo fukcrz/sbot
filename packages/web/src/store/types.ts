@@ -226,10 +226,6 @@ export interface AppState {
     method: ProviderAuthMethod,
   ) => Promise<void>;
   setProviderApiKey: (providerId: string, apiKey: string) => Promise<boolean>;
-  startProviderLogin: (providerId: string) => Promise<void>;
-  finishProviderLogin: (providerId: string, code?: string) => Promise<void>;
-  cancelProviderLogin: (providerId: string) => Promise<void>;
-  logoutProvider: (providerId: string) => Promise<void>;
   saveProviderModel: (
     providerId: string,
     modelId: string | undefined,

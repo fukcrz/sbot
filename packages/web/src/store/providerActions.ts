@@ -1,33 +1,12 @@
 import type { ProviderAuthMethod, ProviderView } from "../types";
 import type { ModelFields, ProviderDraft, ProviderEditFields } from "./types";
-import type { BotEnv, LoginAction } from "./botContext";
+import type { BotEnv } from "./botContext";
 import { findBot, mergeSummary, removeProviderFromBot, serverRef } from "./helpers";
 import * as api from "../api/client";
 
-/** 供应商、模型与登录流程（全部作用于当前选中的 Bot） */
+/** 供应商与模型（全部作用于当前选中的 Bot） */
 export function createProviderActions(env: BotEnv) {
-  const { set, fail, ctx, replaceProvider, applyLoginResult } = env;
-
-  const runLoginAction = async (
-    providerId: string,
-    action: LoginAction,
-    body?: { code?: string },
-  ) => {
-    const c = ctx();
-    if (!c) return;
-    try {
-      const result = await api.providerLogin(
-        serverRef(c.server),
-        c.bot.id,
-        providerId,
-        action,
-        body,
-      );
-      applyLoginResult(c.serverId, c.bot.id, providerId, action, result);
-    } catch (error) {
-      fail(error);
-    }
-  };
+  const { set, fail, ctx, replaceProvider } = env;
 
   return {
     saveProvider: async (fields: ProviderDraft): Promise<ProviderView | undefined> => {
@@ -97,10 +76,6 @@ export function createProviderActions(env: BotEnv) {
           method,
         );
         replaceProvider(c.serverId, c.bot.id, provider);
-        set((s) => {
-          const bot = findBot(s, c.serverId, c.bot.id);
-          if (bot?.loginHints) delete bot.loginHints[providerId];
-        });
       } catch (error) {
         fail(error);
       }
@@ -123,15 +98,6 @@ export function createProviderActions(env: BotEnv) {
         return false;
       }
     },
-
-    startProviderLogin: (providerId: string) => runLoginAction(providerId, "start"),
-
-    finishProviderLogin: (providerId: string, code?: string) =>
-      runLoginAction(providerId, "finish", code?.trim() ? { code: code.trim() } : undefined),
-
-    cancelProviderLogin: (providerId: string) => runLoginAction(providerId, "cancel"),
-
-    logoutProvider: (providerId: string) => runLoginAction(providerId, "logout"),
 
     saveProviderModel: async (
       providerId: string,

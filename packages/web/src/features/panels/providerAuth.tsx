@@ -13,7 +13,7 @@ export const presetOptions: SelectOption[] = [
 ];
 
 export const authName = (method: ProviderAuthMethod) =>
-  method === "oauth" ? "账号登录" : method === "none" ? "无需认证" : "API Key";
+  method === "none" ? "无需认证" : "API Key";
 
 export const authOptions = (auth: ProviderAuthMethod[]): SelectOption[] =>
   auth.map((method) => [method, authName(method)]);
@@ -21,15 +21,9 @@ export const authOptions = (auth: ProviderAuthMethod[]): SelectOption[] =>
 export const authLabel = (provider: ProviderView) =>
   provider.authMethod === "none"
     ? "无需认证"
-    : provider.authMethod === "oauth"
-      ? provider.loginState === "connected"
-        ? "已登录"
-        : provider.loginState === "waiting"
-          ? "等待授权"
-          : "未登录"
-      : provider.hasApiKey
-        ? "API Key 已配置"
-        : "API Key 未配置";
+    : provider.hasApiKey
+      ? "API Key 已配置"
+      : "API Key 未配置";
 
 export function HeadersEditor({
   headers,
