@@ -18,7 +18,7 @@ export function ChatView() {
     !messages.some((m) => m.streaming) &&
     !(lastMessage && lastMessage.role === "bot");
   const { logRef, onScroll, follow, atBottom, hasNew, scrollToBottom } =
-    useChatScroll(bot, messages, lastMessage);
+    useChatScroll(bot, messages, lastMessage, waiting);
   const returnToLatest = useAppStore((s) => s.returnToLatest);
   const dragActive = useFileIntake(bot);
   const backToLatest = () => {

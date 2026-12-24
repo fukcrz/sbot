@@ -25,6 +25,7 @@ export function useChatScroll(
   bot: Bot | null,
   messages: MessageView[],
   lastMessage: MessageView | undefined,
+  waiting: boolean,
 ): {
   logRef: RefObject<HTMLDivElement | null>;
   onScroll: (e: UIEvent<HTMLDivElement>) => void;
@@ -180,7 +181,7 @@ export function useChatScroll(
     loadOlder();
   }, [messages, bot?.messagesLoaded, bot?.hasMore, bot?.loadingMore, bot?.id]);
 
-  // Bot 起跑时先只出头像（空文本的流式占位），这一帧不追底部；占位开始出字才滚动
+  // Bot 还没出字时的占位（只出头像 / 等待气泡）也要贴底，否则新占位行会落在输入框后面
   const avatarOnly =
     !!lastMessage &&
     lastMessage.role === "bot" &&
@@ -188,9 +189,9 @@ export function useChatScroll(
     !lastMessage.text;
   useEffect(() => {
     const log = logRef.current;
-    if (log && nearBottom.current && !avatarOnly && !smooth.current)
+    if (log && nearBottom.current && !smooth.current)
       log.scrollTop = log.scrollHeight;
-  }, [messages, avatarOnly]);
+  }, [messages, waiting]);
 
   // 用户上滚着（或正在平滑回底）时，消息/流式内容一变就点起小圆点
   useEffect(() => {
