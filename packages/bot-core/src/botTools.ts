@@ -121,7 +121,7 @@ function workerCreate(host: CoreHost, botId: string): ToolRegistration {
   return defineTool({
     name: "worker_create",
     description:
-      "创建并启动一个 Worker 执行任务。title 为简短标题，task 为首条任务消息，cwd 为工作目录（绝对路径，缺省为 Bot 目录），model 用『供应商/模型』，thinking 缺省 low。",
+      "创建并启动一个新 Worker 执行任务；只在没有合适的现有会话（同项目、同事项、授权一致）、需要隔离或独立审查时才新建，同域后续优先用 worker_send 续已有 Worker。title 写 项目/域/职责（如 sbot/调度/队列），不把日期或轮次当主键；task 为首条任务消息；cwd 为工作目录（绝对路径，缺省为 Bot 目录）；model 用『供应商/模型』，缺省沿用主模型；thinking 缺省 low。",
     parameters: obj({
       title: str(),
       task: str(),
@@ -297,7 +297,7 @@ function workerTools(host: CoreHost, botId: string): ToolRegistration[] {
     workerCreate(host, botId),
     defineTool({
       name: "worker_list",
-      description: "列出近期 Worker（可按状态或标题关键字过滤）。",
+      description: "列出同 Bot 的 Worker（可按标题关键字或状态过滤），含已完成与空闲，带状态、模型、进度与协作备注。忘了 workerId 时按任务域或标题关键字搜，不要只筛 idle。",
       parameters: obj({ status: opt(str()), query: opt(str()), limit: opt(num()) }),
       execute: async (args) => {
         try {
@@ -316,7 +316,7 @@ function workerTools(host: CoreHost, botId: string): ToolRegistration[] {
     }),
     defineTool({
       name: "worker_status",
-      description: "查看某个 Worker 的状态、当前模型与进度。需要审查其产出时，把 workerId 交给新 Worker 使用 session_list 与 session_read 读取当前 Bot 的会话记录。",
+      description: "查看某个 Worker 的状态、当前模型与进度。优先看它自报的产物与证据；需要独立审查时才另派 Worker，把 workerId 交给它用 session_list 与 session_read 读会话记录。",
       parameters: obj({ workerId: str() }),
       execute: async (args) => {
         try {
@@ -330,7 +330,7 @@ function workerTools(host: CoreHost, botId: string): ToolRegistration[] {
     defineTool({
       name: "worker_send",
       description:
-        "给已有 Worker 发消息：分配任务、补充信息、调整要求或让它继续执行。Worker 正在执行时会在当前工具轮结束后收到并加入当前执行，原任务与已完成的进度保留，消息里写清补充或改动的内容。可用 model/thinking 同时换该 Worker 的模型与思考等级（model 用『供应商/模型』，原会话上下文保留，从下一次请求生效）；Worker 因模型服务不可用失败（model_error / no_model）时就换模型续跑原会话，不必重派新 Worker。",
+        "给已有 Worker 发消息：已完成也可续派（同域后续优先用它，只说变化量）、补充信息、调整要求或让它继续执行。Worker 正在执行时会在当前工具轮结束后收到并加入当前执行，原任务与已完成的进度保留，消息里写清补充或改动的内容；Worker 正在等 Bot 答复（ask_bot）时只作回答。可用 model/thinking 同时换该 Worker 的模型与思考等级（model 用『供应商/模型』，原会话上下文保留，从下一次请求生效）；Worker 因模型服务不可用失败（model_error / no_model）时就换模型续跑原会话，不必重派新 Worker。",
       parameters: obj({ workerId: str(), message: str(), model: opt(str()), thinking: opt(str()) }),
       execute: async (args) => {
         try {
