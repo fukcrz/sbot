@@ -29,10 +29,12 @@ const CANDIDATE_FILE = "memory-candidates.json";
 const MAX_PER_COMPACTION = 3;
 const MAX_CANDIDATES = 30;
 const MAX_CANDIDATE_TEXT = 160;
-const MAX_QUOTE = 80;
 const RECOVERY_CARD_MAX_CHARS = 1000;
-/** 明确的记忆线索：命中只列候选，写入需用户确认或 Bot 在正常轮次按授权直接写 */
-const MEMORY_CUE = /记住|记得|以后都|以后别|以后不再|以后不要|改成|改为|不再|不要再|别再|始终|一律|永远/;
+/**
+ * 记忆线索（只收明确写给 Bot 的长期记忆指令或稳定规则）：
+ * 不含裸「记得」：「我记得…」是用户自己在回忆，「记得做 X」是一次性待办提醒，都不是长期记忆。
+ */
+const CUE_DIRECTIVE = /记住|以后都|以后别|以后不再|以后不要|不再|别再|改为|改成|一律/;
 
 interface CandidateFile {
   candidates: MemoryCandidateView[];
@@ -48,17 +50,53 @@ function truncate(text: string, max: number): string {
   return text.length > max ? `${text.slice(0, max)}…` : text;
 }
 
-/** 用户原话里带记忆线索的句子（按句切，去重，截断） */
-function memoryCueSentences(text: string): string[] {
+// 用负向后行排除「帮我记住/替我记住/给我记住」（里面有「我记住」子串但不是用户自述）
+const FIRST_PERSON_MEMORY = /(?<!帮)(?<!替)(?<!给)我(?:才)?记住|我记得/;
+const FIRST_PERSON_HABIT = /^我(?:以后|今后|平常|平时)/;
+/** 敏感凭据关键词（不含裸 token，避免误伤上下文 token 用量讨论） */
+const SECRET_KEYWORD =
+  /密码|口令|密钥|私钥|验证码|密保|账号密码|api[\s_-]?key|password|passphrase|passwd|secret|access[\s_-]?token|refresh[\s_-]?token|private[\s_-]?key|bearer|cookie|credential/i;
+/** 凭据形态：常见密钥前缀、token=赋值、连续 6 位以上数字（PIN/密码/证件号/手机号） */
+const SECRET_PATTERN =
+  /-----BEGIN [A-Z ]*PRIVATE KEY-----|\bsk-[A-Za-z0-9_-]{8,}\b|\bAKIA[0-9A-Z]{12,}\b|\bgh[pousr]_[A-Za-z0-9]{16,}\b|\btoken\s*[:：=]\s*\S+|\d{6,}/i;
+
+export function containsSensitiveMemory(text: string): boolean {
+  const value = String(text ?? "");
+  return SECRET_KEYWORD.test(value) || SECRET_PATTERN.test(value);
+}
+
+/** 用户原话里带明确记忆线索的句子（去掉引用块/代码块行，排除第一人称回忆、一次性提醒与凭据） */
+export function extractMemoryCueSentences(text: string): string[] {
   const out: string[] = [];
-  for (const part of text.split(/[。！？!?\n；;]/)) {
+  let inFence = false;
+  const sourceLines: string[] = [];
+  for (const rawLine of String(text ?? "").split(/\r?\n/)) {
+    const trimmed = rawLine.trim();
+    if (trimmed.startsWith("```")) {
+      inFence = !inFence;
+      continue;
+    }
+    if (inFence || trimmed.startsWith(">")) continue;
+    sourceLines.push(rawLine);
+  }
+  for (const part of sourceLines.join("\n").split(/[。！？!?\n；;]/)) {
     const sentence = normalizeFact(part);
-    if (sentence.length < 4 || !MEMORY_CUE.test(sentence)) continue;
+    if (sentence.length < 4 || sentence.length > MAX_CANDIDATE_TEXT * 2) continue;
+    if (containsSensitiveMemory(sentence)) continue;
+    if (FIRST_PERSON_MEMORY.test(sentence) || FIRST_PERSON_HABIT.test(sentence)) continue;
+    if (!CUE_DIRECTIVE.test(sentence)) continue;
+    if (/他说|她说|文档说|原文说|写着/.test(sentence) && /记住/.test(sentence)) continue;
     const clipped = truncate(sentence, MAX_CANDIDATE_TEXT);
     if (!out.includes(clipped)) out.push(clipped);
     if (out.length >= MAX_PER_COMPACTION) break;
   }
   return out;
+}
+
+/** 历史已入库候选在展示/写入前的二次过滤：敏感或已不再符合线索规则的老误报不展示、不可写入 */
+export function isBlockedMemoryCandidate(candidate: Pick<MemoryCandidateView, "text">): boolean {
+  if (containsSensitiveMemory(candidate.text)) return true;
+  return extractMemoryCueSentences(candidate.text).length === 0;
 }
 
 export function createCompaction(core: Core) {
@@ -100,8 +138,12 @@ export function createCompaction(core: Core) {
   };
 
   const memoryOverview = (botId: string): { pending: number; candidates: MemoryCandidateView[] } => {
-    const pending = readCandidates(botId).candidates.filter((item) => item.status === "pending");
-    return { pending: pending.length, candidates: pending.slice(0, 20) };
+    // 只过滤返回视图，不改写磁盘上的候选文件（不动用户已有真实数据）
+    const pending = readCandidates(botId)
+      .candidates.filter((item) => item.status === "pending" && !isBlockedMemoryCandidate(item))
+      // 对外只给候选事实本身，不带周边原文片段（避免旧候选的 sourceQuote 或邻句夹带敏感上下文）
+      .map(({ sourceQuote: _quote, ...rest }) => rest);
+    return { pending: pending.length, candidates: pending };
   };
 
   /** 候选确认时目标文件已被别人改过：比对生成时的内容指纹 */
@@ -195,7 +237,7 @@ export function createCompaction(core: Core) {
           if (!message || message.from !== "user" || message.wake) continue;
           const text = message.text.trim();
           if (text === "") continue;
-          for (const sentence of memoryCueSentences(text)) {
+          for (const sentence of extractMemoryCueSentences(text)) {
             const key = `${messageId}|${normalizeFact(sentence)}`;
             if (sources.has(key) || facts.has(normalizeFact(sentence))) continue;
             revision ??= currentRevision(botId, "MEMORY.md");
@@ -203,7 +245,7 @@ export function createCompaction(core: Core) {
               id: `mc_${sha1(key).slice(0, 12)}`,
               text: sentence,
               sourceMessageId: messageId,
-              sourceQuote: truncate(normalizeFact(text), MAX_QUOTE),
+              // 不存原消息周边原文片段，避免邻句中的密码/凭据进入候选记录
               createdAt: new Date().toISOString(),
               status: "pending",
               baseRevision: revision,
@@ -308,6 +350,12 @@ export function createCompaction(core: Core) {
         saveCandidates(botId, state);
         await refreshStatus(botId);
         return core.getCompactionStatus(botId);
+      }
+      if (isBlockedMemoryCandidate(candidate)) {
+        throw badRequest("该候选包含敏感信息或不是明确的长期记忆，不能写入", "memory_candidate_blocked");
+      }
+      if (typeof input.content === "string" && containsSensitiveMemory(input.content)) {
+        throw badRequest("记忆内容包含密码、密钥或凭据，不能写入长期记忆", "memory_candidate_sensitive");
       }
       const name = core.validateMemoryName((input.name ?? "MEMORY.md").trim() || "MEMORY.md");
       if (name === "继承.md") throw badRequest("继承约定由 Bot 自己在 memory/继承.md 维护，不接受压缩候选写入", "invalid_memory_target");

@@ -202,7 +202,7 @@ function memoryTools(host: CoreHost, botId: string): ToolRegistration[] {
     }),
     defineTool({
       name: "memory_write",
-      description: "原子写入或改名后写入长期记忆 Markdown 文件；只接受相对 .md 路径。",
+      description: "原子写入或改名后写入长期记忆 Markdown 文件；只接受相对 .md 路径。不要写入密码、口令、密钥、Token 等敏感凭据。",
       parameters: obj({ name: str(), content: str(), oldName: opt(str()) }),
       execute: async (args) => run(() => host.saveMemory(botId, {
         name: args.name.trim(),
