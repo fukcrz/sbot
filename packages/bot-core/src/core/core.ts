@@ -27,6 +27,7 @@ interface CoreState {
   handles: Map<string, BotHandle>;
   lastMessages: Map<string, BotSummary["lastMessage"]>;
   lock: Promise<void>;
+  routineLock: Promise<void>;
   serverId: string;
   started: boolean;
   dataDirLock: DataDirLock | null;
@@ -40,6 +41,7 @@ export function createCore(options: SbotServiceOptions): Core {
     handles: new Map(),
     lastMessages: new Map(),
     lock: Promise.resolve(),
+    routineLock: Promise.resolve(),
     serverId: "",
     started: false,
     dataDirLock: null,
@@ -50,6 +52,15 @@ export function createCore(options: SbotServiceOptions): Core {
   core.withDefsLock = <T>(fn: () => Promise<T>): Promise<T> => {
     const run = core.lock.then(fn, fn);
     core.lock = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
+  };
+  // Routine 串行化：定义写入与任务调度共用；调度需等待运行时任务终结，不能与定义锁共用
+  core.withRoutineLock = <T>(fn: () => Promise<T>): Promise<T> => {
+    const run = core.routineLock.then(fn, fn);
+    core.routineLock = run.then(
       () => undefined,
       () => undefined,
     );

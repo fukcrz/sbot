@@ -20,6 +20,8 @@ export type SchedulerPriority = keyof typeof SCHEDULER_PRIORITY;
 export interface TaskHost {
   readBot(botId: string): StoredBot;
   saveBot(botId: string, bot: StoredBot): void;
+  /** 串行地重读 bot.json，只合并该 Routine 的调度字段；Routine 已删除时返回 false */
+  saveRoutineProgress(botId: string, routineId: string, patch: RoutineProgressPatch): Promise<boolean>;
   runtimeOf(botId: string): BotRuntime;
   emitRoutines(botId: string): void;
   appendMatterEvent(botId: string, input: { id: string; type: string; source: string; priority: SchedulerPriority }): Promise<import("@sbot/protocol").MatterEvent>;
@@ -30,6 +32,9 @@ export interface TaskHost {
 export interface RoutineTaskInput {
   routineId: string;
 }
+
+/** 任务推进 Routine 调度字段的补丁；nextRun 传 null 表示清除 */
+export type RoutineProgressPatch = { lastRun?: string; nextRun?: string | null; enabled?: boolean };
 
 export type RoutineTaskState = { phase: "schedule" } | { phase: "fire"; at: number };
 
@@ -84,7 +89,7 @@ export function createRoutineTask(host: TaskHost, botId: string) {
           await finishAborted(rt, ctx, "routine 已停用或删除");
           return;
         }
-        const { bot, routine } = found;
+        const { routine } = found;
         const now = rt.now();
         let next = routine.nextRun ? Date.parse(routine.nextRun) : Number.NaN;
         if (!Number.isFinite(next) || next <= now) {
@@ -96,8 +101,11 @@ export function createRoutineTask(host: TaskHost, botId: string) {
             return;
           }
           next = computed;
-          routine.nextRun = new Date(next).toISOString();
-          host.saveBot(botId, bot);
+          const saved = await host.saveRoutineProgress(botId, routine.id, { nextRun: new Date(next).toISOString() });
+          if (!saved) {
+            await finishAborted(rt, ctx, "routine 已停用或删除");
+            return;
+          }
           host.emitRoutines(botId);
         }
         await rt.sleepUntil(next, { phase: "fire", at: next }, ctx);
@@ -108,7 +116,7 @@ export function createRoutineTask(host: TaskHost, botId: string) {
           await finishAborted(rt, ctx, "routine 已停用或删除");
           return;
         }
-        const { bot, routine } = found;
+        const { routine } = found;
         let parsed: ReturnType<typeof parseSchedule>;
         try {
           parsed = parseSchedule(routine.schedule);
@@ -126,17 +134,22 @@ export function createRoutineTask(host: TaskHost, botId: string) {
           type: "routine",
         });
         const nowMs = rt.now();
-        routine.lastRun = new Date(nowMs).toISOString();
+        const patch: RoutineProgressPatch = { lastRun: new Date(nowMs).toISOString() };
         let nextAt: number | undefined;
         if (parsed.kind === "once") {
           // 一次性 Routine 到点即完成：清除下次时间并停用（保留记录供查看 lastRun）
-          routine.nextRun = undefined;
-          routine.enabled = false;
+          patch.nextRun = null;
+          patch.enabled = false;
         } else {
           nextAt = nextOccurrence(parsed, nowMs);
-          routine.nextRun = new Date(nextAt).toISOString();
+          patch.nextRun = new Date(nextAt).toISOString();
         }
-        host.saveBot(botId, bot);
+        // 推进定时器状态前重读 bot.json，只合并该 Routine 的字段，不覆盖重载/建任务期间写入的 routineTasks 等
+        const saved = await host.saveRoutineProgress(botId, routine.id, patch);
+        if (!saved) {
+          await finishAborted(rt, ctx, "routine 已停用或删除");
+          return;
+        }
         host.emitRoutines(botId);
         if (parsed.kind === "once" || nextAt === undefined) {
           await rt.commit(() => ({ status: "terminal", outcome: { status: "completed", result: { done: true } } }), ctx);

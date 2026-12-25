@@ -39,7 +39,7 @@ import { createCore } from "./core/core.ts";
 import type { StoredBot } from "./botData.ts";
 import type { ConfigUpdatePatch, CoreHost, DefinitionScope } from "./host.ts";
 import type { RegisterDirectoryRequest, RegisterFileRequest, SbotService, SbotServiceOptions, UploadFileInput } from "./service.ts";
-import type { TaskHost } from "./tasks.ts";
+import type { RoutineProgressPatch, TaskHost } from "./tasks.ts";
 
 export class BotCoreService implements SbotService, CoreHost, TaskHost {
   private readonly core: Core;
@@ -380,5 +380,9 @@ export class BotCoreService implements SbotService, CoreHost, TaskHost {
 
   saveBot(botId: string, bot: StoredBot): void {
     this.core.saveBot(botId, bot);
+  }
+
+  saveRoutineProgress(botId: string, routineId: string, patch: RoutineProgressPatch): Promise<boolean> {
+    return this.core.saveRoutineProgress(botId, routineId, patch);
   }
 }

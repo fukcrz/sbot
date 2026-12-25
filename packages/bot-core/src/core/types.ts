@@ -43,6 +43,7 @@ import type { EventBus } from "../eventBus.ts";
 import type { ConfigUpdatePatch, DefinitionScope, SchedulableModelView } from "../host.ts";
 import type { DataDirLock } from "../lock.ts";
 import type { SchedulerPayload } from "./messages.ts";
+import type { RoutineProgressPatch } from "../tasks.ts";
 import type { RegisterDirectoryRequest, RegisterFileRequest, UploadFileInput } from "../service.ts";
 
 export interface BotHandle {
@@ -59,10 +60,13 @@ export interface Core {
   handles: Map<string, BotHandle>;
   lastMessages: Map<string, BotSummary["lastMessage"]>;
   lock: Promise<void>;
+  routineLock: Promise<void>;
   serverId: string;
   started: boolean;
   dataDirLock: DataDirLock | null;
   withDefsLock<T>(fn: () => Promise<T>): Promise<T>;
+  /** Routine 定义变更与后台任务调度的串行队列；与 withDefsLock 并列，持有期间不得再以 withDefsLock 做异步等待 */
+  withRoutineLock<T>(fn: () => Promise<T>): Promise<T>;
 
   start(): Promise<void>;
   initIdentity(): void;
@@ -180,7 +184,8 @@ export interface Core {
   deleteProviderModel(botId: string, providerId: string, modelId: string): Promise<ProviderView>;
   setBotModel(botId: string, input: { modelRef?: string; thinking?: ThinkingLevel }): Promise<BotSummary>;
   requireRoutine(bot: StoredBot, routineId: string): StoredRoutine;
-  scheduleRoutineTaskUnlocked(botId: string, routineId: string, bot: StoredBot, abortExisting: boolean): Promise<void>;
+  scheduleRoutineTaskUnlocked(botId: string, routineId: string, abortExisting: boolean): Promise<void>;
+  saveRoutineProgress(botId: string, routineId: string, patch: RoutineProgressPatch): Promise<boolean>;
   ensureSchedules(botId: string): Promise<void>;
   submitStartupCheck(botId: string): Promise<void>;
   createRoutine(botId: string, input: { name: string; schedule: string; prompt: string; enabled?: boolean }): Promise<RoutineView>;

@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import type { RoutineView } from "@sbot/protocol";
 import { writeBotJson, type StoredBot, type StoredRoutine } from "../botData.ts";
 import { computeNextRun, parseSchedule } from "../schedule.ts";
-import { ROUTINE_TASK_NAME, type SchedulerPriority } from "../tasks.ts";
+import { ROUTINE_TASK_NAME, type RoutineProgressPatch, type SchedulerPriority } from "../tasks.ts";
 import { encodeSchedulerPayload } from "./messages.ts";
 import { badRequest, errMessage, logJson, newId, notFound } from "../util.ts";
 import type { Core } from "./types.ts";
@@ -26,9 +26,25 @@ export function createRoutines(core: Core) {
       return routine;
     },
 
-    async scheduleRoutineTaskUnlocked(botId: string, routineId: string, bot: StoredBot, abortExisting: boolean): Promise<void> {
+    /** 只在 withDefsLock 内同步调用：重读 bot.json，只合并该 Routine 的调度字段，不写整份旧快照 */
+    async saveRoutineProgress(botId: string, routineId: string, patch: RoutineProgressPatch): Promise<boolean> {
+      return core.withDefsLock(async () => {
+        const bot = core.readBot(botId);
+        const routine = bot.routines.find((item) => item.id === routineId);
+        if (!routine) return false;
+        if (patch.lastRun !== undefined) routine.lastRun = patch.lastRun;
+        if (patch.nextRun !== undefined) routine.nextRun = patch.nextRun === null ? undefined : patch.nextRun;
+        if (patch.enabled !== undefined) routine.enabled = patch.enabled;
+        writeBotJson(core.botDirOf(botId), bot);
+        return true;
+      });
+    },
+
+    /** 调用方必须已持有 withRoutineLock（或启动流程中仅此一处调度）；等待运行时任务终结的 await 不得放在 withDefsLock 内 */
+    async scheduleRoutineTaskUnlocked(botId: string, routineId: string, abortExisting: boolean): Promise<void> {
       const handle = core.handles.get(botId);
       if (!handle) return;
+      const bot = core.readBot(botId);
       const routine = bot.routines.find((item) => item.id === routineId);
       const previousTaskId = bot.routineTasks[routineId];
       if (previousTaskId && (abortExisting || !routine || !routine.enabled)) {
@@ -39,30 +55,55 @@ export function createRoutines(core: Core) {
         }
       }
       if (!routine || !routine.enabled) {
-        if (bot.routineTasks[routineId] !== undefined) {
-          delete bot.routineTasks[routineId];
-          writeBotJson(core.botDirOf(botId), bot);
-        }
+        await core.withDefsLock(async () => {
+          const fresh = core.readBot(botId);
+          const current = fresh.routines.find((item) => item.id === routineId);
+          if ((!current || !current.enabled) && fresh.routineTasks[routineId] !== undefined) {
+            delete fresh.routineTasks[routineId];
+            writeBotJson(core.botDirOf(botId), fresh);
+          }
+        });
         return;
       }
+      let taskId: string;
       try {
-        const { taskId } = await handle.runtime.createBackgroundTask({
+        ({ taskId } = await handle.runtime.createBackgroundTask({
           taskName: ROUTINE_TASK_NAME,
           input: { routineId },
           key: `routine:${routineId}`,
-        });
-        bot.routineTasks[routineId] = taskId;
-        writeBotJson(core.botDirOf(botId), bot);
+        }));
       } catch (error) {
         logJson("error", "core.schedule_routine_failed", { botId, routineId, error: errMessage(error) });
+        return;
+      }
+      const kept = await core.withDefsLock(async () => {
+        const fresh = core.readBot(botId);
+        const current = fresh.routines.find((item) => item.id === routineId);
+        if (!current || !current.enabled) {
+          if (fresh.routineTasks[routineId] !== undefined) {
+            delete fresh.routineTasks[routineId];
+            writeBotJson(core.botDirOf(botId), fresh);
+          }
+          return false;
+        }
+        fresh.routineTasks[routineId] = taskId;
+        writeBotJson(core.botDirOf(botId), fresh);
+        return true;
+      });
+      if (!kept) {
+        try {
+          await handle.runtime.abortTask(taskId);
+        } catch (error) {
+          logJson("warn", "core.abort_routine_task_failed", { botId, routineId, taskId, error: errMessage(error) });
+        }
       }
     },
 
     async ensureSchedules(botId: string): Promise<void> {
-      await core.withDefsLock(async () => {
+      await core.withRoutineLock(async () => {
         const bot = core.readBot(botId);
         for (const routine of bot.routines) {
-          await core.scheduleRoutineTaskUnlocked(botId, routine.id, bot, false);
+          await core.scheduleRoutineTaskUnlocked(botId, routine.id, false);
         }
       });
     },
@@ -119,87 +160,94 @@ export function createRoutines(core: Core) {
     },
 
     async createRoutine(botId: string, input: { name: string; schedule: string; prompt: string; enabled?: boolean }): Promise<RoutineView> {
-      return core.withDefsLock(async () => {
-        const name = (input.name ?? "").trim();
-        const schedule = (input.schedule ?? "").trim();
-        const prompt = (input.prompt ?? "").trim();
-        if (name === "") throw badRequest("Routine 名称不能为空");
-        if (prompt === "") throw badRequest("Routine 内容不能为空");
-        if (schedule === "") throw badRequest("定时表达不能为空");
-        let next: { at: number; kind: "once" | "recurring" };
-        try {
-          next = computeNextRun(schedule, Date.now());
-        } catch (error) {
-          throw badRequest(errMessage(error), "invalid_schedule");
-        }
-        if (next.kind === "once" && next.at <= Date.now()) throw badRequest("一次性时间必须在将来", "invalid_schedule");
-        const bot = core.readBot(botId);
-        const routine: StoredRoutine = {
-          id: newId("rt_"),
-          name,
-          schedule,
-          prompt,
-          enabled: input.enabled !== false,
-          nextRun: input.enabled === false ? undefined : new Date(next.at).toISOString(),
-        };
-        bot.routines.push(routine);
-        writeBotJson(core.botDirOf(botId), bot);
-        await core.scheduleRoutineTaskUnlocked(botId, routine.id, bot, false);
+      return core.withRoutineLock(async () => {
+        const routine = await core.withDefsLock(async () => {
+          const name = (input.name ?? "").trim();
+          const schedule = (input.schedule ?? "").trim();
+          const prompt = (input.prompt ?? "").trim();
+          if (name === "") throw badRequest("Routine 名称不能为空");
+          if (prompt === "") throw badRequest("Routine 内容不能为空");
+          if (schedule === "") throw badRequest("定时表达不能为空");
+          let next: { at: number; kind: "once" | "recurring" };
+          try {
+            next = computeNextRun(schedule, Date.now());
+          } catch (error) {
+            throw badRequest(errMessage(error), "invalid_schedule");
+          }
+          if (next.kind === "once" && next.at <= Date.now()) throw badRequest("一次性时间必须在将来", "invalid_schedule");
+          const bot = core.readBot(botId);
+          const created: StoredRoutine = {
+            id: newId("rt_"),
+            name,
+            schedule,
+            prompt,
+            enabled: input.enabled !== false,
+            nextRun: input.enabled === false ? undefined : new Date(next.at).toISOString(),
+          };
+          bot.routines.push(created);
+          writeBotJson(core.botDirOf(botId), bot);
+          return created;
+        });
+        await core.scheduleRoutineTaskUnlocked(botId, routine.id, false);
         core.emitRoutines(botId);
         core.emitBotUpdated(botId);
-        return core.routineViews(bot).find((item) => item.id === routine.id) as RoutineView;
+        return core.routineViews(core.readBot(botId)).find((item) => item.id === routine.id) as RoutineView;
       });
     },
 
     async updateRoutine(botId: string, id: string, patch: { name?: string; schedule?: string; prompt?: string; enabled?: boolean }): Promise<RoutineView> {
-      return core.withDefsLock(async () => {
-        const bot = core.readBot(botId);
-        const routine = core.requireRoutine(bot, id);
-        if (patch.name !== undefined) {
-          if (patch.name.trim() === "") throw badRequest("Routine 名称不能为空");
-          routine.name = patch.name.trim();
-        }
-        if (patch.prompt !== undefined) {
-          if (patch.prompt.trim() === "") throw badRequest("Routine 内容不能为空");
-          routine.prompt = patch.prompt.trim();
-        }
-        const scheduleChanged = patch.schedule !== undefined && patch.schedule.trim() !== routine.schedule;
-        if (patch.schedule !== undefined) {
-          const schedule = patch.schedule.trim();
-          if (schedule === "") throw badRequest("定时表达不能为空");
-          try {
-            parseSchedule(schedule);
-          } catch (error) {
-            throw badRequest(errMessage(error), "invalid_schedule");
+      return core.withRoutineLock(async () => {
+        const reschedule = await core.withDefsLock(async () => {
+          const bot = core.readBot(botId);
+          const routine = core.requireRoutine(bot, id);
+          if (patch.name !== undefined) {
+            if (patch.name.trim() === "") throw badRequest("Routine 名称不能为空");
+            routine.name = patch.name.trim();
           }
-          routine.schedule = schedule;
-        }
-        const enabledBefore = routine.enabled;
-        if (patch.enabled !== undefined) routine.enabled = patch.enabled;
-        const enabledChanged = enabledBefore !== routine.enabled;
-        if (routine.enabled && (scheduleChanged || enabledChanged || !routine.nextRun)) {
-          const next = computeNextRun(routine.schedule, Date.now());
-          routine.nextRun = new Date(next.at).toISOString();
-        }
-        if (!routine.enabled) routine.nextRun = undefined;
-        writeBotJson(core.botDirOf(botId), bot);
-        if (scheduleChanged || enabledChanged) {
-          await core.scheduleRoutineTaskUnlocked(botId, routine.id, bot, true);
-        }
+          if (patch.prompt !== undefined) {
+            if (patch.prompt.trim() === "") throw badRequest("Routine 内容不能为空");
+            routine.prompt = patch.prompt.trim();
+          }
+          const scheduleChanged = patch.schedule !== undefined && patch.schedule.trim() !== routine.schedule;
+          if (patch.schedule !== undefined) {
+            const schedule = patch.schedule.trim();
+            if (schedule === "") throw badRequest("定时表达不能为空");
+            try {
+              parseSchedule(schedule);
+            } catch (error) {
+              throw badRequest(errMessage(error), "invalid_schedule");
+            }
+            routine.schedule = schedule;
+          }
+          const enabledBefore = routine.enabled;
+          if (patch.enabled !== undefined) routine.enabled = patch.enabled;
+          const enabledChanged = enabledBefore !== routine.enabled;
+          if (routine.enabled && (scheduleChanged || enabledChanged || !routine.nextRun)) {
+            const next = computeNextRun(routine.schedule, Date.now());
+            routine.nextRun = new Date(next.at).toISOString();
+          }
+          if (!routine.enabled) routine.nextRun = undefined;
+          writeBotJson(core.botDirOf(botId), bot);
+          return scheduleChanged || enabledChanged;
+        });
+        if (reschedule) await core.scheduleRoutineTaskUnlocked(botId, id, true);
         core.emitRoutines(botId);
         core.emitBotUpdated(botId);
-        return core.routineViews(bot).find((item) => item.id === routine.id) as RoutineView;
+        return core.routineViews(core.readBot(botId)).find((item) => item.id === id) as RoutineView;
       });
     },
 
     async deleteRoutine(botId: string, id: string): Promise<void> {
-      await core.withDefsLock(async () => {
-        const bot = core.readBot(botId);
-        core.requireRoutine(bot, id);
-        bot.routines = bot.routines.filter((item) => item.id !== id);
-        const taskId = bot.routineTasks[id];
-        delete bot.routineTasks[id];
-        writeBotJson(core.botDirOf(botId), bot);
+      await core.withRoutineLock(async () => {
+        const taskId = await core.withDefsLock(async () => {
+          const bot = core.readBot(botId);
+          core.requireRoutine(bot, id);
+          bot.routines = bot.routines.filter((item) => item.id !== id);
+          const previous = bot.routineTasks[id];
+          delete bot.routineTasks[id];
+          writeBotJson(core.botDirOf(botId), bot);
+          return previous;
+        });
         const handle = core.handles.get(botId);
         if (handle && taskId) {
           try {

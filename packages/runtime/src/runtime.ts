@@ -1757,7 +1757,12 @@ export class Runtime implements BotRuntime {
   async abortTask(taskId: string): Promise<void> {
     const id = Number(taskId);
     if (!Number.isFinite(id)) return;
-    await this.requireHarness().abortTask(id as unknown as TaskId, ROOT);
+    const harness = this.requireHarness();
+    await harness.abortTask(id as unknown as TaskId, ROOT);
+    // abort 只落标记就返回；同 key 去重会复用“尚未 terminal”的旧任务，因此等待任务真正终结（含 abort 阶段）再返回。
+    const record = await harness.getTask(id as unknown as TaskId, ROOT).catch(() => undefined);
+    if (record === undefined || record.state.status === "terminal") return;
+    await harness.waitForTask(id as unknown as TaskId, ROOT);
   }
 
   async listTasks(): Promise<BackgroundTaskInfo[]> {

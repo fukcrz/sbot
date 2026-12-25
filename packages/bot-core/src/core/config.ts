@@ -120,12 +120,14 @@ function setModelNote(bot: StoredBot, spec: string): string {
     },
 
     async reloadBot(botId: string, scopes: string[] = ["all"]): Promise<string> {
-      return core.withDefsLock(async () => {
+      const selected = new Set(scopes.includes("all") || scopes.length === 0 ? ["all"] : scopes);
+      const includes = (...names: string[]) => selected.has("all") || names.some((name) => selected.has(name));
+      // 定义/配置部分在 withDefsLock 内完成；Routine 重调度要等待运行时任务终结，必须在锁外单独串行（withRoutineLock），
+      // 否则会与到点 fire 阶段获取 withDefsLock（写入调度事件）互等死锁。
+      const plan = await core.withDefsLock(async () => {
         const bot = core.readBot(botId);
         const handle = core.handles.get(botId);
         if (!handle) throw notFound(`Bot 未运行：${botId}`, "bot_not_open");
-        const selected = new Set(scopes.includes("all") || scopes.length === 0 ? ["all"] : scopes);
-        const includes = (...names: string[]) => selected.has("all") || names.some((name) => selected.has(name));
         const refreshed: string[] = [];
         if (includes("identity", "memory", "skills")) {
           if (includes("identity")) core.emitDefinition(botId, "rules");
@@ -138,18 +140,25 @@ function setModelNote(bot: StoredBot, spec: string): string {
           await core.afterProvidersChangedUnlocked(botId);
           refreshed.push("providers/models");
         }
-        if (includes("routines", "all")) {
-          const routineIds = new Set([...Object.keys(bot.routineTasks), ...bot.routines.map((routine) => routine.id)]);
-          for (const routineId of routineIds) await core.scheduleRoutineTaskUnlocked(botId, routineId, bot, true);
-          core.emitDefinition(botId, "routines");
-          refreshed.push("routines");
-        }
+        const routineIds = includes("routines", "all")
+          ? [...new Set([...Object.keys(bot.routineTasks), ...bot.routines.map((routine) => routine.id)])]
+          : undefined;
         // 任何范围的重载后都重算定义指纹：直接改文件/配置后调 bot_reload 也要通知子 Bot
         await core.notifyInheritChangeUnlocked(botId);
-        core.emitBotUpdated(botId);
-        logJson("info", "core.bot_reloaded", { botId, scopes: [...selected], refreshed });
-        return `已重载 Bot ${bot.name}：${refreshed.join("、") || "无变更范围"}`;
+        return { botName: bot.name, refreshed, routineIds };
       });
+      const refreshed = [...plan.refreshed];
+      if (plan.routineIds !== undefined) {
+        const routineIds = plan.routineIds;
+        await core.withRoutineLock(async () => {
+          for (const routineId of routineIds) await core.scheduleRoutineTaskUnlocked(botId, routineId, true);
+          core.emitDefinition(botId, "routines");
+        });
+        refreshed.push("routines");
+      }
+      core.emitBotUpdated(botId);
+      logJson("info", "core.bot_reloaded", { botId, scopes: [...selected], refreshed });
+      return `已重载 Bot ${plan.botName}：${refreshed.join("、") || "无变更范围"}`;
     },
 
     async applyConfigUpdate(botId: string, patch: ConfigUpdatePatch): Promise<string> {
