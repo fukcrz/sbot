@@ -56,4 +56,4 @@ src/
 - Bot、消息、流式事件、定义文件、记忆、Skill、Routine、供应商与模型、继承、导入导出、附件、用量统计均对接后端接口。
 - 原型的页面内假数据、定时器流式回复与写死的用量图表已全部移除。
 - 多后端（服务器列表、远程代理、watch 汇聚、直连后端保存的偏好）已接入；客户端不存服务器信息与远程凭据。
-- Electron 桌面壳可注入 `window.sbotDesktop.getPathForFile(file)` 提供本机绝对路径；存在时附件以 `local-path` 提交，并结合设置项 `copyFiles` 决定是否复制。
+- Electron 桌面壳可注入 `window.sbotDesktop.getPathForFile(file)` 提供本机绝对路径；存在时附件以 `local-path` 提交，并结合设置项 `copyFiles` 决定是否复制。页面也提供 `window.sbotDesktop.inspectPath(path)` 校验拖入路径是否目录，目录以 `local-dir` 只提交原路径引用、始终不复制。

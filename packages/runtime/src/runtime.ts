@@ -114,6 +114,7 @@ export function messageIdFor(requestId: string | undefined): string {
 
 function isImageAttachment(a: Attachment): boolean {
   const kind = (a.kind ?? "").toLowerCase();
+  if (kind === "dir") return false;
   if (kind.startsWith("image/")) return true;
   const name = (a.name ?? a.path ?? "").toLowerCase();
   return /\.(png|jpe?g|gif|webp|bmp)$/.test(name);
@@ -1835,6 +1836,10 @@ export function buildUserContent(
   const blocks: Array<Record<string, unknown>> = [];
   const refs: string[] = [];
   for (const att of attachments) {
+    if (att.kind === "dir") {
+      refs.push(`[目录] ${att.name} 路径：${att.path}（仅引用路径，未复制，可直接访问）`);
+      continue;
+    }
     if (isImageAttachment(att)) {
       let data: string | null = null;
       try {
@@ -1865,8 +1870,10 @@ function internalLabelOf(input: BotInputDraft): string | undefined {
 function quoteTextFor(quote: MessageQuote, text: string): string {
   const lines = [
     ...(quote.text ? quote.text.split("\n").map((line) => `> ${line}`) : []),
-    ...(quote.attachments ?? []).map(
-      (att) => `[附件] ${att.name}（${att.kind || "未知类型"}）路径：${att.path}`,
+    ...(quote.attachments ?? []).map((att) =>
+      att.kind === "dir"
+        ? `[目录] ${att.name} 路径：${att.path}（仅引用路径，未复制）`
+        : `[附件] ${att.name}（${att.kind || "未知类型"}）路径：${att.path}`,
     ),
   ].join("\n");
   const head = `用户引用了以下消息\n作者：${quote.role === "user" ? "用户" : "你（你自己之前说过的话）"}\n${lines}\n用户回复：\n${text}`;

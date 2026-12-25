@@ -4,7 +4,7 @@ import path from "node:path";
 import type { AnswerQuestionRequest, Attachment, DocQuote, MessageQuote, MessagesPage, MessageView, SendMessageRequest, SendMessageResponse, UsageRange, UsageSummary } from "@sbot/protocol";
 import { messageIdFor, type BotInputDraft } from "@sbot/runtime";
 import { writeBotJson, type StoredBot } from "../botData.ts";
-import type { UploadFileInput, RegisterFileRequest } from "../service.ts";
+import type { UploadFileInput, RegisterDirectoryRequest, RegisterFileRequest } from "../service.ts";
 import { badRequest, classifyKind, ensureDir, isFile, newId, notFound, resolveInside, resolveRealInside, sanitizeFileName } from "../util.ts";
 import type { Core } from "./types.ts";
 import { QUOTE_MAX_CHARS, normalizeDocQuote } from "./shared.ts";
@@ -290,7 +290,8 @@ export function createMessages(core: Core) {
         size: record.size,
         kind: record.kind,
         path: abs,
-        url: `/api/bots/${botId}/files/${record.id}`,
+        // 目录引用没有可下载的字节流，不给文件 URL
+        url: record.kind === "dir" ? "" : `/api/bots/${botId}/files/${record.id}`,
       };
     },
 
@@ -308,6 +309,9 @@ export function createMessages(core: Core) {
           size: input.size,
           kind: input.kind,
         });
+      }
+      if (input.type === "local-dir") {
+        return core.registerDirectory(bot.id, { path: input.path, name: input.name });
       }
       if (input.type === "path") {
         const rel = input.path;
@@ -389,6 +393,30 @@ export function createMessages(core: Core) {
         } else {
           record = { id, name, size: req.size && Number.isInteger(req.size) ? req.size : stat.size, kind, path: rawPath, external: true };
         }
+        bot.attachments[id] = record;
+        writeBotJson(core.botDirOf(botId), bot);
+        return core.attachmentFromRecord(botId, record);
+      });
+    },
+
+    async registerDirectory(botId: string, req: RegisterDirectoryRequest): Promise<Attachment> {
+      return core.withDefsLock(async () => {
+        const rawPath = String(req.path ?? "").trim();
+        if (rawPath === "" || rawPath.includes("\0")) throw badRequest("目录路径不合法", "invalid_path");
+        if (!path.isAbsolute(rawPath)) throw badRequest("必须提供本机绝对路径", "invalid_path");
+        let stat: fs.Stats;
+        try {
+          stat = fs.statSync(rawPath);
+        } catch {
+          throw notFound(`目录不存在：${rawPath}`, "dir_not_found");
+        }
+        if (!stat.isDirectory()) throw badRequest("不是一个目录", "invalid_path");
+        const bot = core.readBot(botId);
+        bot.attachments = bot.attachments ?? {};
+        const name = sanitizeFileName(req.name ?? path.basename(rawPath));
+        const id = newId("file_");
+        // 目录只登记原路径引用，不复制内容也不打包
+        const record = { id, name, size: 0, kind: "dir", path: rawPath, external: true };
         bot.attachments[id] = record;
         writeBotJson(core.botDirOf(botId), bot);
         return core.attachmentFromRecord(botId, record);

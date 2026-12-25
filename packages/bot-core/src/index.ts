@@ -6,6 +6,7 @@ export type {
   SbotServiceOptions,
   UploadFileInput,
   RegisterFileRequest,
+  RegisterDirectoryRequest,
 } from "./service.ts";
 
 /** 创建 Sbot 后端核心服务（一个后端进程持有一份服务实例）。 */

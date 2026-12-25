@@ -45,7 +45,7 @@ import type { EventBus } from "../eventBus.ts";
 import type { ConfigUpdatePatch, DefinitionScope, SchedulableModelView } from "../host.ts";
 import type { DataDirLock } from "../lock.ts";
 import type { SchedulerPayload } from "./messages.ts";
-import type { RegisterFileRequest, UploadFileInput } from "../service.ts";
+import type { RegisterDirectoryRequest, RegisterFileRequest, UploadFileInput } from "../service.ts";
 
 export interface BotHandle {
   id: string;
@@ -231,6 +231,7 @@ export interface Core {
   resolveAttachmentInput(bot: StoredBot, input: NonNullable<SendMessageRequest["attachments"]>[number]): Promise<Attachment>;
   uploadFiles(botId: string, files: UploadFileInput[]): Promise<Attachment[]>;
   registerFile(botId: string, req: RegisterFileRequest): Promise<Attachment>;
+  registerDirectory(botId: string, req: RegisterDirectoryRequest): Promise<Attachment>;
   resolveFile(botId: string, fileId: string): Promise<{ path: string; name: string; kind: string } | null>;
   answerQuestion(botId: string, messageId: string, req: AnswerQuestionRequest): Promise<{ ok: true }>;
   abortBot(botId: string): Promise<{ ok: true }>;

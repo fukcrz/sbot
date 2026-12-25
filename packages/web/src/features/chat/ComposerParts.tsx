@@ -48,7 +48,7 @@ export function ComposerQuote({
         {quote.text && <span className="quoteText">{quote.text}</span>}
         {quote.attachments?.map((att, index) => (
           <span className="quoteFile" key={index}>
-            <Icon name="file-text" />
+            <Icon name={att.kind === "dir" ? "folder" : "file-text"} />
             <span className="quoteFileName">{att.name}</span>
           </span>
         ))}

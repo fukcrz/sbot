@@ -38,7 +38,7 @@ import type { Core } from "./core/types.ts";
 import { createCore } from "./core/core.ts";
 import type { StoredBot } from "./botData.ts";
 import type { ConfigUpdatePatch, CoreHost, DefinitionScope } from "./host.ts";
-import type { RegisterFileRequest, SbotService, SbotServiceOptions, UploadFileInput } from "./service.ts";
+import type { RegisterDirectoryRequest, RegisterFileRequest, SbotService, SbotServiceOptions, UploadFileInput } from "./service.ts";
 import type { TaskHost } from "./tasks.ts";
 
 export class BotCoreService implements SbotService, CoreHost, TaskHost {
@@ -244,6 +244,10 @@ export class BotCoreService implements SbotService, CoreHost, TaskHost {
 
   registerFile(botId: string, req: RegisterFileRequest): Promise<Attachment> {
     return this.core.registerFile(botId, req);
+  }
+
+  registerDirectory(botId: string, req: RegisterDirectoryRequest): Promise<Attachment> {
+    return this.core.registerDirectory(botId, req);
   }
 
   resolveFile(botId: string, fileId: string): Promise<{ path: string; name: string; kind: string } | null> {

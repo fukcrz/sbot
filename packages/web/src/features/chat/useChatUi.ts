@@ -7,7 +7,7 @@ import {
   type UIEvent,
 } from "react";
 import { currentBot, useAppStore } from "../../store/appStore";
-import { filesFromTransfer } from "../../lib/utils";
+import { filesFromTransfer, splitTransfer } from "../../lib/utils";
 import type { Bot, MessageView } from "../../types";
 
 /** 底部阈值：距底不足这个像素数就认为用户在看最新消息（自动滚动会跟随） */
@@ -410,15 +410,40 @@ export function useFileIntake(bot: Bot | null): boolean {
       e.preventDefault();
       reset();
       if (overlayBlocked() || !e.dataTransfer) return;
-      const files = filesFromTransfer(e.dataTransfer);
-      if (!files.length) return;
+      const { files, dirs } = splitTransfer(e.dataTransfer);
+      if (!files.length && !dirs.length) return;
       const state = useAppStore.getState();
       const target = currentBot(state);
       if (!target) {
         state.showToast("先选择会话");
         return;
       }
-      state.addBotFiles(target.id, files);
+      if (files.length) state.addBotFiles(target.id, files);
+      if (!dirs.length) return;
+      const bridge = window.sbotDesktop;
+      if (!bridge?.getPathForFile || !bridge.inspectPath) {
+        state.showToast("请在桌面客户端拖放目录");
+        return;
+      }
+      const botId = target.id;
+      void (async () => {
+        const added: { name: string; path: string }[] = [];
+        for (const dir of dirs) {
+          if (!dir.path) continue;
+          let info: { isDirectory: boolean; path: string; name: string } | null = null;
+          try {
+            info = await bridge.inspectPath!(dir.path);
+          } catch {
+            info = null;
+          }
+          if (info?.isDirectory) {
+            added.push({ name: info.name || dir.name, path: info.path || dir.path });
+          }
+        }
+        const fresh = useAppStore.getState();
+        if (added.length) fresh.addBotDirs(botId, added);
+        else fresh.showToast("无法读取目录路径");
+      })();
     };
     const onPaste = (e: ClipboardEvent) => {
       if (overlayBlocked() || !e.clipboardData) return;

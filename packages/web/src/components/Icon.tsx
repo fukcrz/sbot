@@ -24,6 +24,7 @@ import {
   File,
   FileJson,
   FileText,
+  Folder,
   FolderOpen,
   GitBranch,
   Globe,
@@ -71,7 +72,7 @@ export type IconName =
   | "bell" | "brain" | "calendar-clock" | "chart-no-axes-combined" | "check"
   | "chevron-down" | "chevron-left" | "chevron-right" | "circle-check"
   | "circle-x" | "contact" | "copy" | "cpu" | "download" | "eye" | "file"
-  | "external-link" | "file-json" | "file-text" | "folder-open" | "git-branch" | "globe" | "hard-drive" | "history"
+  | "external-link" | "file-json" | "file-text" | "folder" | "folder-open" | "git-branch" | "globe" | "hard-drive" | "history"
   | "info" | "keyboard" | "layers" | "link" | "list-checks" | "loader" | "maximize"
   | "messages-square" | "minus" | "monitor" | "music" | "palette" | "panel-left"
   | "panel-right" | "pencil" | "play" | "plug" | "plus" | "puzzle"
@@ -104,6 +105,7 @@ const map = {
   file: File,
   "file-json": FileJson,
   "file-text": FileText,
+  folder: Folder,
   "folder-open": FolderOpen,
   "git-branch": GitBranch,
   globe: Globe,

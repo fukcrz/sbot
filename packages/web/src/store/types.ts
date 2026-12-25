@@ -306,6 +306,8 @@ export interface AppState {
   setBotQuote: (botId: string, quote: MessageQuote | null) => void;
   addBotFiles: (botId: string, files: File[]) => void;
   removeBotFile: (botId: string, index: number) => void;
+  addBotDirs: (botId: string, dirs: { name: string; path: string }[]) => void;
+  removeBotDir: (botId: string, index: number) => void;
   sendMessage: () => Promise<void>;
   /** 把一个文档的多条批注作为一条用户消息发给 Bot，返回该消息 id */
   sendDocQuote: (botId: string, docQuote: DocQuote) => Promise<string>;

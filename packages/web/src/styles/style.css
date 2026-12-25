@@ -1281,6 +1281,9 @@ article.pressing .attachBlock {
   font-size: 11px;
   color: var(--muted);
 }
+.attachmentChip.dir {
+  max-width: 320px;
+}
 .attachmentOpen {
   display: inline-flex;
   align-items: center;

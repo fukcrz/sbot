@@ -19,6 +19,7 @@
     },
     "files": [
       "dist/main.mjs",
+      "localPath.js",
       "preload.cjs",
       "preload-update.cjs",
       "update.html",

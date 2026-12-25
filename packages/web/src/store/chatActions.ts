@@ -1,5 +1,5 @@
 import type { Attachment, AttachmentInput, DocQuote, MessageQuote, MessageView } from "@sbot/protocol";
-import type { Bot, Server } from "../types";
+import type { Bot, DraftDir, Server } from "../types";
 import type { StoreGet, StoreSet } from "./types";
 import {
   currentBot,
@@ -54,11 +54,23 @@ async function buildAttachments(
   server: Server,
   botId: string,
   files: File[],
+  dirs: DraftDir[],
   copyFiles: boolean,
 ): Promise<{ inputs: AttachmentInput[]; optimistic: Attachment[] }> {
   const uploads: File[] = [];
   const inputs: AttachmentInput[] = [];
   const optimistic: Attachment[] = [];
+  for (const dir of dirs) {
+    inputs.push({ type: "local-dir", path: dir.path, name: dir.name });
+    optimistic.push({
+      id: `localdir:${dir.path}`,
+      name: dir.name,
+      size: 0,
+      kind: "dir",
+      path: dir.path,
+      url: "",
+    });
+  }
   for (const file of files) {
     const path = window.sbotDesktop?.getPathForFile?.(file);
     if (path) {
@@ -162,6 +174,7 @@ export function createChatActions(set: StoreSet, get: StoreGet) {
       if (!b) return;
       b.draft = "";
       b.draftFiles = [];
+      b.draftDirs = [];
       b.draftQuote = undefined;
       b.sending = true;
       b.uploading = uploading;
@@ -170,13 +183,19 @@ export function createChatActions(set: StoreSet, get: StoreGet) {
   const restoreDraft = (
     serverId: string,
     botId: string,
-    snapshot: { text: string; files: NonNullable<Bot["draftFiles"]>; quote: MessageQuote | null },
+    snapshot: {
+      text: string;
+      files: NonNullable<Bot["draftFiles"]>;
+      dirs: NonNullable<Bot["draftDirs"]>;
+      quote: MessageQuote | null;
+    },
   ) =>
     set((s) => {
       const b = findBot(s, serverId, botId);
       if (!b) return;
       if (!b.draft) b.draft = snapshot.text;
       if (!b.draftFiles?.length && snapshot.files.length) b.draftFiles = snapshot.files;
+      if (!b.draftDirs?.length && snapshot.dirs.length) b.draftDirs = snapshot.dirs;
       if (!b.draftQuote && snapshot.quote) b.draftQuote = snapshot.quote;
     });
 
@@ -190,14 +209,16 @@ export function createChatActions(set: StoreSet, get: StoreGet) {
     const botId = bot.id;
     const text = (bot.draft || "").trim();
     const files = bot.draftFiles || [];
+    const dirs = bot.draftDirs || [];
     const quote = bot.draftQuote ?? null;
-    if (!text && !files.length) return;
+    if (!text && !files.length && !dirs.length) return;
     clearDraft(serverId, botId, files.length > 0);
     try {
       const { inputs, optimistic } = await buildAttachments(
         server,
         botId,
         files.map((item) => item.file),
+        dirs,
         get().settings.copyFiles,
       );
       const response = await api.sendMessage(serverRef(server), botId, {
@@ -231,7 +252,7 @@ export function createChatActions(set: StoreSet, get: StoreGet) {
         void mergeLatest(serverId, botId);
       }
     } catch (error) {
-      restoreDraft(serverId, botId, { text, files, quote });
+      restoreDraft(serverId, botId, { text, files, dirs, quote });
       fail(error);
     } finally {
       set((s) => {
@@ -306,6 +327,23 @@ export function createChatActions(set: StoreSet, get: StoreGet) {
       set((s) => {
         const located = locateBot(s, botId);
         located?.bot.draftFiles?.splice(index, 1);
+      }),
+
+    addBotDirs: (botId: string, dirs: { name: string; path: string }[]) =>
+      set((s) => {
+        const located = locateBot(s, botId);
+        if (!located) return;
+        const list = (located.bot.draftDirs ||= []);
+        for (const dir of dirs) {
+          if (!dir.path || list.some((item) => item.path === dir.path)) continue;
+          list.push({ id: uid(), name: dir.name, path: dir.path });
+        }
+      }),
+
+    removeBotDir: (botId: string, index: number) =>
+      set((s) => {
+        const located = locateBot(s, botId);
+        located?.bot.draftDirs?.splice(index, 1);
       }),
 
     loadMessages: async (botId: string) => {

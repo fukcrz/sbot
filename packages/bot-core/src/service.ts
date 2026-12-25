@@ -59,6 +59,11 @@ export interface RegisterFileRequest {
   kind?: string;
 }
 
+export interface RegisterDirectoryRequest {
+  path: string;
+  name?: string;
+}
+
 export interface SbotService {
   start(): Promise<void>;
   stop(): Promise<void>;
@@ -148,6 +153,8 @@ export interface SbotService {
   // ---- 附件 ----
   uploadFiles(botId: string, files: UploadFileInput[]): Promise<Attachment[]>;
   registerFile(botId: string, req: RegisterFileRequest): Promise<Attachment>;
+  /** 登记本机目录引用：只记绝对路径，不复制目录内容 */
+  registerDirectory(botId: string, req: RegisterDirectoryRequest): Promise<Attachment>;
   /** 按 Attachment.id 返回附件字节流信息；不存在返回 null */
   resolveFile(botId: string, fileId: string): Promise<{ path: string; name: string; kind: string } | null>;
 

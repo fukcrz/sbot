@@ -97,9 +97,14 @@ function AttachmentTray({
   onOpen: (index: number) => void;
 }) {
   const removeBotFile = useAppStore((s) => s.removeBotFile);
+  const removeBotDir = useAppStore((s) => s.removeBotDir);
   const draftFiles = bot?.draftFiles || [];
+  const draftDirs = bot?.draftDirs || [];
   return (
-    <div id="attachmentTray" hidden={!draftFiles.length}>
+    <div
+      id="attachmentTray"
+      hidden={!draftFiles.length && !draftDirs.length}
+    >
       {bot &&
         draftFiles.map((item, i) => {
           const f = item.file;
@@ -138,6 +143,23 @@ function AttachmentTray({
             </span>
           );
         })}
+      {bot &&
+        draftDirs.map((dir, i) => (
+          <span className="attachmentChip dir" key={dir.id}>
+            <span className="attachmentOpen" title={dir.path}>
+              <Icon name="folder" />
+              <span className="attachmentName">{dir.name}</span>
+              <small className="attachmentSize">目录（仅引用路径，不复制）</small>
+            </span>
+            <button
+              type="button"
+              data-remove-attachment
+              onClick={() => removeBotDir(bot.id, i)}
+            >
+              <Icon name="x" />
+            </button>
+          </span>
+        ))}
     </div>
   );
 }

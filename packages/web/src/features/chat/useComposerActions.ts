@@ -25,6 +25,7 @@ export function useComposerActions(
   const fileInputRef = useRef<HTMLInputElement>(null);
   const draft = bot?.draft || "";
   const draftFiles = bot?.draftFiles || [];
+  const draftDirs = bot?.draftDirs || [];
 
   useEffect(() => {
     const box = promptRef.current;
@@ -40,7 +41,7 @@ export function useComposerActions(
 
   const handleSend = () => {
     if (!bot || bot.sending) return;
-    if (!draftFiles.length && !draft.trim()) return;
+    if (!draftFiles.length && !draftDirs.length && !draft.trim()) return;
     if (hasUsableModelNotice(bot)) {
       setPanel("models");
       return;
@@ -92,13 +93,14 @@ export function useComposerActions(
     input.click();
   };
 
-  const canSend = !((!draft.trim() && !draftFiles.length) || !!bot?.sending);
+  const canSend = !((!draft.trim() && !draftFiles.length && !draftDirs.length) || !!bot?.sending);
 
   return {
     promptRef,
     fileInputRef,
     draft,
     draftFiles,
+    draftDirs,
     handleSend,
     onPromptKeyDown,
     openAttachment,

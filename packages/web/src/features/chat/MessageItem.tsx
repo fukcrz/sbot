@@ -220,7 +220,7 @@ function QuoteBlock({ quote, botId }: { quote: MessageQuote; botId: string }) {
       {quote.text && <span className="quoteText">{quote.text}</span>}
       {quote.attachments?.map((att, index) => (
         <span className="quoteFile" key={index}>
-          <Icon name="file-text" />
+          <Icon name={att.kind === "dir" ? "folder" : "file-text"} />
           <span className="quoteFileName">{att.name}</span>
         </span>
       ))}
@@ -350,7 +350,35 @@ function MessageAttachments({
         </div>
       ) : null}
       {files.map(({ att, index }) =>
-        att.kind === "video" && att.url ? (
+        att.kind === "dir" ? (
+          <div
+            key={att.id || index}
+            className="row file"
+            data-file-index={index}
+            title={att.path}
+          >
+            <span className="fileOpen">
+              <Icon name="folder" />
+              <span className="grow">{att.name}</span>
+            </span>
+            {onReplyFile && (
+              <button
+                type="button"
+                className="ib fileAction"
+                title="引用回复"
+                aria-label="引用回复"
+                onClick={() => onReplyFile(att)}
+              >
+                <Icon name="reply" />
+              </button>
+            )}
+            <FileFolderAction
+              path={att.path}
+              canOpenFolder={canOpenFolder}
+              onOpenFolder={onOpenFolder}
+            />
+          </div>
+        ) : att.kind === "video" && att.url ? (
           <video
             key={att.id || index}
             className="msgMedia"

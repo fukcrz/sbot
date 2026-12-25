@@ -72,6 +72,38 @@ export function filesFromTransfer(dt: DataTransfer): File[] {
   return files;
 }
 
+export interface DroppedDir {
+  name: string;
+  /** 桌面壳桥接拿到的原始路径；浏览器端为空 */
+  path: string;
+}
+
+/** 拆开拖入内容：普通文件与目录（目录路径仅在桌面壳可取到） */
+export function splitTransfer(dt: DataTransfer): { files: File[]; dirs: DroppedDir[] } {
+  const items = [...dt.items].filter((i) => i.kind === "file");
+  if (!items.length) return { files: [...dt.files], dirs: [] };
+  const files: File[] = [];
+  const dirs: DroppedDir[] = [];
+  // dt.files 里同一项也带 File，用于补目录取不到 File 对象时的路径
+  const pathByName = new Map<string, string>();
+  for (const f of [...dt.files]) {
+    const p = f ? window.sbotDesktop?.getPathForFile?.(f) : "";
+    if (p) pathByName.set(f.name, p);
+  }
+  for (const item of items) {
+    const entry = item.webkitGetAsEntry?.();
+    const file = item.getAsFile();
+    if (entry?.isDirectory) {
+      const name = entry.name || file?.name || "";
+      const path = (file ? window.sbotDesktop?.getPathForFile?.(file) : "") || pathByName.get(name) || "";
+      dirs.push({ name, path });
+      continue;
+    }
+    if (file) files.push(file);
+  }
+  return { files, dirs };
+}
+
 export function formatFileSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   const kb = bytes / 1024;

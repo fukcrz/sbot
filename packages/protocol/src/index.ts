@@ -265,8 +265,9 @@ export interface SkillView {
 export interface Attachment {
   id: string;
   name: string;
-  /** 字节数；本机路径登记且未提供时为 0 */
+  /** 字节数；本机路径登记且未提供或目录引用时为 0 */
   size: number;
+  /** 文件类型；目录引用为 "dir" */
   kind: string;
   /** Bot files/ 内的绝对路径，或本机登记路径 */
   path: string;
@@ -458,6 +459,8 @@ export interface MessageSearchResult {
 export type AttachmentInput =
   | { type: "uploaded"; attachmentId: string }
   | { type: "local-path"; path: string; name?: string; size?: number; kind?: string; copy?: boolean }
+  /** 本机目录引用：始终只登记原路径，不复制目录内容 */
+  | { type: "local-dir"; path: string; name?: string }
   /** 引用 Bot 已有文件（如 Bot 产出文件再次发送） */
   | { type: "path"; path: string; name?: string; kind?: string };
 

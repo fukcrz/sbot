@@ -1,6 +1,7 @@
 import { app, BrowserWindow, Menu, Notification, Tray, clipboard, dialog, ipcMain, nativeImage, nativeTheme, session, shell } from "electron";
 import { spawn } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { inspectLocalPath } from "./localPath.js";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import electronUpdater from "electron-updater";
@@ -656,6 +657,8 @@ ipcMain.handle("file:show-in-folder", async (_event, filePath) => {
   logDesktop("file.show_in_folder", { path: filePath, ok: true, fileExists });
   return true;
 });
+
+ipcMain.handle("file:inspect-path", (_event, inputPath) => inspectLocalPath(inputPath));
 
 ipcMain.on("window:minimize", (event) => {
   BrowserWindow.fromWebContents(event.sender)?.minimize();

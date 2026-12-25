@@ -20,6 +20,7 @@ contextBridge.exposeInMainWorld("sbotDesktop", {
       return "";
     }
   },
+  inspectPath: (path) => ipcRenderer.invoke("file:inspect-path", path),
   setDownloadPrefs: (prefs) => ipcRenderer.send("download:set-prefs", prefs),
   setWindowPrefs: (prefs) => ipcRenderer.send("window:set-prefs", prefs),
   getWindowCapabilities: () => ipcRenderer.invoke("window:capabilities"),

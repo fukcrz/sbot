@@ -109,6 +109,7 @@ export interface Bot extends Omit<BotSummary, "status" | "thinking"> {
   unread?: boolean;
   draft?: string;
   draftFiles?: DraftFile[];
+  draftDirs?: DraftDir[];
   draftQuote?: MessageQuote;
   usageRange?: UsageRange;
   sending?: boolean;
@@ -146,6 +147,13 @@ export interface Bot extends Omit<BotSummary, "status" | "thinking"> {
 export interface DraftFile {
   id: string;
   file: File;
+}
+
+/** 草稿目录引用：只保存本机绝对路径，发送时不复制内容 */
+export interface DraftDir {
+  id: string;
+  name: string;
+  path: string;
 }
 
 /** 客户端侧服务器视图：由后端 /api/servers 下发，客户端不持久化服务器信息 */
@@ -246,6 +254,7 @@ export interface DesktopBridge {
   notify?: (payload: DesktopNotification) => void;
   onNotificationClick?: (callback: (botId: string) => void) => void;
   getPathForFile?: (file: File) => string | undefined;
+  inspectPath?: (path: string) => Promise<{ isDirectory: boolean; path: string; name: string } | null>;
   setDownloadPrefs?: (prefs: { path: string; ask: boolean }) => void;
   setWindowPrefs?: (prefs: { launch: boolean; minimize: boolean }) => void;
   getWindowCapabilities?: () => Promise<{ loginItem: boolean }>;
