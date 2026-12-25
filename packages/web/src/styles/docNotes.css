@@ -1,4 +1,4 @@
-/* 文档批注：顶栏入口、选区工具条、段落按钮、原文高亮、批注面板与移动端弹层 */
+/* 文档批注：顶栏入口、选区工具条、原文高亮、批注面板与移动端弹层 */
 
 /* 顶栏「批注」按钮与草稿数角标 */
 #viewer .docNoteBtn {
@@ -33,43 +33,6 @@
 .docSelectMenu button {
   min-height: 34px;
   padding: 7px 12px;
-}
-
-/* 桌面：悬停段落时左侧留白处的整块批注按钮（仅鼠标悬停时显示） */
-#viewer .viewerText.docBody {
-  position: relative;
-}
-.docBlockBtn {
-  position: absolute;
-  z-index: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  padding: 0;
-  border-radius: 50%;
-  background: var(--line);
-  color: var(--muted);
-  transition:
-    background-color 0.15s,
-    color 0.15s;
-}
-.docBlockBtn svg {
-  width: 15px;
-  height: 15px;
-  pointer-events: none;
-}
-@media (hover: hover) and (pointer: fine) {
-  .docBlockBtn:hover {
-    background: color-mix(in srgb, var(--accent) 18%, transparent);
-    color: var(--accent);
-  }
-}
-@media (hover: none) {
-  .docBlockBtn {
-    display: none;
-  }
 }
 
 /* 原文高亮：草稿强调色底，已发送细下划线，已回复弱化下划线，发送失败红色描边 */

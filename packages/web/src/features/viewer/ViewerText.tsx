@@ -65,8 +65,6 @@ export function ViewerText({ item, botId }: { item: PreviewItem; botId: string }
   const notes = useResolvedNotes(key);
   const bodyRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLElement | null>(null);
-  const blockBtn = useRef<HTMLButtonElement | null>(null);
-  const blockBtnFor = useRef<HTMLElement | null>(null);
   const [host, setHost] = useState<HTMLElement | null>(null);
   const contentKey = `${key}|${item.url}`;
   const [picked, setPicked] = useState<Picked | null>(null);
@@ -108,14 +106,6 @@ export function ViewerText({ item, botId }: { item: PreviewItem; botId: string }
     setPicked(null);
     useDocNotes.getState().enterDoc(key);
   }, [key]);
-
-  useEffect(
-    () => () => {
-      blockBtn.current?.remove();
-      blockBtn.current = null;
-    },
-    [key],
-  );
 
   const closePicked = useCallback(() => setPicked(null), []);
 
@@ -233,50 +223,6 @@ export function ViewerText({ item, botId }: { item: PreviewItem; botId: string }
     [key],
   );
 
-  const removeBlockBtn = useCallback(() => {
-    blockBtn.current?.remove();
-    blockBtn.current = null;
-    blockBtnFor.current = null;
-  }, []);
-
-  // 桌面：悬停段落时在左侧留白处出现整块批注按钮（触屏不显示，移动端用操作条的「整段」）
-  const onBodyPointerMove = useCallback(
-    (e: React.PointerEvent<HTMLDivElement>) => {
-      const body = bodyRef.current;
-      if (!body || e.pointerType !== "mouse") return;
-      if (e.target instanceof Element && e.target.closest(".docBlockBtn")) return;
-      removeBlockBtn();
-      const selection = window.getSelection();
-      if (selection && !selection.isCollapsed) return;
-      const block = blockOf(body, e.target as Node);
-      if (!block) return;
-      // 同一块只建一次按钮，鼠标在块内移动不重建（否则按下与抬起之间按钮被换掉，点击落空）
-      if (blockBtnFor.current === block && blockBtn.current?.isConnected) return;
-      const button = document.createElement("button");
-      button.type = "button";
-      button.className = "docBlockBtn";
-      button.title = "批注这一段";
-      button.setAttribute("aria-label", "批注这一段");
-      button.innerHTML =
-        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>';
-      button.addEventListener("click", () => {
-        removeBlockBtn();
-        const found = captureRange(buildIndex(body), rangeOfBlock(block));
-        indexRef.current = null;
-        if (found) startNote(clipExcerpt(found));
-      });
-      body.appendChild(button);
-      blockBtn.current = button;
-      blockBtnFor.current = block;
-      const bodyBox = body.getBoundingClientRect();
-      const box = block.getBoundingClientRect();
-      const top = Math.max(bodyBox.top + 4, box.top + Math.min(2, Math.max(0, box.height - 28) / 2));
-      button.style.top = `${top - bodyBox.top}px`;
-      button.style.left = `${Math.max(6, box.left - bodyBox.left - 38)}px`;
-    },
-    [removeBlockBtn, startNote],
-  );
-
   // 点高亮 → 面板定位到该条；刚拖选完（选区还留着）时不把这次抬手当作点高亮
   const onBodyClick = useCallback((e: React.MouseEvent<HTMLDivElement>) => {
     const body = bodyRef.current;
@@ -312,13 +258,7 @@ export function ViewerText({ item, botId }: { item: PreviewItem; botId: string }
 
   return (
     <>
-      <div
-        className="viewerText docBody"
-        ref={bodyRef}
-        onPointerMove={onBodyPointerMove}
-        onPointerLeave={removeBlockBtn}
-        onClick={onBodyClick}
-      >
+      <div className="viewerText docBody" ref={bodyRef} onClick={onBodyClick}>
         {MARKDOWN_RE.test(item.name || "") ? (
           // 高亮是直接改 DOM 的；文档内容换了就让渲染树整体重建，避免 React 复用被拆开的文本节点
           <Markdown key={contentKey} text={state.text} className="viewerMd" />
