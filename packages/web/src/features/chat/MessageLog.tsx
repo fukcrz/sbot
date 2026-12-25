@@ -20,6 +20,7 @@ import {
   canQuoteMessage,
   useMessageInteractions,
 } from "./useMessageInteractions";
+import { albumsOf, galleryImagesOf, type AlbumInfo } from "./albums";
 import type {
   Attachment,
   Bot,
@@ -57,6 +58,13 @@ export function MessageLog({
     const ok = await window.sbotDesktop?.showItemInFolder?.(path);
     if (!ok) showToast("文件不存在");
   };
+  const albums = albumsOf(messages);
+  const imagesOf = (message: MessageView) => {
+    const info = albums[messages.indexOf(message)];
+    return info?.role === "lead"
+      ? info.images
+      : galleryImagesOf(message.attachments ?? []);
+  };
   const {
     pressingId,
     menu,
@@ -68,7 +76,7 @@ export function MessageLog({
     onPressMove,
     onPressStop,
     onMessageContextMenu,
-  } = useMessageInteractions(bot);
+  } = useMessageInteractions(bot, imagesOf);
 
   return (
     <div id="log" ref={logRef} onScroll={onScroll}>
@@ -107,6 +115,7 @@ export function MessageLog({
           <MessageList
             bot={bot}
             messages={messages}
+            albums={albums}
             waiting={waiting}
             pressingId={pressingId}
             onPressStart={onPressStart}
@@ -182,6 +191,7 @@ export function MessageLog({
 function MessageList({
   bot,
   messages,
+  albums,
   waiting,
   pressingId,
   onPressStart,
@@ -198,6 +208,7 @@ function MessageList({
 }: {
   bot: Bot;
   messages: MessageView[];
+  albums: AlbumInfo[];
   waiting: boolean;
   pressingId: string | null;
   onPressStart: (message: MessageView, e: PointerEvent<HTMLElement>) => void;
@@ -229,6 +240,7 @@ function MessageList({
             index={i}
             bot={bot}
             live={live}
+            album={albums[i]}
             thinkingLabel={waitingLabel(messages[messages.length - 1])}
             pressing={pressingId === m.id}
             onPointerDown={(e) => onPressStart(m, e)}

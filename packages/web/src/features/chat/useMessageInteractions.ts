@@ -8,6 +8,7 @@ import {
 } from "react";
 import { useAppStore } from "../../store/appStore";
 import { copyText } from "../../lib/clipboard";
+import { galleryImagesOf } from "./albums";
 import type {
   Attachment,
   Bot,
@@ -67,11 +68,6 @@ function operationable(message: MessageView) {
   return message.role !== "system" && hasBody(message);
 }
 
-/** 消息里直接展示的图片附件（与 MessageAttachments 的画廊过滤一致） */
-export function galleryImagesOf(attachments: Attachment[]): Attachment[] {
-  return attachments.filter((a) => a.kind === "image" && a.url);
-}
-
 /** 消息能否引用：流式输出的原文还会变，只允许复制 */
 export function canQuoteMessage(message: MessageView) {
   // 批注消息的原文与评论已在 docQuote 里，不提供引用回复（引用快照取不到内容）
@@ -79,7 +75,12 @@ export function canQuoteMessage(message: MessageView) {
 }
 
 /** 消息复制、引用、长按/右键浮层菜单 */
-export function useMessageInteractions(bot: Bot | null) {
+export function useMessageInteractions(
+  bot: Bot | null,
+  /** 某条消息里按画廊顺序展示的图片；图集首条消息传整组图片 */
+  imagesOf: (message: MessageView) => Attachment[] = (message) =>
+    galleryImagesOf(message.attachments ?? []),
+) {
   const showToast = useAppStore((s) => s.showToast);
   const setBotQuote = useAppStore((s) => s.setBotQuote);
 
@@ -167,7 +168,7 @@ export function useMessageInteractions(bot: Bot | null) {
     const element = e.currentTarget;
     const fileRow = fileRowIn(element, e.target);
     const fileIndex = fileRow ? Number(fileRow.dataset.fileIndex) : undefined;
-    const image = imageIn(message, element, e.target);
+    const image = imageIn(message, element, e.target, imagesOf);
     const anchor = anchorOf(element, e.target);
     setPressingId(message.id);
     const timer = setTimeout(() => {
@@ -204,7 +205,7 @@ export function useMessageInteractions(bot: Bot | null) {
     const file = fileRow
       ? message.attachments?.[Number(fileRow.dataset.fileIndex)]
       : undefined;
-    const image = imageIn(message, e.currentTarget, e.target);
+    const image = imageIn(message, e.currentTarget, e.target, imagesOf);
     openMenu(message, { left: x, right: x, top: y, bottom: y }, file, image);
   };
 
@@ -267,11 +268,12 @@ function imageIn(
   message: MessageView,
   article: Element,
   target: EventTarget | null,
+  imagesOf: (message: MessageView) => Attachment[],
 ): ImageTarget | undefined {
   if (!(target instanceof Element)) return undefined;
   const btn = target.closest<HTMLElement>(".gallery button[data-image-index]");
   if (!btn || !article.contains(btn)) return undefined;
-  const image = galleryImagesOf(message.attachments ?? [])[Number(btn.dataset.imageIndex)];
+  const image = imagesOf(message)[Number(btn.dataset.imageIndex)];
   return image ? { url: image.url, name: image.name } : undefined;
 }
 

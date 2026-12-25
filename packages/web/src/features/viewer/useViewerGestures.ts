@@ -10,7 +10,7 @@ type Gesture =
       x: number;
       y: number;
     }
-  | { type: "drag"; x: number; y: number; tx: number; ty: number };
+  | { type: "drag"; x: number; y: number; tx: number; ty: number; swipe: boolean };
 
 const distanceOf = (pts: { x: number; y: number }[]) =>
   Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
@@ -23,6 +23,8 @@ const centerOf = (pts: { x: number; y: number }[]) => ({
 const TAP_SLOP_PX = 6;
 /** 图片长按多久弹出图片菜单（毫秒），与消息长按一致 */
 const LONG_PRESS_MS = 500;
+/** 未放大时横向拖动超过这个像素数，抬手后切到上一张/下一张 */
+const SWIPE_PX = 60;
 
 /** 双指捏合：按两指距离变化缩放，缩放大于 1 时跟随两指中点平移 */
 function pinchView(
@@ -45,7 +47,7 @@ function pinchView(
 }
 
 /**
- * 图片查看器的拖动 / 双指捏合 / 点按关闭。
+ * 图片查看器的拖动 / 双指捏合 / 点按关闭 / 未放大时横向滑动切换。
  * `kind !== "image"` 时只保留点按背景关闭，不拦截媒体自身手势。
  */
 export function useViewerGestures({
@@ -53,12 +55,15 @@ export function useViewerGestures({
   resetDeps,
   onStageTap,
   onImageLongPress,
+  onSwipe,
 }: {
   kind: string;
   resetDeps: unknown[];
   onStageTap: () => void;
   /** 触屏在图片上长按（约 500ms 未移动）时触发，参数为触点坐标 */
   onImageLongPress?: (point: { x: number; y: number }) => void;
+  /** 未放大时横向滑动超过阈值：1 切到下一张，-1 切到上一张 */
+  onSwipe?: (direction: 1 | -1) => void;
 }) {
   const transform = useViewTransform(kind, resetDeps);
   const { viewRef, dragging, setDragging, applyView, resetView, setScale } =
@@ -74,6 +79,8 @@ export function useViewerGestures({
     longPressed: boolean;
   } | null>(null);
   const longPress = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** 当前这根手指是否按滑动切换处理（触屏/手写笔） */
+  const swipePointer = useRef(false);
 
   const clearLongPress = () => {
     if (longPress.current) clearTimeout(longPress.current);
@@ -108,6 +115,8 @@ export function useViewerGestures({
         y: pts[0].y,
         tx: viewRef.current.x,
         ty: viewRef.current.y,
+        // 触屏未放大且有多张可切换时横向拖动是滑动切换；其余情况是平移
+        swipe: swipePointer.current && !!onSwipe,
       };
     }
   };
@@ -116,6 +125,7 @@ export function useViewerGestures({
     if (e.button) return;
     pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (pointers.current.size === 1) {
+      swipePointer.current = e.pointerType !== "mouse";
       tap.current = {
         x: e.clientX,
         y: e.clientY,
@@ -165,11 +175,15 @@ export function useViewerGestures({
     if (pts.length >= 2 && g.type === "pinch") {
       applyView(pinchView(viewRef.current, g, pts));
     } else if (pts.length === 1 && g.type === "drag") {
-      applyView({
-        ...viewRef.current,
-        x: g.tx + (p.x - g.x),
-        y: g.ty + (p.y - g.y),
-      });
+      // 触屏未放大：图片只跟手横向移动，抬手后决定切换还是回弹；其余情况是平移
+      if (g.swipe && viewRef.current.scale <= 1)
+        applyView({ ...viewRef.current, x: p.x - g.x, y: 0 });
+      else
+        applyView({
+          ...viewRef.current,
+          x: g.tx + (p.x - g.x),
+          y: g.ty + (p.y - g.y),
+        });
     }
   };
 
@@ -181,9 +195,16 @@ export function useViewerGestures({
       if (t) t.multi = true;
       startGesture();
     } else {
+      const g = gesture.current;
       gesture.current = null;
       tap.current = null;
       setDragging(false);
+      if (kind === "image" && g?.type === "drag" && g.swipe && viewRef.current.scale <= 1) {
+        // 横向拖动过阈值就切换（切换后视图随图片重置），否则回到原位
+        const dx = viewRef.current.x;
+        applyView({ ...viewRef.current, x: 0, y: 0 });
+        if (Math.abs(dx) >= SWIPE_PX) onSwipe?.(dx < 0 ? 1 : -1);
+      }
       if (
         t &&
         !t.moved &&

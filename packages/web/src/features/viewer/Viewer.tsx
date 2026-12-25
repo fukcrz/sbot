@@ -46,6 +46,7 @@ function ViewerDialog() {
       kind,
       resetDeps: [viewer.index, viewer.items],
       onStageTap: closeViewer,
+      onSwipe: viewer.items.length > 1 ? stepViewer : undefined,
       onImageLongPress: ({ x, y }) =>
         setMenu({ anchor: { left: x, right: x, top: y, bottom: y }, image }),
     });

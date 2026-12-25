@@ -133,15 +133,22 @@ export function useChatScroll(
       (el) => el.dataset.id === target,
     );
     if (!item) return;
+    // 并入图集的消息本身没有可见内容：定位与闪烁都落在它所属图集的那条消息上
+    let anchor: HTMLElement = item;
+    while (
+      anchor.classList.contains("albumMember") &&
+      anchor.previousElementSibling instanceof HTMLElement
+    )
+      anchor = anchor.previousElementSibling;
     endSmooth();
     nearBottom.current = false;
     syncAtBottom(false);
     syncHasNew(false);
     prepended.current = true;
-    item.scrollIntoView({ block: "center" });
-    delete item.dataset.flash;
-    void item.offsetWidth;
-    item.dataset.flash = "";
+    anchor.scrollIntoView({ block: "center" });
+    delete anchor.dataset.flash;
+    void anchor.offsetWidth;
+    anchor.dataset.flash = "";
     clearPendingJump(bot.id);
   }, [messages, bot?.id, bot?.pendingJumpId, clearPendingJump]);
 

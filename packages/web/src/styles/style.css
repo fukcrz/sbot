@@ -936,57 +936,87 @@ article.pressing .attachBlock {
   height: 16px;
   color: var(--muted);
 }
+/* 图片：单图按原比例显示并限高；多图图集为统一裁切的缩略图网格 */
 .gallery {
+  --thumb: 140px;
+  --cols: 4;
+  --gap: 6px;
   margin-top: 9px;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  gap: 4px;
-  width: min(480px, 100%);
+  width: min(
+    calc(var(--cols) * var(--thumb) + (var(--cols) - 1) * var(--gap)),
+    100%
+  );
   max-width: 100%;
 }
-article:has(.gallery:not(.single)) {
-  width: 480px;
+.gallery.cols-2 {
+  --cols: 2;
+}
+.gallery.cols-3 {
+  --cols: 3;
+}
+.galleryGrid {
+  display: grid;
+  grid-template-columns: repeat(var(--cols), minmax(0, 1fr));
+  gap: var(--gap);
 }
 .gallery button {
-  flex: none;
-  height: var(--gallery-h, 168px);
+  position: relative;
+  display: block;
   max-width: 100%;
   border-radius: 12px;
   overflow: hidden;
   cursor: zoom-in;
   background: var(--bubble);
 }
+.galleryGrid button {
+  aspect-ratio: 1;
+}
 .gallery img {
   display: block;
+  width: 100%;
   height: 100%;
-  width: auto;
-  max-width: 100%;
   object-fit: cover;
 }
-.gallery button:first-child:nth-last-child(odd) {
-  grid-row: span 2;
+/* 超过显示上限：末位缩略图盖住剩余张数 */
+.galleryMore {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #000000a6;
+  color: #fff;
+  font-size: 20px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
-.gallery button:only-child {
-  grid-column: span 2;
+.galleryCount {
+  display: block;
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.out .galleryCount {
+  text-align: right;
 }
 .gallery.single {
-  display: block;
   width: fit-content;
-  max-width: 100%;
 }
 .gallery.single button {
-  display: block;
-  max-width: 100%;
   border-radius: 16px;
 }
 .gallery.single img {
-  display: block;
   width: auto;
   height: auto;
   max-width: 100%;
-  max-height: min(360px, 48vh);
+  max-height: min(360px, 40vh);
   object-fit: contain;
+}
+/* 并入前一条图集的消息：留一个零高度节点，消息索引与跳转定位仍可用 */
+#messages article.albumMember {
+  height: 0;
+  margin: 0;
+  overflow: hidden;
 }
 .question {
   margin-top: 16px;
@@ -2291,6 +2321,11 @@ footer {
 #viewer .viewerTools[hidden] {
   display: none;
 }
+#viewer #counter {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  color: #ffffffd9;
+}
 #viewer .viewerTools {
   position: absolute;
   bottom: 16px;
@@ -2319,8 +2354,8 @@ footer {
     gap: 8px;
   }
   #viewer .ib {
-    width: 34px;
-    height: 34px;
+    width: 44px;
+    height: 44px;
   }
   #viewer .viewerStage.text {
     padding: 0;
@@ -2484,7 +2519,11 @@ footer {
     min-width: 0;
   }
   .gallery {
-    --gallery-h: 120px;
+    --thumb: 104px;
+  }
+  /* 窄屏最多三列，缩略图不至于小到认不出 */
+  .gallery.cols-4 {
+    --cols: 3;
   }
   .choice {
     min-height: 40px;

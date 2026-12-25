@@ -11,9 +11,10 @@ import { Icon, type IconName } from "../../components/Icon";
 import { Avatar } from "../../components/Avatar";
 import { ActionMenu } from "../../components/ActionMenu";
 import { ImageMenuItems } from "../../components/ImageMenu";
+import type { MessageMenuState } from "./useMessageInteractions";
 import { Markdown } from "./Markdown";
 import { formatDateTime, isTextFileName, plainText } from "../../lib/utils";
-import { galleryImagesOf, type MessageMenuState } from "./useMessageInteractions";
+import { ALBUM_MAX_VISIBLE, galleryImagesOf, type AlbumInfo } from "./albums";
 import type {
   Attachment,
   Bot,
@@ -22,6 +23,13 @@ import type {
   MessageView,
   PreviewItem,
 } from "../../types";
+
+/** 缩略图网格的列数：按图片总数定，2–4 列 */
+function albumColumns(count: number): 2 | 3 | 4 {
+  if (count <= 2) return 2;
+  if (count === 3) return 3;
+  return 4;
+}
 
 function MessageTools({
   onCopy,
@@ -278,45 +286,69 @@ function FileFolderAction({
 
 function MessageAttachments({
   attachments,
+  images,
   onOpen,
   canOpenFolder,
   onOpenFolder,
   onReplyFile,
 }: {
   attachments: Attachment[];
+  /** 要展示的图片：图集首条消息传整组图片，其余传本条消息的图片 */
+  images: Attachment[];
   onOpen: (items: PreviewItem[], index: number) => void;
   canOpenFolder: boolean;
   onOpenFolder: (path: string) => void;
   onReplyFile: ((att: Attachment) => void) | null;
 }) {
-  const images = galleryImagesOf(attachments);
   const files = attachments
     .map((att, index) => ({ att, index }))
     .filter(({ att }) => att.kind !== "image" || !att.url);
+  const open = (index: number) =>
+    onOpen(
+      images.map((item) => ({
+        url: item.url,
+        kind: "image",
+        name: item.name,
+      })),
+      index,
+    );
+  // 超过显示上限时，末位缩略图盖「+N」（N 含这一张）；点击进查看器后左右切换看全部
+  const visible = Math.min(images.length, ALBUM_MAX_VISIBLE);
+  const hidden = images.length - visible + 1;
   return (
     <>
-      {images.length > 0 && (
-        <div className={images.length === 1 ? "gallery single" : "gallery"}>
-          {images.map((att, index) => (
-            <button
-              key={att.id || index}
-              data-image-index={index}
-              onClick={() =>
-                onOpen(
-                  images.map((item) => ({
-                    url: item.url,
-                    kind: "image",
-                    name: item.name,
-                  })),
-                  index,
-                )
-              }
-            >
-              <img src={att.url} alt={att.name || `图片 ${index + 1}`} />
-            </button>
-          ))}
+      {images.length === 1 ? (
+        <div className="gallery single">
+          <button
+            type="button"
+            data-image-index={0}
+            title={images[0].name || undefined}
+            onClick={() => open(0)}
+          >
+            <img src={images[0].url} alt={images[0].name || "图片 1"} />
+          </button>
         </div>
-      )}
+      ) : images.length > 1 ? (
+        <div className={`gallery cols-${albumColumns(visible)}`}>
+          <div className="galleryGrid">
+            {images.slice(0, visible).map((att, index) => (
+              <button
+                key={att.id || index}
+                type="button"
+                data-image-index={index}
+                title={att.name || undefined}
+                onClick={() => open(index)}
+              >
+                <img src={att.url} alt={att.name || `图片 ${index + 1}`} />
+                {index === visible - 1 && hidden > 1 && (
+                  <span className="galleryMore">{`+${hidden}`}</span>
+                )}
+              </button>
+            ))}
+          </div>
+          <span className="galleryCount">{`共 ${images.length} 张`}</span>
+        </div>
+      ) : null}
       {files.map(({ att, index }) =>
         att.kind === "video" && att.url ? (
           <video
@@ -659,6 +691,8 @@ export interface MessageItemProps {
   bot: Bot;
   /** 这一条是末尾消息，Bot 正在运行或刚提问等待回答时由它挂头像 */
   live: boolean;
+  /** 图集分组：lead 渲染整组图集，member 并入前一条不单独显示 */
+  album: AlbumInfo;
   /** 等待出字时的状态文案，按真实状态推导 */
   thinkingLabel: string;
   /** 触屏长按中：禁用选字与系统长按呼出并给出按压反馈 */
@@ -683,6 +717,7 @@ export function MessageItem({
   index,
   bot,
   live,
+  album,
   thinkingLabel,
   pressing,
   onPointerDown,
@@ -713,6 +748,15 @@ export function MessageItem({
     <MessageTools onCopy={onCopy} onReply={onReply} />
   ) : null;
   const hasTextBubble = chat && (!!m.text || !!m.docQuote);
+  // 并入前一条图集的消息：只留一个零高度节点，供跳转定位与数据索引，不显示内容
+  if (album.role === "member")
+    return (
+      <article
+        data-id={m.id}
+        data-index={index}
+        className={`${m.role === "user" ? "out" : "in"} albumMember`}
+      />
+    );
 
   return (
     <article
@@ -784,6 +828,11 @@ export function MessageItem({
         <div className="attachBlock">
           <MessageAttachments
             attachments={m.attachments}
+            images={
+              album.role === "lead"
+                ? album.images
+                : galleryImagesOf(m.attachments)
+            }
             onOpen={onOpenViewer}
             canOpenFolder={canOpenFolder}
             onOpenFolder={onOpenFolder}
