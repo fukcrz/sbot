@@ -8,6 +8,9 @@ import type { Cursor, EntryRecord, Registry } from "@earendil-works/pi-durable";
 import type {
   Attachment,
   BotStatus,
+  CompactionOperationView,
+  CompactionSource,
+  CompactionStatusView,
   MessageQuote,
   MessagesPage,
   MessageView,
@@ -44,7 +47,8 @@ export type RuntimeEvent = Extract<
       | "message.done"
       | "message.answered"
       | "message.expired"
-      | "bot.status";
+      | "bot.status"
+      | "compaction.updated";
   }
 >;
 
@@ -125,6 +129,11 @@ export interface OpenBotRuntimeOptions {
   compaction?: { botTokens: number; workerTokens: number };
   /** 结构化提问超时分钟数；未提供时使用默认值 10 */
   questionTimeout?: number;
+  /**
+   * 长期记忆候选的来源（由 bot-core 提供）：候选存在私有运行记录里，不进 memory/、继承或导出。
+   * 未提供时压缩状态中待确认候选数为 0。
+   */
+  compactionMemory?: () => { pending: number; candidates: import("@sbot/protocol").MemoryCandidateView[] };
 }
 
 export interface ResumeResult {
@@ -171,6 +180,19 @@ export interface BotRuntime {
   configureRoot(input: { modelRef: string; thinking: ThinkingLevel }): Promise<void>;
   /** 更新 Bot 主会话与 Worker 会话的上下文压缩阈值，并同步到现有会话 */
   configureCompaction(input: { botTokens: number; workerTokens: number }): Promise<void>;
+  /**
+   * 申请压缩 Bot 主会话上下文（与面板、阈值自动压缩共用同一套 pi-durable 压缩任务）：
+   * 不切会话、不删历史、不中断 Worker；同一请求 requestId 幂等，已有在途请求时合并返回。
+   */
+  requestRootCompaction(input: { source: CompactionSource; reason?: string; requestId: string }): Promise<{
+    operation: CompactionOperationView;
+    merged: boolean;
+    status: CompactionStatusView;
+  }>;
+  /** 当前主会话的压缩状态：估算用量、有效阈值、可执行性、在途压缩与最近结果 */
+  getRootCompactionStatus(): Promise<CompactionStatusView>;
+  /** 候选或记忆状态变化后重发一次 compaction.updated */
+  refreshRootCompactionStatus(): Promise<void>;
   admitUserMessage(input: Pick<BotInputDraft, "text" | "attachments" | "quote" | "from" | "wake" | "requestId"> & { visible?: boolean }): Promise<{ messageId: string }>;
   submitInput(input: BotInputDraft): Promise<{ submissionId: string; messageId?: string }>;
   /** 结构化提问（Bot 工具用），返回消息 id */

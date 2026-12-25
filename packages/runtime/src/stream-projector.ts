@@ -44,6 +44,8 @@ export interface StreamProjectorHost {
   rootId(): string | null;
   /** handleView 处理完条目后同步实时 run 状态：更新 busy 并刷新 bot.status */
   onLiveState(runBusy: boolean): void;
+  /** 同一快照里的 pi.live（含在途压缩与最近失败），供压缩状态跟随并推给面板 */
+  onLiveSnapshot(live: LiveState | undefined): void;
   /** 一轮视图处理完毕（空闲时用于调度待删 Worker 清理） */
   onViewHandled(initial: boolean, busy: boolean): void;
   /** 当前 run 的输入是否全部来自其他 Bot（用于抑制流式占位） */
@@ -97,6 +99,7 @@ export class StreamProjector {
     this.livePeerOnly =
       busy && live?.run ? this.host.runInputsPeerOnly(live.run.inputs.map((id) => String(id))) : false;
     this.host.onLiveState(busy);
+    this.host.onLiveSnapshot(live);
 
     if (!initial) this.updateStreamingFromLive(live);
     // 运行结束却没有对应 assistant entry 承接占位（例如失败/中止无最终文本）：清掉流式占位

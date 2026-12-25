@@ -24,8 +24,10 @@ export {
   InternalInputEntry,
   BotMessageEntry,
   QuestionEntry,
+  AnswerEntry,
   ExpiredEntry,
   SystemStatusEntry,
+  entryData,
 } from "./entries.ts";
 export { deleteWorkerRows } from "./delete-worker.ts";
 export { QUESTION_TIMEOUT_TASK_NAME } from "./question-timeout.ts";

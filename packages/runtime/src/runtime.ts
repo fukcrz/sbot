@@ -90,6 +90,7 @@ import { createQuestionTimeoutTask, QUESTION_TIMEOUT_TASK_NAME, type QuestionTim
 import { withInternalEventMarker } from "./internal-input.ts";
 import { inputTimeLine } from "./time.ts";
 import { createLogger, redact, type Logger } from "./log.ts";
+import { CompactionManager } from "./compaction.ts";
 
 const DB_FILE = "runtime.sqlite";
 const ROOT = BACKGROUND_CONTEXT;
@@ -164,6 +165,9 @@ export class Runtime implements BotRuntime {
   /** 已提交输入（submission id）→ 来源：对端 Bot 或普通用户/内部通道 */
   private submissionOrigins = new Map<string, PeerRef | "user">();
   private compactionThresholds: { botTokens: number; workerTokens: number };
+  private readonly compaction: CompactionManager;
+  /** Bot 主模型在 Bot 定义里的 modelRef（"model:<id>" 或空）；用于压缩状态判断模型与窗口 */
+  private rootModelRef = "";
 
   private busy = false;
   private cachedStatus: { status: BotStatus; workers: number } = { status: "idle", workers: 0 };
@@ -227,6 +231,7 @@ export class Runtime implements BotRuntime {
         this.busy = runBusy;
         this.refreshStatus();
       },
+      onLiveSnapshot: (live) => this.compaction.observeLive(live),
       onViewHandled: (initial, busy) => {
         if (!initial && !busy && this.pendingStore.size > 0) this.pendingStore.schedule();
       },
@@ -249,6 +254,25 @@ export class Runtime implements BotRuntime {
       nudgeQuestion: (messageId) => this.nudgeQuestion(messageId),
     };
     this.questionTimeoutTask = createQuestionTimeoutTask(questionTimeoutHost);
+    this.compaction = new CompactionManager({
+      botId: options.botId,
+      botDir: options.botDir,
+      logger: this.logger,
+      emit: (event) => this.emit(event),
+      root: () => this.root,
+      harness: () => this.harness,
+      isClosing: () => this.closing,
+      botTokens: () => this.compactionThresholds.botTokens,
+      hasUsableModel: () => this.providers.resolveModel(this.rootModelRef) !== null,
+      modelWindow: () => this.rootModelWindow(),
+      memory: () => {
+        try {
+          return options.compactionMemory?.() ?? { pending: 0, candidates: [] };
+        } catch {
+          return { pending: 0, candidates: [] };
+        }
+      },
+    });
   }
 
   // ------------------------------------------------------------------
@@ -258,6 +282,7 @@ export class Runtime implements BotRuntime {
   async init(): Promise<void> {
     fs.mkdirSync(this.options.botDir, { recursive: true });
     this.pendingStore.processStartup();
+    this.compaction.load();
     await this.providers.init(this.options.providers);
     this.usageStore.load();
     this.installRuntimeTasks();
@@ -529,6 +554,7 @@ export class Runtime implements BotRuntime {
   async resume(): Promise<ResumeResult> {
     const harness = this.requireHarness();
     harness.resume();
+    await this.compaction.restore();
     await this.reconcileStuckWorkerAnchors();
     await this.reconcileMissingTaskDefs();
     await this.refreshGraph();
@@ -646,6 +672,7 @@ export class Runtime implements BotRuntime {
   async close(): Promise<void> {
     if (this.closing) return;
     this.closing = true;
+    this.compaction.dispose();
     this.providers.dispose();
     await this.pendingStore.stop();
     await this.teardownHarness();
@@ -690,6 +717,7 @@ export class Runtime implements BotRuntime {
   async configureRoot(input: { modelRef: string; thinking: ThinkingLevel }): Promise<void> {
     const root = this.requireRoot();
     const resolved = this.providers.resolveModel(input.modelRef);
+    this.rootModelRef = resolved ? input.modelRef : "";
     const selection = this.resolveSelection(
       this.options.registry.snapshot(),
       this.options.botExtensions,
@@ -771,6 +799,32 @@ export class Runtime implements BotRuntime {
         this.logger.warn("worker compaction configure failed", { conversationId: worker.conversationId, error: err });
       });
     }
+  }
+
+  // ------------------------------------------------------------------
+  // 主会话手动压缩（工具与面板入口共用）
+  // ------------------------------------------------------------------
+
+  requestRootCompaction(input: { source: "tool" | "panel"; reason?: string; requestId: string }) {
+    return this.compaction.request(input);
+  }
+
+  getRootCompactionStatus() {
+    return this.compaction.status();
+  }
+
+  refreshRootCompactionStatus(): Promise<void> {
+    return this.compaction.publish();
+  }
+
+  /** 主会话当前模型的上下文窗口；模型不可用时按缺省 */
+  private rootModelWindow(): { contextWindow: number } | null {
+    const resolved = this.providers.resolveModel(this.rootModelRef);
+    if (!resolved) return null;
+    const match = this.providers
+      .listModelWindows()
+      .find((item) => item.provider === resolved.provider && item.modelId === resolved.modelId);
+    return match ? { contextWindow: match.contextWindow } : null;
   }
 
   /**
