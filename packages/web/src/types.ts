@@ -18,6 +18,7 @@ import type {
   SkillView,
   ThinkingLevel,
   UsageRange,
+  UsageSourceFilter,
   UsageSummary,
 } from "@sbot/protocol";
 
@@ -82,6 +83,7 @@ export type {
   UsageBucket,
   UsageModelRow,
   UsageRange,
+  UsageSourceFilter,
   UsageSummary,
   WatchEvent,
 } from "@sbot/protocol";
@@ -112,6 +114,7 @@ export interface Bot extends Omit<BotSummary, "status" | "thinking"> {
   draftDirs?: DraftDir[];
   draftQuote?: MessageQuote;
   usageRange?: UsageRange;
+  usageSource?: UsageSourceFilter;
   sending?: boolean;
   uploading?: boolean;
 

@@ -1,4 +1,4 @@
-import type { UsageRange } from "../types";
+import type { UsageRange, UsageSourceFilter } from "../types";
 import type { PanelKey } from "./types";
 import type { BotEnv } from "./botContext";
 import { findBot, findServer, locateBot, serverRef } from "./helpers";
@@ -183,7 +183,7 @@ export function createLoaderActions(env: BotEnv) {
       }
     },
 
-    loadUsage: async (botId: string, range: UsageRange) => {
+    loadUsage: async (botId: string, range: UsageRange, source: UsageSourceFilter = "all") => {
       const located = locateBot(get(), botId);
       if (!located) return;
       set((s) => {
@@ -191,13 +191,15 @@ export function createLoaderActions(env: BotEnv) {
         if (bot) bot.usageLoading = true;
       });
       try {
-        const data = await api.queryUsage(serverRef(located.server), botId, range);
+        const data = await api.queryUsage(serverRef(located.server), botId, range, source);
         set((s) => {
           const bot = findBot(s, located.serverId, botId);
-          // 期间切换了范围：丢弃旧响应，避免把界面改回旧范围
+          // 期间切换了范围或来源：丢弃旧响应，避免把界面改回旧筛选
           if (!bot || (bot.usageRange !== undefined && bot.usageRange !== range)) return;
+          if (bot.usageSource !== undefined && bot.usageSource !== source) return;
           bot.usage = { range, data };
           bot.usageRange = range;
+          bot.usageSource = source;
           bot.usageLoading = false;
         });
       } catch (error) {
@@ -215,6 +217,16 @@ export function createLoaderActions(env: BotEnv) {
       set((s) => {
         const bot = findBot(s, c.serverId, c.bot.id);
         if (bot) bot.usageRange = range;
+        s.panelPath = ["usage"];
+      });
+    },
+
+    updateBotUsageSource: (source: UsageSourceFilter) => {
+      const c = ctx();
+      if (!c) return;
+      set((s) => {
+        const bot = findBot(s, c.serverId, c.bot.id);
+        if (bot) bot.usageSource = source;
         s.panelPath = ["usage"];
       });
     },

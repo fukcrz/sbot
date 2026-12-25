@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 import type { Models } from "@earendil-works/pi-ai/models";
-import type { UsageBucket, UsageModelRow, UsageRange, UsageSummary } from "@sbot/protocol";
+import type { UsageBucket, UsageModelRow, UsageRange, UsageSource, UsageSourceFilter, UsageSummary } from "@sbot/protocol";
 
 export interface UsageNumbers {
   input: number;
@@ -39,6 +39,7 @@ export class UsageStore {
   constructor(
     private readonly filePath: string,
     private readonly resolveConversationId?: (sessionId: string) => string | undefined,
+    private readonly resolveSourceByConversation?: (conversationId: string) => Promise<UsageSource | undefined>,
   ) {
     fs.mkdirSync(path.dirname(filePath), { recursive: true });
   }
@@ -145,9 +146,23 @@ export class UsageStore {
     });
   }
 
-  query(range: UsageRange, now: Date = new Date()): UsageSummary {
+  async query(range: UsageRange, now: Date = new Date(), source: UsageSourceFilter = "all"): Promise<UsageSummary> {
     this.ensureLoaded();
-    const { start, end, buckets } = rangeWindow(range, now, this.records.values());
+    const sourceCache = new Map<string, UsageSource | undefined>();
+    const sourceOf = async (rec: UsageRecord): Promise<UsageSource | undefined> => {
+      if (!rec.conversationId || !this.resolveSourceByConversation) return undefined;
+      if (sourceCache.has(rec.conversationId)) return sourceCache.get(rec.conversationId);
+      const value = await this.resolveSourceByConversation(rec.conversationId);
+      sourceCache.set(rec.conversationId, value);
+      return value;
+    };
+    const inRange: Array<{ rec: UsageRecord; origin: UsageSource | undefined }> = [];
+    for (const rec of this.records.values()) {
+      const origin = await sourceOf(rec);
+      if (source !== "all" && origin !== source) continue;
+      inRange.push({ rec, origin });
+    }
+    const { start, end, buckets } = rangeWindow(range, now, inRange.map((item) => item.rec));
     const bucketIndex = new Map<string, number>();
     buckets.forEach((b, i) => bucketIndex.set(b.key, i));
     const series: UsageBucket[] = buckets.map((b) => ({
@@ -158,13 +173,14 @@ export class UsageStore {
       cacheWrite: 0,
     }));
     const models = new Map<string, UsageModelRow>();
-    const totals = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, unknownRequests: 0, requests: 0 };
+    const totals = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, unknownRequests: 0, unknownSourceRequests: 0, requests: 0 };
 
-    for (const rec of this.records.values()) {
+    for (const { rec, origin } of inRange) {
       const sent = Date.parse(rec.sentAt);
       if (!Number.isFinite(sent)) continue;
       if (sent < start.getTime() || sent >= end.getTime()) continue;
       totals.requests += 1;
+      if (!origin) totals.unknownSourceRequests += 1;
       const known = !!rec.usage && !allZero(rec.usage);
       if (!known || rec.unknown) totals.unknownRequests += 1;
       const input = known ? rec.usage!.input ?? 0 : 0;
@@ -204,11 +220,13 @@ export class UsageStore {
 
     return {
       range,
+      source,
       input: totals.input,
       output: totals.output,
       cacheRead: totals.cacheRead,
       cacheWrite: totals.cacheWrite,
       unknownRequests: totals.unknownRequests,
+      unknownSourceRequests: totals.unknownSourceRequests,
       requests: totals.requests,
       series,
       models: [...models.values()].sort((a, b) => modelTotal(b) - modelTotal(a)),

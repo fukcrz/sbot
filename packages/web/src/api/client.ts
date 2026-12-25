@@ -37,6 +37,7 @@ import type {
   UpdateProviderRequest,
   UpdateServerRequest,
   UsageRange,
+  UsageSourceFilter,
   UsageSummary,
 } from "@sbot/protocol";
 
@@ -596,8 +597,9 @@ export async function queryUsage(
   server: ServerRef,
   botId: string,
   range: UsageRange,
+  source: UsageSourceFilter = "all",
 ): Promise<UsageSummary> {
-  return apiFetch(server, `${Routes.usage(botId)}?range=${range}`);
+  return apiFetch(server, `${Routes.usage(botId)}?range=${range}&source=${source}`);
 }
 
 // ---------------------------------------------------------------------------

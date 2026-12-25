@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { useAppStore, currentBot } from "../../store/appStore";
 import { CustomSelect } from "../../components/CustomSelect";
-import type { Bot, SelectOption, UsageRange } from "../../types";
+import type { Bot, SelectOption, UsageRange, UsageSourceFilter } from "../../types";
 
 /** 将用量记录里的实际调用标识映射为界面上的「供应商名/模型名」 */
 function usageModelLabel(bot: Bot, providerKey: string, modelKey: string) {
@@ -28,6 +28,12 @@ const rangeOptions: SelectOption[] = [
   ["month", "本月"],
   ["lastMonth", "上月"],
   ["all", "累计"],
+];
+
+const sourceOptions: Array<[UsageSourceFilter, string]> = [
+  ["all", "全部"],
+  ["bot", "Bot"],
+  ["worker", "Worker"],
 ];
 
 const chartTitles: Record<UsageRange, string> = {
@@ -61,20 +67,25 @@ export function UsagePanel() {
   const store = useAppStore();
   const bot = currentBot(store);
   const selected: UsageRange = (bot?.usageRange || "week") as UsageRange;
+  const selectedSource: UsageSourceFilter = bot?.usageSource || "all";
   const loadUsage = store.loadUsage;
   const botId = bot?.id;
 
   useEffect(() => {
-    if (botId) void loadUsage(botId, selected);
-  }, [botId, selected, loadUsage]);
+    if (botId) void loadUsage(botId, selected, selectedSource);
+  }, [botId, selected, selectedSource, loadUsage]);
 
   if (!bot) return null;
   const summary =
-    bot.usage && bot.usage.range === selected ? bot.usage.data : undefined;
+    bot.usage &&
+    bot.usage.range === selected &&
+    bot.usage.data.source === selectedSource
+      ? bot.usage.data
+      : undefined;
 
   const toolbar = (
     <div className="usageToolbar">
-      <div className="field">
+      <div className="field usageRangeField">
         <span>时间范围</span>
         <CustomSelect
           label="时间范围"
@@ -83,6 +94,22 @@ export function UsagePanel() {
           onChange={(range) => store.updateBotUsageRange(range as UsageRange)}
           searchable={false}
         />
+      </div>
+      <div className="field usageSourceField">
+        <span>来源</span>
+        <div className="usageSourceTabs" role="group" aria-label="来源">
+          {sourceOptions.map(([value, label]) => (
+            <button
+              key={value}
+              type="button"
+              className={selectedSource === value ? "active" : undefined}
+              aria-pressed={selectedSource === value}
+              onClick={() => store.updateBotUsageSource(value)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
       </div>
     </div>
   );
@@ -146,17 +173,25 @@ export function UsagePanel() {
         <div>
           <small>缓存读取</small>
           <strong>{formatToken(summary.cacheRead)}</strong>
-          <em className="usageRate">命中率 {hitRate === null ? "—" : `${hitRate}%`}</em>
         </div>
         <div>
           <small>缓存写入</small>
           <strong>{formatToken(summary.cacheWrite)}</strong>
         </div>
         <div>
+          <small>缓存命中率</small>
+          <strong>{hitRate === null ? "—" : `${hitRate}%`}</strong>
+        </div>
+        <div>
           <small>用量未知</small>
           <strong>{summary.unknownRequests} 次</strong>
         </div>
       </div>
+      {summary.unknownSourceRequests > 0 && (
+        <div className="usageSourceNote">
+          含来源未知请求 {summary.unknownSourceRequests} 次
+        </div>
+      )}
       <section className="usageSection">
         <div className="usageSectionHead">
           <h3>{chartTitle}</h3>
@@ -272,16 +307,20 @@ export function UsagePanel() {
         {summary.models.length ? (
           summary.models.map((m) => (
             <div className="usageRow" key={`${m.provider}/${m.model}`}>
-              <span className="grow">
-                {usageModelLabel(bot, m.provider, m.model)}
-                <small>
-                  输入 {formatToken(m.input)} · 缓存读 {formatToken(m.cacheRead)} ·
-                  缓存写 {formatToken(m.cacheWrite)} · 输出 {formatToken(m.output)}
-                </small>
-              </span>
-              <strong>
-                {formatToken(m.input + m.output + m.cacheRead + m.cacheWrite)}
-              </strong>
+              <div className="usageRowHead">
+                <span className="usageModelName">
+                  {usageModelLabel(bot, m.provider, m.model)}
+                </span>
+                <strong>
+                  {formatToken(m.input + m.output + m.cacheRead + m.cacheWrite)}
+                </strong>
+              </div>
+              <div className="usageRowStats">
+                <span><small>输入</small><b>{formatToken(m.input)}</b></span>
+                <span><small>缓存读</small><b>{formatToken(m.cacheRead)}</b></span>
+                <span><small>缓存写</small><b>{formatToken(m.cacheWrite)}</b></span>
+                <span><small>输出</small><b>{formatToken(m.output)}</b></span>
+              </div>
             </div>
           ))
         ) : (

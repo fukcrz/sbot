@@ -33,6 +33,7 @@ import type {
   UpdateBotProfileRequest,
   UpdateProviderRequest,
   UsageRange,
+  UsageSourceFilter,
   UsageSummary,
   WatchEvent, Matter, MatterCreateInput, MatterPatch, MatterEvent, MatterEventInput, MatterDeliverable, MatterDeliverableInput, MatterState,
 } from "@sbot/protocol";
@@ -159,7 +160,7 @@ export interface SbotService {
   resolveFile(botId: string, fileId: string): Promise<{ path: string; name: string; kind: string } | null>;
 
   // ---- 用量 ----
-  queryUsage(botId: string, range: UsageRange): Promise<UsageSummary>;
+  queryUsage(botId: string, range: UsageRange, source?: UsageSourceFilter): Promise<UsageSummary>;
   listMatterState(botId: string): MatterState;
   getMatter(botId: string, id: string): Matter;
   createMatter(botId: string, input: MatterCreateInput): Promise<Matter>;

@@ -20,6 +20,7 @@ import type {
   ThemeMode,
   ThinkingLevel,
   UsageRange,
+  UsageSourceFilter,
 } from "../types";
 import type { TransferItem } from "../lib/inherit";
 
@@ -198,6 +199,7 @@ export interface AppState {
   startFrp: () => Promise<void>;
   stopFrp: () => Promise<void>;
   updateBotUsageRange: (range: UsageRange) => void;
+  updateBotUsageSource: (source: UsageSourceFilter) => void;
 
   // bots
   createBotOnServer: (
@@ -280,7 +282,7 @@ export interface AppState {
   returnToLatest: (botId: string) => Promise<void>;
   /** 正在看最新且长时间未上看历史时，把较早的已加载消息释放回分页状态 */
   releaseHistory: (botId: string) => void;
-  loadUsage: (botId: string, range: UsageRange) => Promise<void>;
+  loadUsage: (botId: string, range: UsageRange, source?: UsageSourceFilter) => Promise<void>;
   getTransferItems: (
     serverId: string,
     botId: string,

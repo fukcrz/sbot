@@ -537,6 +537,8 @@ export interface SaveInheritanceRequest {
 }
 
 export type UsageRange = "today" | "yesterday" | "week" | "lastWeek" | "month" | "lastMonth" | "all";
+export type UsageSourceFilter = "all" | "bot" | "worker";
+export type UsageSource = "bot" | "worker";
 
 export interface UsageBucket {
   label: string;
@@ -558,11 +560,13 @@ export interface UsageModelRow {
 
 export interface UsageSummary {
   range: UsageRange;
+  source: UsageSourceFilter;
   input: number;
   output: number;
   cacheRead: number;
   cacheWrite: number;
   unknownRequests: number;
+  unknownSourceRequests: number;
   requests: number;
   series: UsageBucket[];
   models: UsageModelRow[];

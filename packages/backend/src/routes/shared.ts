@@ -1,5 +1,5 @@
 import type { FastifyRequest } from "fastify";
-import type { LoginAction, ProviderAuthMethod, ThinkingLevel, UsageRange } from "@sbot/protocol";
+import type { LoginAction, ProviderAuthMethod, ThinkingLevel, UsageRange, UsageSourceFilter } from "@sbot/protocol";
 import { badRequest, httpError } from "../errors.ts";
 
 /** 与 @sbot/bot-core 的 UploadFileInput 结构一致（backend 只依赖 SbotService 契约） */
@@ -10,6 +10,7 @@ export interface UploadFileInput {
 }
 
 export const USAGE_RANGES: readonly UsageRange[] = ["today", "yesterday", "week", "lastWeek", "month", "lastMonth", "all"];
+export const USAGE_SOURCE_FILTERS: readonly UsageSourceFilter[] = ["all", "bot", "worker"];
 export const THINKING_LEVELS: readonly ThinkingLevel[] = ["off", "low", "medium", "high", "xhigh", "max"];
 export const LOGIN_ACTIONS: readonly LoginAction[] = ["start", "finish", "cancel", "logout"];
 export const AUTH_METHODS: readonly ProviderAuthMethod[] = ["api_key", "oauth", "none"];

@@ -22,6 +22,7 @@ import type {
   ProviderModel,
   ThinkingLevel,
   UsageRange,
+  UsageSourceFilter,
   UsageSummary,
   WatchEventPayload,
 } from "@sbot/protocol";
@@ -282,7 +283,7 @@ export interface BotRuntime {
   listTasks(): Promise<BackgroundTaskInfo[]>;
 
   // ---- 用量 ----
-  queryUsage(range: UsageRange, now?: Date): UsageSummary;
+  queryUsage(range: UsageRange, source?: UsageSourceFilter, now?: Date): Promise<UsageSummary>;
 
   // ---- 消息查询（供 bot-core 工具读取历史等） ----
   getMessage(messageId: string): Promise<MessageView | null>;

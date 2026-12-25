@@ -1,7 +1,7 @@
 /** 消息、引用、附件与用量 */
 import fs from "node:fs";
 import path from "node:path";
-import type { AnswerQuestionRequest, Attachment, DocQuote, MessageQuote, MessagesPage, MessageView, SendMessageRequest, SendMessageResponse, UsageRange, UsageSummary } from "@sbot/protocol";
+import type { AnswerQuestionRequest, Attachment, DocQuote, MessageQuote, MessagesPage, MessageView, SendMessageRequest, SendMessageResponse, UsageRange, UsageSourceFilter, UsageSummary } from "@sbot/protocol";
 import { messageIdFor, type BotInputDraft } from "@sbot/runtime";
 import { writeBotJson, type StoredBot } from "../botData.ts";
 import type { UploadFileInput, RegisterDirectoryRequest, RegisterFileRequest } from "../service.ts";
@@ -444,8 +444,8 @@ export function createMessages(core: Core) {
       return { ok: true };
     },
 
-    async queryUsage(botId: string, range: UsageRange): Promise<UsageSummary> {
-      return core.runtimeOf(botId).queryUsage(range);
+    async queryUsage(botId: string, range: UsageRange, source: UsageSourceFilter = "all"): Promise<UsageSummary> {
+      return await core.runtimeOf(botId).queryUsage(range, source);
     },
   };
 }

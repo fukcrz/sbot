@@ -31,6 +31,7 @@ import type {
   UpdateBotProfileRequest,
   UpdateProviderRequest,
   UsageRange,
+  UsageSourceFilter,
   UsageSummary,
   WatchEvent, Matter, MatterCreateInput, MatterPatch, MatterEvent, MatterEventInput, MatterDeliverable, MatterDeliverableInput, MatterState,
 } from "@sbot/protocol";
@@ -254,8 +255,8 @@ export class BotCoreService implements SbotService, CoreHost, TaskHost {
     return this.core.resolveFile(botId, fileId);
   }
 
-  queryUsage(botId: string, range: UsageRange): Promise<UsageSummary> {
-    return this.core.queryUsage(botId, range);
+  queryUsage(botId: string, range: UsageRange, source: UsageSourceFilter = "all"): Promise<UsageSummary> {
+    return this.core.queryUsage(botId, range, source);
   }
 
   listMatterState(botId: string): MatterState { return this.core.listMatterState(botId); }

@@ -43,6 +43,7 @@ import type {
   ProviderLoginState,
   ThinkingLevel,
   UsageRange,
+  UsageSourceFilter,
   UsageSummary,
 } from "@sbot/protocol";
 import type {
@@ -203,8 +204,14 @@ export class Runtime implements BotRuntime {
         }
       },
     });
-    this.usageStore = new UsageStore(path.join(options.botDir, "usage.jsonl"), (sessionId) =>
-      this.sessionConversations.get(sessionId),
+    this.usageStore = new UsageStore(
+      path.join(options.botDir, "usage.jsonl"),
+      (sessionId) => this.sessionConversations.get(sessionId),
+      async (conversationId) => {
+        if (conversationId === this.rootConversationId) return "bot";
+        const meta = await this.directory.metaOf(conversationId).catch(() => null);
+        return meta ? "worker" : undefined;
+      },
     );
     this.pendingStore = new PendingDeleteStore(
       options.botDir,
@@ -1775,8 +1782,8 @@ export class Runtime implements BotRuntime {
     return infos;
   }
 
-  queryUsage(range: UsageRange, now?: Date): UsageSummary {
-    return this.usageStore.query(range, now ?? new Date());
+  queryUsage(range: UsageRange, source: UsageSourceFilter = "all", now?: Date): Promise<UsageSummary> {
+    return this.usageStore.query(range, now ?? new Date(), source);
   }
 
   // ------------------------------------------------------------------
