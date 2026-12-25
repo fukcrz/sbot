@@ -9,7 +9,6 @@ import type {
   CompactionOperationView,
   CompactionStatusView,
   CompactionThresholds,
-  ResolveMemoryCandidateRequest,
   CreateBotRequest,
   CreateProviderRequest,
   FetchedProviderModel,
@@ -296,17 +295,6 @@ export async function runCompaction(
   return apiFetch(server, Routes.compactionRun(botId), {
     method: "POST",
     json: { requestId },
-  });
-}
-
-export async function resolveMemoryCandidate(
-  server: ServerRef,
-  botId: string,
-  input: ResolveMemoryCandidateRequest,
-): Promise<CompactionStatusView> {
-  return apiFetch(server, Routes.compactionCandidates(botId), {
-    method: "POST",
-    json: input,
   });
 }
 

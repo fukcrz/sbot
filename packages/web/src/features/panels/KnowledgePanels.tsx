@@ -388,12 +388,10 @@ export function CompactionPanel() {
   const bot = currentBot(state);
   const [botTokens, setBotTokens] = useState(String(bot?.compaction?.botTokens ?? 500000));
   const [workerTokens, setWorkerTokens] = useState(String(bot?.compaction?.workerTokens ?? 300000));
-  const [editing, setEditing] = useState<{ id: string; content: string } | null>(null);
   useEffect(() => {
     if (!bot) return;
     setBotTokens(String(bot.compaction?.botTokens ?? 500000));
     setWorkerTokens(String(bot.compaction?.workerTokens ?? 300000));
-    setEditing(null);
   }, [bot?.id]);
   useEffect(() => {
     if (bot?.id) void state.loadCompactionStatus(bot.id);
@@ -402,7 +400,6 @@ export function CompactionPanel() {
 
   const status = bot.compactionStatus;
   const active = status?.active;
-  const pending = status?.candidates ?? [];
   const ratio =
     status?.contextTokens !== undefined && status.contextWindow && status.contextWindow > 0
       ? Math.min(100, Math.max(0, (status.contextTokens / status.contextWindow) * 100))
@@ -465,83 +462,6 @@ export function CompactionPanel() {
           </button>
         </div>
       </section>
-
-      {pending.length > 0 && (
-        <section className="compactionSection">
-          <div className="compactionSectionHead">
-            <span>记忆候选</span>
-            <span className="compactionCount">{pending.length}</span>
-          </div>
-          <div className="compactionCandidates">
-            {pending.map((item) => {
-              const isEditing = editing?.id === item.id;
-              return (
-                <div key={item.id} className="compactionCandidate">
-                  {isEditing ? (
-                    <>
-                      <label className="field">
-                        <span>内容</span>
-                        <textarea
-                          value={editing.content}
-                          onChange={(e) => setEditing({ id: item.id, content: e.target.value })}
-                        />
-                      </label>
-                      <div className="compactionCandidateActions">
-                        <button
-                          type="button"
-                          className="quiet"
-                          onClick={() => setEditing(null)}
-                        >
-                          取消
-                        </button>
-                        <button
-                          type="button"
-                          className="primary"
-                          disabled={!editing.content.trim()}
-                          onClick={() => {
-                            const content = editing.content;
-                            setEditing(null);
-                            void state.resolveMemoryCandidate(bot.id, { id: item.id, action: "accept", content });
-                          }}
-                        >
-                          保存
-                        </button>
-                      </div>
-                    </>
-                  ) : (
-                    <>
-                      <p className="compactionCandidateText">{item.text}</p>
-                      <div className="compactionCandidateActions">
-                        <button
-                          type="button"
-                          className="quiet"
-                          onClick={() => void state.resolveMemoryCandidate(bot.id, { id: item.id, action: "ignore" })}
-                        >
-                          忽略
-                        </button>
-                        <button
-                          type="button"
-                          className="quiet"
-                          onClick={() => setEditing({ id: item.id, content: item.text })}
-                        >
-                          编辑
-                        </button>
-                        <button
-                          type="button"
-                          className="primary"
-                          onClick={() => void state.resolveMemoryCandidate(bot.id, { id: item.id, action: "accept" })}
-                        >
-                          同意
-                        </button>
-                      </div>
-                    </>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        </section>
-      )}
 
       <section className="compactionSection">
         <div className="compactionSectionHead">阈值设置</div>

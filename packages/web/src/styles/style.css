@@ -3183,7 +3183,7 @@ footer {
   user-select: text;
 }
 
-/* 上下文压缩面板：卡片分组 + 明确标注层级 + 候选卡片纵向排布（不挤正文） */
+/* 上下文压缩面板：卡片分组 + 明确标注层级 */
 .compactionPanel {
   display: flex;
   flex-direction: column;
@@ -3268,62 +3268,6 @@ footer {
   padding: 0 2px;
   font-size: 13px;
   color: var(--ink);
-}
-.compactionCount {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 20px;
-  height: 20px;
-  padding: 0 6px;
-  border-radius: 10px;
-  background: var(--line);
-  color: var(--muted);
-  font-size: 12px;
-}
-.compactionCandidates {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-.compactionCandidate {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 12px 14px;
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  background: var(--card);
-}
-.compactionCandidateText {
-  margin: 0;
-  color: var(--ink);
-  font-size: 14px;
-  line-height: 1.55;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-.compactionCandidateActions {
-  display: flex;
-  justify-content: flex-end;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-.compactionCandidateActions button {
-  flex: none;
-  white-space: nowrap;
-  min-height: 30px;
-  padding: 4px 12px;
-}
-.compactionCandidateActions .quiet {
-  color: var(--ink);
-  background: var(--line);
-}
-.compactionCandidate textarea {
-  min-height: 72px;
-  height: auto;
-  line-height: 1.5;
 }
 .compactionThresholdForm {
   gap: 12px;

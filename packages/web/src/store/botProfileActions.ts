@@ -197,23 +197,6 @@ export function createBotProfileActions(env: BotEnv) {
       }
     },
 
-    resolveMemoryCandidate: async (
-      botId: string,
-      input: { id: string; action: "accept" | "ignore"; content?: string },
-    ) => {
-      const located = locateBot(get(), botId);
-      if (!located) return;
-      try {
-        const status = await api.resolveMemoryCandidate(serverRef(located.server), botId, input);
-        set((s) => {
-          const bot = findBot(s, located.serverId, botId);
-          if (bot) bot.compactionStatus = status;
-        });
-      } catch (error) {
-        fail(error);
-      }
-    },
-
     saveMemoryFile: async (
       originalPath: string,
       nextPath: string,
