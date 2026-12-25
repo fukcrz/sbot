@@ -52,9 +52,10 @@ function MessageTools({
   );
 }
 
-/** 能直接预览的文件类型：PDF 与文本类 */
-export function previewKindOf(att: Attachment): "pdf" | "text" | null {
+/** 能直接预览的文件类型：视频、PDF 与文本类 */
+export function previewKindOf(att: Attachment): "video" | "pdf" | "text" | null {
   if (!att.url) return null;
+  if (att.kind === "video") return "video";
   if (att.kind === "pdf") return "pdf";
   if (att.kind === "text" || isTextFileName(att.name || "")) return "text";
   return null;
@@ -378,13 +379,51 @@ function MessageAttachments({
             />
           </div>
         ) : att.kind === "video" && att.url ? (
-          <video
-            key={att.id || index}
-            className="msgMedia"
-            controls
-            playsInline
-            src={att.url}
-          />
+          <div key={att.id || index} className="row file" data-file-index={index}>
+            <button
+              type="button"
+              className="fileOpen"
+              onClick={() =>
+                onOpen(
+                  [{ url: att.url!, kind: "video", name: att.name, path: att.path }],
+                  0,
+                )
+              }
+            >
+              <Icon name="play" />
+              <span className="grow">{att.name}</span>
+            </button>
+            {onReplyFile && (
+              <button
+                type="button"
+                className="ib fileAction"
+                title="引用回复"
+                aria-label="引用回复"
+                onClick={() => onReplyFile(att)}
+              >
+                <Icon name="reply" />
+              </button>
+            )}
+            <FileFolderAction
+              path={att.path}
+              canOpenFolder={canOpenFolder}
+              onOpenFolder={onOpenFolder}
+            />
+            <button
+              type="button"
+              className="ib fileAction"
+              title="预览"
+              aria-label="预览"
+              onClick={() =>
+                onOpen(
+                  [{ url: att.url!, kind: "video", name: att.name, path: att.path }],
+                  0,
+                )
+              }
+            >
+              <Icon name="eye" />
+            </button>
+          </div>
         ) : att.kind === "audio" && att.url ? (
           <audio
             key={att.id || index}
