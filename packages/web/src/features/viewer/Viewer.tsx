@@ -41,15 +41,40 @@ function ViewerDialog() {
     image: ImageTarget;
   } | null>(null);
   const closeMenu = useCallback(() => setMenu(null), []);
-  const { stageRef, view, viewRef, dragging, applyView, resetView, setScale, stageHandlers } =
+  const count = viewer.items.length;
+  const canSwipe = kind === "image" && count > 1;
+  const prevItem = canSwipe
+    ? viewer.items[(viewer.index - 1 + count) % count]
+    : undefined;
+  const nextItem = canSwipe
+    ? viewer.items[(viewer.index + 1) % count]
+    : undefined;
+  const { stageRef, view, viewRef, dragging, applyView, resetView, setScale, trackOffset, trackAnimating, stageHandlers } =
     useViewerGestures({
       kind,
       resetDeps: [viewer.index, viewer.items],
       onStageTap: closeViewer,
-      onSwipe: viewer.items.length > 1 ? stepViewer : undefined,
+      onSwipe: canSwipe
+        ? (steps: number) => {
+            const state = useAppStore.getState();
+            const v = state.viewer;
+            if (!v || !v.items.length) return;
+            const len = v.items.length;
+            state.setViewerIndex((((v.index + steps) % len) + len) % len);
+          }
+        : undefined,
       onImageLongPress: ({ x, y }) =>
         setMenu({ anchor: { left: x, right: x, top: y, bottom: y }, image }),
     });
+
+  // 预取相邻两张之外的再远一张，快速连续滑动时图片已经在缓存里
+  useEffect(() => {
+    if (!canSwipe) return;
+    for (const delta of [-2, 2]) {
+      const target = viewer.items[(viewer.index + delta + count) % count];
+      if (target?.url) new Image().src = target.url;
+    }
+  }, [canSwipe, viewer.index, viewer.items, count]);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -150,6 +175,10 @@ function ViewerDialog() {
         stageRef={stageRef}
         videoRef={videoRef}
         audioRef={audioRef}
+        prevItem={prevItem}
+        nextItem={nextItem}
+        trackOffset={trackOffset}
+        trackAnimating={trackAnimating}
         handlers={{
           ...stageHandlers,
           onContextMenu: (e) => {

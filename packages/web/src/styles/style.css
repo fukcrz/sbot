@@ -2154,6 +2154,30 @@ footer {
 #viewer .viewerStage img {
   -webkit-touch-callout: none;
 }
+/* 三图跟手轨道：相邻图预渲染在左右两侧，拖动与过渡只移动轨道，不切 src 重绘 */
+#viewer .viewerTrack {
+  position: absolute;
+  inset: 0;
+  will-change: transform;
+}
+#viewer .viewerTrack.settling {
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+#viewer .viewerSlide {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 48px 56px 64px;
+}
+@media (prefers-reduced-motion: reduce) {
+  #viewer .viewerTrack.settling {
+    transition-duration: 0.01s;
+  }
+}
 #viewer .viewerStage.dragging {
   cursor: grabbing;
 }

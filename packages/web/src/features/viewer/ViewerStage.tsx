@@ -3,6 +3,9 @@ import type { PreviewItem } from "../../types";
 import type { ViewState } from "./useViewTransform";
 import { ViewerText } from "./ViewerText";
 
+const IMAGE_TRANSFORM = (view: ViewState) =>
+  `translate(${view.x}px, ${view.y}px) scale(${view.scale}) rotate(${view.rotate}deg)`;
+
 export function ViewerStage({
   item,
   kind,
@@ -12,6 +15,10 @@ export function ViewerStage({
   stageRef,
   videoRef,
   audioRef,
+  prevItem,
+  nextItem,
+  trackOffset = 0,
+  trackAnimating = false,
   handlers,
 }: {
   item: PreviewItem;
@@ -23,6 +30,11 @@ export function ViewerStage({
   stageRef: RefObject<HTMLDivElement | null>;
   videoRef: RefObject<HTMLVideoElement | null>;
   audioRef: RefObject<HTMLAudioElement | null>;
+  /** 多图时的相邻图片（三图轨道）：与当前图一起跟手移动 */
+  prevItem?: PreviewItem;
+  nextItem?: PreviewItem;
+  trackOffset?: number;
+  trackAnimating?: boolean;
   handlers: {
     onPointerDown: (e: React.PointerEvent<HTMLDivElement>) => void;
     onPointerMove: (e: React.PointerEvent<HTMLDivElement>) => void;
@@ -41,19 +53,48 @@ export function ViewerStage({
       ref={stageRef}
       {...handlers}
     >
-      <img
-        alt="大图预览"
-        hidden={kind !== "image"}
-        src={kind === "image" ? item.url : undefined}
-        draggable={false}
-        style={
-          kind === "image"
-            ? {
-                transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale}) rotate(${view.rotate}deg)`,
-              }
-            : undefined
-        }
-      />
+      {kind === "image" && prevItem && nextItem ? (
+        <div
+          className={`viewerTrack${trackAnimating ? " settling" : ""}`}
+          style={{ transform: `translate3d(${trackOffset}px, 0, 0)` }}
+        >
+          {(
+            [
+              [-1, prevItem, "prev"],
+              [0, item, "cur"],
+              [1, nextItem, "next"],
+            ] as const
+          ).map(([rel, slideItem, slot]) => (
+            <div
+              key={slot}
+              className="viewerSlide"
+              data-slide={slot}
+              style={{ left: `${rel * 100}%` }}
+            >
+              <img
+                // key 按 url：切到新图用新节点，避免旧图位图在新图加载前被浏览器继续画出
+                key={slideItem.url}
+                alt={rel === 0 ? "大图预览" : ""}
+                aria-hidden={rel === 0 ? undefined : true}
+                decoding="sync"
+                src={slideItem.url}
+                draggable={false}
+                style={
+                  rel === 0 ? { transform: IMAGE_TRANSFORM(view) } : undefined
+                }
+              />
+            </div>
+          ))}
+        </div>
+      ) : (
+        <img
+          alt="大图预览"
+          hidden={kind !== "image"}
+          src={kind === "image" ? item.url : undefined}
+          draggable={false}
+          style={kind === "image" ? { transform: IMAGE_TRANSFORM(view) } : undefined}
+        />
+      )}
       <video
         ref={videoRef}
         controls
