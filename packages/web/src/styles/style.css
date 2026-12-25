@@ -463,9 +463,9 @@ small {
 #log {
   flex: 1;
   overflow: auto;
-  overflow-anchor: none;
 }
 #messages {
+  position: relative;
   max-width: 944px;
   margin: auto;
   padding: 16px 22px;
@@ -2913,14 +2913,25 @@ footer {
   width: 14px;
   height: 14px;
 }
+/* 悬浮在消息列顶端：不占排版流，出现/消失不会把已加载的消息顶下去 */
 .historyLoading {
+  position: absolute;
+  top: 6px;
+  left: 50%;
+  transform: translateX(-50%);
   display: flex;
   align-items: center;
-  justify-content: center;
-  gap: 8px;
-  padding: 6px 0 16px;
+  gap: 6px;
+  padding: 4px 12px;
+  border: 1px solid var(--stroke);
+  border-radius: 999px;
+  background: var(--card);
   color: var(--muted);
   font-size: 13px;
+  line-height: 1.4;
+  white-space: nowrap;
+  pointer-events: none;
+  z-index: 1;
 }
 .historyNewer {
   margin-top: 16px;

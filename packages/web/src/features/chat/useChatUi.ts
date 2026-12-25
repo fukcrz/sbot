@@ -20,6 +20,15 @@ const SMOOTH_SETTLE_MS = 900;
 const PAGE_SIZE = 50;
 /** 贴着底部不看历史达到这个时长后释放较早的已加载消息 */
 const HISTORY_RELEASE_MS = 30_000;
+/** 用户滚动停手（滚动事件静止）这么久之后，才恢复流式自动贴底 */
+const DRIVING_IDLE_MS = 140;
+/** 判定「视口顶端可见消息」时允许探入视口上沿的像素数 */
+const ANCHOR_TOP_EDGE_PX = 6;
+/** 浏览器自带滚动锚定（overflow-anchor）？支持时内容增长由浏览器在布局阶段直接稳住 */
+const NATIVE_ANCHOR =
+  typeof CSS !== "undefined" &&
+  typeof CSS.supports === "function" &&
+  CSS.supports("overflow-anchor", "auto");
 
 export function useChatScroll(
   bot: Bot | null,
@@ -48,10 +57,20 @@ export function useChatScroll(
   const [atBottom, setAtBottom] = useState(true);
   const [hasNew, setHasNew] = useState(false);
 
-  // 加载更早消息前记下锚点（首条消息 id 与它在 #messages 里的偏移），前插提交后按位移补偿
-  const pendingPrepend = useRef<{ id: string; offset: number } | null>(null);
+  // 阅读锚点：视口顶端第一条可见消息，记录时的 scrollTop 与它在内容区里的坐标。
+  // 内容高度变化（图片加载、前插旧页、流式新行）后按它把 scrollTop 补回，同一可见消息不动。
+  const anchor = useRef<{ id: string; top: number; contentTop: number } | null>(
+    null,
+  );
+  // 用户正在驱动滚动（触摸/滚轮/松手后的惯性）：期间不自动贴底，避免抢手势
+  const driving = useRef(false);
+  const touchDown = useRef(false);
+  const driveTimer = useRef<number | null>(null);
+  // 程序自己写 scrollTop 引起的 scroll 事件，不算用户滚动
+  const selfScroll = useRef(false);
   // 这一次 messages 变化来自前插历史消息：不算新消息，不点亮「回到底部」上的小圆点
   const prepended = useRef(false);
+  const firstId = useRef<string | null>(null);
 
   // 值不变就不触发重渲染（滚动事件很密）
   const syncAtBottom = (near: boolean) =>
@@ -67,57 +86,153 @@ export function useChatScroll(
     }
   };
 
-  // 加载更早消息：记下当前阅读锚点，前插提交后补回 scrollTop，保持阅读位置
-  function loadOlder() {
-    if (!bot || !bot.hasMore || bot.loadingMore || !messages.length) return;
+  // 用户滚动（含松手后的惯性）：滚动事件停下来后过一小段才交还自动跟随的控制权
+  const holdDriving = () => {
+    driving.current = true;
+    if (driveTimer.current !== null) window.clearTimeout(driveTimer.current);
+    driveTimer.current = window.setTimeout(() => {
+      driveTimer.current = null;
+      if (!touchDown.current) driving.current = false;
+    }, DRIVING_IDLE_MS);
+  };
+
+  // 只有真的改变了 scrollTop 才算程序滚动（没变化就不会有 scroll 事件来清标记）
+  const setScrollTop = (log: HTMLDivElement, top: number) => {
+    if (Math.abs(log.scrollTop - top) < 0.5) return;
+    selfScroll.current = true;
+    log.scrollTop = top;
+  };
+
+  const readAnchor = () => {
     const log = logRef.current;
     const box = log?.querySelector("#messages");
-    const first = box?.querySelector('article[data-index="0"]');
-    pendingPrepend.current =
-      box && first
-        ? {
-            id: messages[0].id,
-            offset:
-              first.getBoundingClientRect().top -
-              box.getBoundingClientRect().top,
-          }
-        : null;
+    if (!log || !box) return null;
+    const logTop = log.getBoundingClientRect().top;
+    const boxTop = box.getBoundingClientRect().top;
+    for (const el of box.querySelectorAll<HTMLElement>("article")) {
+      const rect = el.getBoundingClientRect();
+      if (rect.height > 0 && rect.bottom > logTop + ANCHOR_TOP_EDGE_PX) {
+        return {
+          id: el.dataset.id || "",
+          top: log.scrollTop,
+          contentTop: rect.top - boxTop,
+        };
+      }
+    }
+    return null;
+  };
+  const rememberAnchor = () => {
+    anchor.current = readAnchor();
+  };
+
+  // 贴底：底部有增长（流式、新消息、输入框变高）时保持贴底；用户自己滚动时不插手
+  const pinBottom = (): boolean => {
+    const log = logRef.current;
+    if (!log || !nearBottom.current || smooth.current || driving.current)
+      return false;
+    setScrollTop(log, log.scrollHeight);
+    rememberAnchor();
+    return true;
+  };
+
+  // 不在底部：锚点上方内容高度变了（前插旧页 / 上方图片加载）就把 scrollTop 补回原来的位置。
+  // 用内容坐标算增长量，浏览器自己已经锚定（scrollTop 已同步补过）时这里自然算出来为 0，不会重复补。
+  // 用户自己正驱动滚动（含惯性）时不动滚动，交给浏览器锚定或等滚动停了再处理。
+  const keepAnchor = () => {
+    const log = logRef.current;
+    const snap = anchor.current;
+    if (!log || !snap || smooth.current) return;
+    // 惯性滚动中还剩一点没被事件记下的位移：不在内容区里硬扳，交给浏览器锚定；
+    // 已经到顶（滚不动了）或静止时按锚点补回
+    if (driving.current && log.scrollTop > NEAR_TOP_PX) return;
+    const box = log.querySelector("#messages");
+    if (!box) return;
+    const el = [...box.querySelectorAll<HTMLElement>("article")].find(
+      (item) => item.dataset.id === snap.id,
+    );
+    if (!el) return; // 锚点已不在（切会话/换窗口），不插手
+    const contentTop =
+      el.getBoundingClientRect().top - box.getBoundingClientRect().top;
+    const grown = contentTop - snap.contentTop;
+    if (Math.abs(grown) < 0.5) return; // 上方内容没变（只是下方增长），不动
+    const wantTop = snap.top + grown;
+    if (Math.abs(wantTop - log.scrollTop) < 0.5) return; // 已经锚定到位
+    const max = Math.max(0, log.scrollHeight - log.clientHeight);
+    setScrollTop(log, Math.min(Math.max(wantTop, 0), max));
+    rememberAnchor();
+  };
+
+  // 加载更早消息（阅读位置由上面的锚点在高度变化时自动补回）
+  function loadOlder() {
+    if (!bot || !bot.hasMore || bot.loadingMore || !messages.length) return;
     void loadMoreMessages(bot.id).catch(() => {});
   }
 
   useEffect(() => {
     endSmooth();
-    pendingPrepend.current = null;
     prepended.current = false;
+    firstId.current = null;
     nearBottom.current = true;
+    driving.current = false;
+    touchDown.current = false;
+    if (driveTimer.current !== null) {
+      window.clearTimeout(driveTimer.current);
+      driveTimer.current = null;
+    }
     syncAtBottom(true);
     syncHasNew(false);
     const log = logRef.current;
-    if (log) log.scrollTop = log.scrollHeight;
+    if (log) setScrollTop(log, log.scrollHeight);
+    rememberAnchor();
   }, [bot?.id]);
 
   useEffect(
     () => () => {
       if (smoothTimer.current !== null)
         window.clearTimeout(smoothTimer.current);
+      if (driveTimer.current !== null) window.clearTimeout(driveTimer.current);
     },
     [],
   );
 
-  // 平滑回底途中用户自己动手滚了：立刻交出控制权，别稍后再把人拽回底部
+  // 用户自己动手滚（触摸/滚轮/拖滚动条）：立刻交出平滑回底的控制权，并标记正在驱动滚动
   useEffect(() => {
     const log = logRef.current;
     if (!log) return;
-    const cancel = () => {
+    const onTouchStart = () => {
+      touchDown.current = true;
       if (smooth.current) endSmooth();
+      holdDriving();
     };
-    log.addEventListener("wheel", cancel, { passive: true });
-    log.addEventListener("touchstart", cancel, { passive: true });
-    log.addEventListener("pointerdown", cancel);
+    const onTouchEnd = () => {
+      touchDown.current = false;
+      holdDriving(); // 松手后可能还有惯性滚动，由 scroll 事件续期
+    };
+    const onWheel = () => {
+      if (smooth.current) endSmooth();
+      holdDriving();
+    };
+    const onPointerDown = (e: PointerEvent) => {
+      if (smooth.current) endSmooth();
+      // 鼠标按在滚动条上拖拽
+      if (
+        e.pointerType === "mouse" &&
+        e.target === log &&
+        e.clientX - log.getBoundingClientRect().left >= log.clientWidth
+      )
+        holdDriving();
+    };
+    log.addEventListener("touchstart", onTouchStart, { passive: true });
+    log.addEventListener("touchend", onTouchEnd, { passive: true });
+    log.addEventListener("touchcancel", onTouchEnd, { passive: true });
+    log.addEventListener("wheel", onWheel, { passive: true });
+    log.addEventListener("pointerdown", onPointerDown);
     return () => {
-      log.removeEventListener("wheel", cancel);
-      log.removeEventListener("touchstart", cancel);
-      log.removeEventListener("pointerdown", cancel);
+      log.removeEventListener("touchstart", onTouchStart);
+      log.removeEventListener("touchend", onTouchEnd);
+      log.removeEventListener("touchcancel", onTouchEnd);
+      log.removeEventListener("wheel", onWheel);
+      log.removeEventListener("pointerdown", onPointerDown);
     };
   }, []);
 
@@ -134,21 +249,21 @@ export function useChatScroll(
     );
     if (!item) return;
     // 并入图集的消息本身没有可见内容：定位与闪烁都落在它所属图集的那条消息上
-    let anchor: HTMLElement = item;
+    let anchorEl: HTMLElement = item;
     while (
-      anchor.classList.contains("albumMember") &&
-      anchor.previousElementSibling instanceof HTMLElement
+      anchorEl.classList.contains("albumMember") &&
+      anchorEl.previousElementSibling instanceof HTMLElement
     )
-      anchor = anchor.previousElementSibling;
+      anchorEl = anchorEl.previousElementSibling;
     endSmooth();
     nearBottom.current = false;
     syncAtBottom(false);
     syncHasNew(false);
     prepended.current = true;
-    anchor.scrollIntoView({ block: "center" });
-    delete anchor.dataset.flash;
-    void anchor.offsetWidth;
-    anchor.dataset.flash = "";
+    anchorEl.scrollIntoView({ block: "center" });
+    delete anchorEl.dataset.flash;
+    void anchorEl.offsetWidth;
+    anchorEl.dataset.flash = "";
     clearPendingJump(bot.id);
   }, [messages, bot?.id, bot?.pendingJumpId, clearPendingJump]);
 
@@ -194,10 +309,24 @@ export function useChatScroll(
     lastMessage.role === "bot" &&
     !!lastMessage.streaming &&
     !lastMessage.text;
-  useEffect(() => {
-    const log = logRef.current;
-    if (log && nearBottom.current && !smooth.current)
-      log.scrollTop = log.scrollHeight;
+
+  // 消息 / 占位 / 流式内容变了：提交后、绘制前处理布局变化。
+  // 贴底就继续贴底；在看历史就按锚点把 scrollTop 补回（前插旧页 / 上方内容变化都在这里稳住）
+  useLayoutEffect(() => {
+    const first = messages[0]?.id ?? null;
+    const previous = firstId.current;
+    // 前插更早消息：不算新消息（不点小圆点）
+    if (
+      previous &&
+      first &&
+      first !== previous &&
+      messages.some((m) => m.id === previous)
+    ) {
+      prepended.current = true;
+    }
+    firstId.current = first;
+    if (pinBottom()) return;
+    keepAnchor();
   }, [messages, waiting]);
 
   // 用户上滚着（或正在平滑回底）时，消息/流式内容一变就点起小圆点
@@ -211,61 +340,35 @@ export function useChatScroll(
     if (!nearBottom.current) syncHasNew(true);
   }, [messages, avatarOnly]);
 
-  // 前插旧消息后：内容整体下移，把锚点的位移补进 scrollTop，阅读位置不动
-  // （只在提交后、绘制前调整，避免闪一下；贴底时改为保持贴底）
-  useLayoutEffect(() => {
-    const anchor = pendingPrepend.current;
-    const log = logRef.current;
-    if (!anchor || !log) return;
-    const index = messages.findIndex((m) => m.id === anchor.id);
-    if (index <= 0) return; // 还没前插成功，等下一次 messages 变化
-    pendingPrepend.current = null;
-    prepended.current = true;
-    const box = log.querySelector("#messages");
-    const item = box?.querySelector(`article[data-index="${index}"]`);
-    if (!box || !item) return;
-    const delta =
-      item.getBoundingClientRect().top -
-      box.getBoundingClientRect().top -
-      anchor.offset;
-    if (delta <= 0) return;
-    if (nearBottom.current) {
-      // 原本贴着底：继续贴底（下面 messages 的 effect 也会再对齐一次）
-      if (!smooth.current) log.scrollTop = log.scrollHeight;
-      return;
-    }
-    if (smooth.current) return; // 平滑回底途中不插手
-    log.scrollTop += delta;
-  }, [messages]);
-
-  // 图片异步加载完成后高度会增长：贴底时重新贴底；在阅读上方内容时按增长量补 scrollTop，
-  // 避免阅读位置被顶走（#log 已设 overflow-anchor: none，浏览器不会自己补）
+  // 不支持浏览器滚动锚定的内核：图片 load 事件通常比下一帧布局更早，先按锚点补一次
   useEffect(() => {
+    if (NATIVE_ANCHOR) return;
     const log = logRef.current;
     if (!log) return;
-    // 记下每张图片上次的渲染高度，加载后按差值算增长（未加载时高度为 0，首次加载即差值）
-    const heights = new WeakMap<Element, number>();
     const onLoad = (e: Event) => {
       const img = e.target as Element | null;
       if (!img || img.tagName !== "IMG") return;
-      const rect = img.getBoundingClientRect();
-      const delta = rect.height - (heights.get(img) ?? 0);
-      heights.set(img, rect.height);
-      if (delta <= 0) return;
-      if (nearBottom.current && !smooth.current) {
-        log.scrollTop = log.scrollHeight;
-        return;
-      }
-      if (smooth.current) return;
-      // 只补「落在当前视口顶端之上」的那部分增长；图片还在视口里或视口下方就不动
-      const bottomInView = rect.bottom - log.getBoundingClientRect().top;
-      const shift = Math.min(delta, delta - bottomInView);
-      if (shift > 0) log.scrollTop += shift;
+      if (pinBottom()) return;
+      keepAnchor();
     };
-    // 捕获阶段监听：markdown 内图片与附件图片都由 #log 里的事件冒上来
     log.addEventListener("load", onLoad, true);
     return () => log.removeEventListener("load", onLoad, true);
   }, []);
+
+  // 消息内容的高度变化（图片加载、旧页前插、流式新行）：ResizeObserver 在绘制前回调，
+  // 贴底就补回底部，否则按阅读锚点补回 scrollTop，同一可见消息不突跳
+  // （支持 overflow-anchor 的内核浏览器自己已锚定，#log 不再禁用；这里是补充与旧内核兜底）
+  useEffect(() => {
+    const log = logRef.current;
+    const box = log?.querySelector("#messages");
+    if (!log || !box) return;
+    const observer = new ResizeObserver(() => {
+      if (pinBottom()) return;
+      keepAnchor();
+    });
+    observer.observe(box);
+    return () => observer.disconnect();
+  }, [bot?.id]);
 
   useEffect(() => {
     const composer = document.getElementById("composer");
@@ -275,9 +378,7 @@ export function useChatScroll(
         "--composerSpace",
         composer.offsetHeight + "px",
       );
-      const log = logRef.current;
-      if (log && nearBottom.current && !smooth.current)
-        log.scrollTop = log.scrollHeight;
+      pinBottom();
     };
     sync();
     const observer = new ResizeObserver(sync);
@@ -285,13 +386,12 @@ export function useChatScroll(
     return () => observer.disconnect();
   }, [bot?.id]);
 
-  // 消息区高度变化（键盘弹出/收起、窗口缩放）时，贴底状态继续保持贴底
+  // 消息区可视高度变化（键盘弹出/收起、窗口缩放）时，贴底状态继续保持贴底
   useEffect(() => {
     const log = logRef.current;
     if (!log) return;
     const observer = new ResizeObserver(() => {
-      if (nearBottom.current && !smooth.current)
-        log.scrollTop = log.scrollHeight;
+      pinBottom();
     });
     observer.observe(log);
     return () => observer.disconnect();
@@ -299,6 +399,10 @@ export function useChatScroll(
 
   const onScroll = (e: UIEvent<HTMLDivElement>) => {
     const el = e.currentTarget;
+    const self = selfScroll.current;
+    selfScroll.current = false;
+    // 惯性滚动期间滚动事件还在继续：给「用户正在驱动」续期
+    if (!self && driving.current && !smooth.current) holdDriving();
     const near =
       el.scrollHeight - el.clientHeight - el.scrollTop < NEAR_BOTTOM_PX;
     nearBottom.current = near;
@@ -308,6 +412,7 @@ export function useChatScroll(
       if (smooth.current) endSmooth();
       syncHasNew(false);
     }
+    rememberAnchor();
     if (el.scrollTop <= NEAR_TOP_PX) loadOlder();
   };
 
@@ -327,10 +432,11 @@ export function useChatScroll(
       typeof window.matchMedia === "function" &&
       window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     if (reduced) {
-      log.scrollTop = log.scrollHeight;
+      setScrollTop(log, log.scrollHeight);
       nearBottom.current = true;
       syncAtBottom(true);
       syncHasNew(false);
+      rememberAnchor();
       return;
     }
     smooth.current = true;
@@ -341,7 +447,10 @@ export function useChatScroll(
       syncHasNew(false);
       const el = logRef.current;
       // 流式内容可能把底部又撑远了，超时兜底时直接贴底
-      if (el) el.scrollTop = el.scrollHeight;
+      if (el) {
+        setScrollTop(el, el.scrollHeight);
+        rememberAnchor();
+      }
     }, SMOOTH_SETTLE_MS);
     log.scrollTo({ top: log.scrollHeight, behavior: "smooth" });
   };

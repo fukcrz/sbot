@@ -52,6 +52,8 @@ export function MessageLog({
   const chooseAnswer = useAppStore((s) => s.chooseAnswer);
   const showToast = useAppStore((s) => s.showToast);
   const server = useAppStore(currentServer);
+  // 服务器列表或当前服务器的 Bot 列表还没拉回来：先按加载态显示，不先闪一下「还没有 Bot」
+  const botsPending = !server || (server.online !== false && !server.botsLoaded);
   const canOpenFolder =
     !!server?.local && !!window.sbotDesktop?.showItemInFolder;
   const openFolder = async (path: string) => {
@@ -88,29 +90,33 @@ export function MessageLog({
           </div>
         )}
         {!bot ? (
-          <div className="empty stack">
-            <span>
-              {servers.some((s) => s.online === false)
-                ? "未连接到服务器"
-                : "还没有 Bot"}
-            </span>
-            <div>
-              <button
-                className="primary"
-                onClick={() =>
-                  openModal({
-                    kind: "new-bot",
-                    targetId: servers[0]?.id || "",
-                    mode: "blank",
-                    sourceId: "",
-                  })
-                }
-              >
-                <Icon name="plus" />
-                新建 Bot
-              </button>
+          botsPending ? (
+            <div className="empty">加载中</div>
+          ) : (
+            <div className="empty stack">
+              <span>
+                {servers.some((s) => s.online === false)
+                  ? "未连接到服务器"
+                  : "还没有 Bot"}
+              </span>
+              <div>
+                <button
+                  className="primary"
+                  onClick={() =>
+                    openModal({
+                      kind: "new-bot",
+                      targetId: servers[0]?.id || "",
+                      mode: "blank",
+                      sourceId: "",
+                    })
+                  }
+                >
+                  <Icon name="plus" />
+                  新建 Bot
+                </button>
+              </div>
             </div>
-          </div>
+          )
         ) : messages.length ? (
           <MessageList
             bot={bot}

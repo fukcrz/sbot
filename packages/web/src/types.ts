@@ -170,6 +170,8 @@ export interface Server {
   /** 当前展开在该服务器上的 Bot（纯客户端 UI 状态） */
   active: string;
   bots: Bot[];
+  /** 本次连接已拉到过 Bot 列表（空列表也算），用于区分「加载中」与「还没有 Bot」 */
+  botsLoaded?: boolean;
 }
 
 export type ThemeMode = "dark" | "light" | "auto";

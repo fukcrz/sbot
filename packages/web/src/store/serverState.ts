@@ -18,6 +18,7 @@ export function toServer(
     version: view.version,
     active: previous?.active || ui.active[view.id] || "",
     bots: previous?.bots || [],
+    botsLoaded: previous?.botsLoaded,
   };
 }
 

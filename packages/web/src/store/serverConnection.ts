@@ -60,6 +60,7 @@ export function createServerConnection(
         const srv = findServer(s, serverId);
         if (!srv) return;
         srv.online = true;
+        srv.botsLoaded = true;
         mergeServerBots(srv, summaries);
       });
       persistUi();
@@ -77,7 +78,10 @@ export function createServerConnection(
     } catch {
       set((s) => {
         const srv = findServer(s, serverId);
-        if (srv) srv.online = false;
+        if (srv) {
+          srv.online = false;
+          srv.botsLoaded = true;
+        }
       });
     } finally {
       inflight.delete(serverId);
