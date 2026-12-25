@@ -14,6 +14,8 @@ import { ActionMenu } from "../../components/ActionMenu";
 import { ImageMenuItems } from "../../components/ImageMenu";
 import type { MessageMenuState } from "./useMessageInteractions";
 import { Markdown } from "./Markdown";
+import { isAnnotatableMessage } from "./notes/annotatable";
+import { MessageNotesBlock } from "./notes/MessageNotesBlock";
 import { formatDateTime, isTextFileName, plainText } from "../../lib/utils";
 import { galleryImagesOf, type AlbumImage, type AlbumInfo } from "./albums";
 import { attachmentTodoSource, messageTodoSource } from "../todos/todos";
@@ -167,6 +169,7 @@ export function MessageMenu({
   botId,
   onCopy,
   onReply,
+  onAnnotate,
   canOpenFolder,
   onOpenFolder,
   onPreview,
@@ -179,6 +182,8 @@ export function MessageMenu({
   botId: string;
   onCopy: () => void;
   onReply: () => void;
+  /** 进入普通消息批注阅读页（仅普通可批注文本消息提供） */
+  onAnnotate?: () => void;
   canOpenFolder: boolean;
   onOpenFolder: (path: string) => void;
   onPreview: () => void;
@@ -249,6 +254,18 @@ export function MessageMenu({
             >
               <Icon name="reply" />
               <span>引用回复</span>
+            </button>
+          )}
+          {onAnnotate && isAnnotatableMessage(menu.message) && (
+            <button
+              type="button"
+              onClick={() => {
+                onAnnotate();
+                onClose();
+              }}
+            >
+              <Icon name="pencil" />
+              <span>批注</span>
             </button>
           )}
         </>
@@ -913,7 +930,7 @@ export function MessageItem({
   const tools: ReactNode = chat ? (
     <MessageTools onCopy={onCopy} onReply={onReply} />
   ) : null;
-  const hasTextBubble = chat && (!!m.text || !!m.docQuote);
+  const hasTextBubble = chat && (!!m.text || !!m.docQuote || !!m.messageNotes?.length);
   // 并入前一条图集的消息：只留一个零高度节点，供跳转定位与数据索引，不显示内容
   if (album.role === "member")
     return (
@@ -958,7 +975,7 @@ export function MessageItem({
           </div>
         </div>
       ) : (
-        (m.text || m.docQuote) &&
+        (m.text || m.docQuote || !!m.messageNotes?.length) &&
         (m.role === "system" ? (
           <SystemNote text={m.text} />
         ) : (
@@ -978,6 +995,9 @@ export function MessageItem({
                   <div className="bubble">
                     {m.quote && <QuoteBlock quote={m.quote} botId={bot.id} />}
                     {m.docQuote && <DocQuoteBlock docQuote={m.docQuote} />}
+                    {m.messageNotes?.length ? (
+                      <MessageNotesBlock notes={m.messageNotes} botId={bot.id} />
+                    ) : null}
                     {m.text ? (m.role === "user" ? m.text : <Markdown text={m.text} />) : null}
                   </div>
                 )}

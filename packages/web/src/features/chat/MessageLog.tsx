@@ -22,6 +22,7 @@ import {
 } from "./useMessageInteractions";
 import { albumsOf, galleryImagesOf, type AlbumImage, type AlbumInfo } from "./albums";
 import { attachmentTodoSource } from "../todos/todos";
+import { useMessageNotes } from "./notes/messageNotesStore";
 import type {
   Attachment,
   Bot,
@@ -180,6 +181,9 @@ export function MessageLog({
               : menu.file
                 ? quoteFile(menu.message, menu.file)
                 : quoteMessage(menu.message)
+          }
+          onAnnotate={
+            bot ? () => useMessageNotes.getState().openReader(bot.id, menu.message.id) : undefined
           }
           canOpenFolder={canOpenFolder}
           onOpenFolder={(path) => void openFolder(path)}

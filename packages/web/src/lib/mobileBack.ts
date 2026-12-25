@@ -1,5 +1,6 @@
 import { useAppStore } from "../store/appStore";
 import { useDocNotes } from "../features/viewer/docNotes";
+import { useMessageNotes } from "../features/chat/notes/messageNotesStore";
 import type { AppState } from "../store/types";
 
 /**
@@ -27,6 +28,7 @@ function onChatEntry(): boolean {
 function hasOverlay(s: AppState): boolean {
   return (
     !!s.viewer ||
+    !!useMessageNotes.getState().reader ||
     s.settingsOpen ||
     !!s.modal ||
     !!s.contextMenu ||
@@ -74,16 +76,32 @@ export function installMobileBack(): () => void {
     }
     if (!isMobileWidth()) return;
     const s = useAppStore.getState();
+    const msgNotes = useMessageNotes.getState();
     if (onChatEntry()) {
       if (s.mobile) s.closeMobile();
+    } else if (s.modal) {
+      // 最上层确认弹窗（如阅读页里的删除确认）先收
+      s.closeModal();
     } else if (s.viewer) {
       // 文档批注面板打开时先收面板，再收查看器
       const notes = useDocNotes.getState();
       if (notes.panelOpen) notes.closePanel();
       else s.closeViewer();
-    }
-    else if (s.settingsOpen) s.closeSettings();
-    else if (s.modal) s.closeModal();
+    } else if (msgNotes.reader) {
+      // 普通消息批注阅读页分层收口：输入编辑器 → 管理列表 → 阅读页；草稿保留
+      const active = document.activeElement;
+      if (msgNotes.quick) {
+        if (active instanceof HTMLElement) active.blur();
+        msgNotes.cancelQuick();
+      } else if (msgNotes.editing) {
+        if (active instanceof HTMLElement) active.blur();
+        msgNotes.cancelEditing();
+      } else if (msgNotes.reader.panelOpen) {
+        msgNotes.setPanelOpen(false);
+      } else {
+        msgNotes.closeReader();
+      }
+    } else if (s.settingsOpen) s.closeSettings();
     else if (s.contextMenu) s.closeContextMenu();
     else if (s.panelPath.length > 1) s.backPanel();
     else if (s.panelPath.length) s.closePanel();
@@ -105,6 +123,12 @@ export function installMobileBack(): () => void {
     lastNeed = need;
     sync();
   });
+  const unsubscribeNotes = useMessageNotes.subscribe(() => {
+    const need = needsChatEntry(useAppStore.getState());
+    if (need === lastNeed) return;
+    lastNeed = need;
+    sync();
+  });
   window.addEventListener("popstate", onPopState);
   window.addEventListener("resize", onResize);
   return () => {
@@ -112,5 +136,6 @@ export function installMobileBack(): () => void {
     window.removeEventListener("popstate", onPopState);
     window.removeEventListener("resize", onResize);
     unsubscribe();
+    unsubscribeNotes();
   };
 }

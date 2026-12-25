@@ -52,7 +52,12 @@ interface PressState {
 }
 
 function hasBody(message: MessageView) {
-  return !!message.text.trim() || (message.attachments?.length ?? 0) > 0 || !!message.docQuote;
+  return (
+    !!message.text.trim() ||
+    (message.attachments?.length ?? 0) > 0 ||
+    !!message.docQuote ||
+    !!message.messageNotes?.length
+  );
 }
 
 /** 复制批注消息时用的纯文本：文件名 + 每条原文与评论 */
@@ -72,8 +77,32 @@ function operationable(message: MessageView) {
 
 /** 消息能否引用：流式输出的原文还会变，只允许复制 */
 export function canQuoteMessage(message: MessageView) {
-  // 批注消息的原文与评论已在 docQuote 里，不提供引用回复（引用快照取不到内容）
-  return !message.streaming && !message.id.startsWith("stream:") && !message.docQuote && hasBody(message);
+  // 批注消息的原文与评论已在 docQuote / messageNotes 里，引用快照取不到这些结构化内容（纯批注 text 为空还会 quote_empty），不提供整条再引用
+  return (
+    !message.streaming &&
+    !message.id.startsWith("stream:") &&
+    !message.docQuote &&
+    !message.messageNotes?.length &&
+    hasBody(message)
+  );
+}
+
+/** 复制普通消息批注汇总消息时用：整体回复（若有）+ 每条「> 原文 / 意见」 */
+function messageNotesCopy(message: MessageView): string {
+  const notes = (message.messageNotes ?? []).map((note) =>
+    [
+      note.excerpt
+        ? note.excerpt
+            .split("\n")
+            .map((line) => `> ${line}`)
+            .join("\n")
+        : "",
+      note.comment,
+    ]
+      .filter(Boolean)
+      .join("\n"),
+  );
+  return [message.text.trim(), ...notes].filter(Boolean).join("\n");
 }
 
 /** 消息复制、引用、长按/右键浮层菜单 */
@@ -98,14 +127,15 @@ export function useMessageInteractions(
   const suppressClickOn = useRef<Element | null>(null);
 
   const copyMessage = async (message: MessageView) => {
-    const text =
-      message.text ||
-      (message.docQuote
-        ? docQuoteText(message.docQuote)
-        : (message.attachments ?? [])
-            .map((att) => att.path)
-            .filter(Boolean)
-            .join("\n"));
+    const text = message.messageNotes?.length
+      ? messageNotesCopy(message)
+      : message.text ||
+        (message.docQuote
+          ? docQuoteText(message.docQuote)
+          : (message.attachments ?? [])
+              .map((att) => att.path)
+              .filter(Boolean)
+              .join("\n"));
     const ok = await copyText(text);
     showToast(ok ? "已复制" : "复制失败，请手动选择文字");
   };
