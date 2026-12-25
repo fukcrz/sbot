@@ -561,6 +561,8 @@ export interface UsageModelRow {
 export interface UsageSummary {
   range: UsageRange;
   source: UsageSourceFilter;
+  /** 生效的供应商筛选值（原始 provider 标识），空字符串表示全部供应商 */
+  provider: string;
   input: number;
   output: number;
   cacheRead: number;
@@ -570,6 +572,8 @@ export interface UsageSummary {
   requests: number;
   series: UsageBucket[];
   models: UsageModelRow[];
+  /** 当前时间与来源范围内（供应商筛选前）出现过的原始 provider 标识，供筛选下拉使用 */
+  providers: string[];
 }
 
 export interface TargetKind {

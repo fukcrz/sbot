@@ -4,9 +4,13 @@
 }
 .usageToolbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-end;
   gap: 10px;
   padding: 0 2px 12px;
+}
+.usageToolbar .usageProviderField {
+  flex: 1 1 100%;
 }
 .usageToolbar .field {
   margin: 0;
@@ -179,8 +183,8 @@
 }
 .usageRowStats {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 6px;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 5px;
   margin-top: 6px;
 }
 .usageRowStats span {

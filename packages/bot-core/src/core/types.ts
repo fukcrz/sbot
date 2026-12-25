@@ -236,7 +236,7 @@ export interface Core {
   resolveFile(botId: string, fileId: string): Promise<{ path: string; name: string; kind: string } | null>;
   answerQuestion(botId: string, messageId: string, req: AnswerQuestionRequest): Promise<{ ok: true }>;
   abortBot(botId: string): Promise<{ ok: true }>;
-  queryUsage(botId: string, range: UsageRange, source?: UsageSourceFilter): Promise<UsageSummary>;
+  queryUsage(botId: string, range: UsageRange, source?: UsageSourceFilter, provider?: string): Promise<UsageSummary>;
   subscribe(listener: (event: WatchEvent) => void): () => void;
   currentSeq(): number;
   eventsSince(since: number): WatchEvent[] | null;

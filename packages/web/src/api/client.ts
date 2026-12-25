@@ -598,8 +598,10 @@ export async function queryUsage(
   botId: string,
   range: UsageRange,
   source: UsageSourceFilter = "all",
+  provider = "",
 ): Promise<UsageSummary> {
-  return apiFetch(server, `${Routes.usage(botId)}?range=${range}&source=${source}`);
+  const params = `range=${encodeURIComponent(range)}&source=${encodeURIComponent(source)}${provider ? `&provider=${encodeURIComponent(provider)}` : ""}`;
+  return apiFetch(server, `${Routes.usage(botId)}?${params}`);
 }
 
 // ---------------------------------------------------------------------------

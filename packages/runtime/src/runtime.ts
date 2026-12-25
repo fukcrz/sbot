@@ -1782,8 +1782,8 @@ export class Runtime implements BotRuntime {
     return infos;
   }
 
-  queryUsage(range: UsageRange, source: UsageSourceFilter = "all", now?: Date): Promise<UsageSummary> {
-    return this.usageStore.query(range, now ?? new Date(), source);
+  queryUsage(range: UsageRange, source: UsageSourceFilter = "all", provider = "", now?: Date): Promise<UsageSummary> {
+    return this.usageStore.query(range, now ?? new Date(), source, provider);
   }
 
   // ------------------------------------------------------------------

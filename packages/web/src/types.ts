@@ -115,6 +115,7 @@ export interface Bot extends Omit<BotSummary, "status" | "thinking"> {
   draftQuote?: MessageQuote;
   usageRange?: UsageRange;
   usageSource?: UsageSourceFilter;
+  usageProvider?: string;
   sending?: boolean;
   uploading?: boolean;
 

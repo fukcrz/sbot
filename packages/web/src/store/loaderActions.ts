@@ -186,7 +186,7 @@ export function createLoaderActions(env: BotEnv) {
       }
     },
 
-    loadUsage: async (botId: string, range: UsageRange, source: UsageSourceFilter = "all") => {
+    loadUsage: async (botId: string, range: UsageRange, source: UsageSourceFilter = "all", provider = "") => {
       const located = locateBot(get(), botId);
       if (!located) return;
       set((s) => {
@@ -194,15 +194,17 @@ export function createLoaderActions(env: BotEnv) {
         if (bot) bot.usageLoading = true;
       });
       try {
-        const data = await api.queryUsage(serverRef(located.server), botId, range, source);
+        const data = await api.queryUsage(serverRef(located.server), botId, range, source, provider);
         set((s) => {
           const bot = findBot(s, located.serverId, botId);
-          // 期间切换了范围或来源：丢弃旧响应，避免把界面改回旧筛选
+          // 期间切换了范围、来源或供应商：丢弃旧响应，避免把界面改回旧筛选
           if (!bot || (bot.usageRange !== undefined && bot.usageRange !== range)) return;
           if (bot.usageSource !== undefined && bot.usageSource !== source) return;
+          if (bot.usageProvider !== undefined && bot.usageProvider !== provider) return;
           bot.usage = { range, data };
           bot.usageRange = range;
           bot.usageSource = source;
+          bot.usageProvider = provider;
           bot.usageLoading = false;
         });
       } catch (error) {
@@ -230,6 +232,16 @@ export function createLoaderActions(env: BotEnv) {
       set((s) => {
         const bot = findBot(s, c.serverId, c.bot.id);
         if (bot) bot.usageSource = source;
+        s.panelPath = ["usage"];
+      });
+    },
+
+    updateBotUsageProvider: (provider: string) => {
+      const c = ctx();
+      if (!c) return;
+      set((s) => {
+        const bot = findBot(s, c.serverId, c.bot.id);
+        if (bot) bot.usageProvider = provider;
         s.panelPath = ["usage"];
       });
     },

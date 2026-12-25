@@ -53,6 +53,12 @@ function formatToken(value: number) {
   return String(value);
 }
 
+function cacheHitRateLabel(input: number, cacheRead: number, cacheWrite: number) {
+  const promptTotal = input + cacheRead + cacheWrite;
+  if (promptTotal <= 0) return "—";
+  return `${Math.round((cacheRead / promptTotal) * 100)}%`;
+}
+
 function niceMax(value: number) {
   const magnitude = 10 ** Math.floor(Math.log10(value));
   const normalized = value / magnitude;
@@ -68,20 +74,32 @@ export function UsagePanel() {
   const bot = currentBot(store);
   const selected: UsageRange = (bot?.usageRange || "week") as UsageRange;
   const selectedSource: UsageSourceFilter = bot?.usageSource || "all";
+  const selectedProvider = bot?.usageProvider || "";
   const loadUsage = store.loadUsage;
   const botId = bot?.id;
 
   useEffect(() => {
-    if (botId) void loadUsage(botId, selected, selectedSource);
-  }, [botId, selected, selectedSource, loadUsage]);
+    if (botId) void loadUsage(botId, selected, selectedSource, selectedProvider);
+  }, [botId, selected, selectedSource, selectedProvider, loadUsage]);
 
   if (!bot) return null;
   const summary =
     bot.usage &&
     bot.usage.range === selected &&
-    bot.usage.data.source === selectedSource
+    bot.usage.data.source === selectedSource &&
+    bot.usage.data.provider === selectedProvider
       ? bot.usage.data
       : undefined;
+
+  const knownProviders = summary?.providers ?? bot.usage?.data.providers ?? [];
+  const providerKeys =
+    selectedProvider && !knownProviders.includes(selectedProvider)
+      ? [selectedProvider, ...knownProviders]
+      : knownProviders;
+  const providerOptions: SelectOption[] = [
+    ["", "全部供应商"],
+    ...providerKeys.map((key): SelectOption => [key, key]),
+  ];
 
   const toolbar = (
     <div className="usageToolbar">
@@ -110,6 +128,16 @@ export function UsagePanel() {
             </button>
           ))}
         </div>
+      </div>
+      <div className="field usageProviderField">
+        <span>供应商</span>
+        <CustomSelect
+          label="供应商"
+          options={providerOptions}
+          value={selectedProvider}
+          onChange={(provider) => store.updateBotUsageProvider(provider)}
+          searchable={true}
+        />
       </div>
     </div>
   );
@@ -148,9 +176,7 @@ export function UsagePanel() {
       : series.length <= 12
         ? 2
         : Math.ceil(series.length / 7);
-  const promptTotal = summary.input + summary.cacheRead + summary.cacheWrite;
-  const hitRate =
-    promptTotal > 0 ? Math.round((summary.cacheRead / promptTotal) * 100) : null;
+  const hitRate = cacheHitRateLabel(summary.input, summary.cacheRead, summary.cacheWrite);
   const segments = [
     { key: "input", label: "输入", fill: "url(#usageInput)" },
     { key: "cacheRead", label: "缓存读取", fill: "url(#usageCacheRead)" },
@@ -180,7 +206,7 @@ export function UsagePanel() {
         </div>
         <div>
           <small>缓存命中率</small>
-          <strong>{hitRate === null ? "—" : `${hitRate}%`}</strong>
+          <strong>{hitRate}</strong>
         </div>
         <div>
           <small>用量未知</small>
@@ -320,6 +346,7 @@ export function UsagePanel() {
                 <span><small>缓存读</small><b>{formatToken(m.cacheRead)}</b></span>
                 <span><small>缓存写</small><b>{formatToken(m.cacheWrite)}</b></span>
                 <span><small>输出</small><b>{formatToken(m.output)}</b></span>
+                <span><small>命中率</small><b>{cacheHitRateLabel(m.input, m.cacheRead, m.cacheWrite)}</b></span>
               </div>
             </div>
           ))

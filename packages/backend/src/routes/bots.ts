@@ -255,11 +255,12 @@ export function registerBotRoutes(app: FastifyInstance, service: SbotService): v
   });
 
   // ---------------- 用量 ----------------
-  app.get<{ Params: BotParams; Querystring: { range?: string; source?: string } }>("/api/bots/:botId/usage", async (req) => {
+  app.get<{ Params: BotParams; Querystring: { range?: string; source?: string; provider?: string } }>("/api/bots/:botId/usage", async (req) => {
     const range = (req.query.range || "today") as UsageRange;
     if (!USAGE_RANGES.includes(range)) throw badRequest("range 无效");
     const source = (req.query.source || "all") as UsageSourceFilter;
     if (!USAGE_SOURCE_FILTERS.includes(source)) throw badRequest("source 无效");
-    return service.queryUsage(req.params.botId, range, source);
+    const provider = typeof req.query.provider === "string" ? req.query.provider : "";
+    return service.queryUsage(req.params.botId, range, source, provider);
   });
 }

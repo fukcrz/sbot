@@ -200,6 +200,7 @@ export interface AppState {
   stopFrp: () => Promise<void>;
   updateBotUsageRange: (range: UsageRange) => void;
   updateBotUsageSource: (source: UsageSourceFilter) => void;
+  updateBotUsageProvider: (provider: string) => void;
 
   // bots
   createBotOnServer: (
@@ -282,7 +283,7 @@ export interface AppState {
   returnToLatest: (botId: string) => Promise<void>;
   /** 正在看最新且长时间未上看历史时，把较早的已加载消息释放回分页状态 */
   releaseHistory: (botId: string) => void;
-  loadUsage: (botId: string, range: UsageRange, source?: UsageSourceFilter) => Promise<void>;
+  loadUsage: (botId: string, range: UsageRange, source?: UsageSourceFilter, provider?: string) => Promise<void>;
   getTransferItems: (
     serverId: string,
     botId: string,

@@ -255,8 +255,8 @@ export class BotCoreService implements SbotService, CoreHost, TaskHost {
     return this.core.resolveFile(botId, fileId);
   }
 
-  queryUsage(botId: string, range: UsageRange, source: UsageSourceFilter = "all"): Promise<UsageSummary> {
-    return this.core.queryUsage(botId, range, source);
+  queryUsage(botId: string, range: UsageRange, source: UsageSourceFilter = "all", provider = ""): Promise<UsageSummary> {
+    return this.core.queryUsage(botId, range, source, provider);
   }
 
   listMatterState(botId: string): MatterState { return this.core.listMatterState(botId); }

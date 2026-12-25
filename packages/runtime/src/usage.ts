@@ -146,7 +146,7 @@ export class UsageStore {
     });
   }
 
-  async query(range: UsageRange, now: Date = new Date(), source: UsageSourceFilter = "all"): Promise<UsageSummary> {
+  async query(range: UsageRange, now: Date = new Date(), source: UsageSourceFilter = "all", provider = ""): Promise<UsageSummary> {
     this.ensureLoaded();
     const sourceCache = new Map<string, UsageSource | undefined>();
     const sourceOf = async (rec: UsageRecord): Promise<UsageSource | undefined> => {
@@ -163,6 +163,7 @@ export class UsageStore {
       inRange.push({ rec, origin });
     }
     const { start, end, buckets } = rangeWindow(range, now, inRange.map((item) => item.rec));
+    const providerSet = new Set<string>();
     const bucketIndex = new Map<string, number>();
     buckets.forEach((b, i) => bucketIndex.set(b.key, i));
     const series: UsageBucket[] = buckets.map((b) => ({
@@ -179,6 +180,8 @@ export class UsageStore {
       const sent = Date.parse(rec.sentAt);
       if (!Number.isFinite(sent)) continue;
       if (sent < start.getTime() || sent >= end.getTime()) continue;
+      providerSet.add(rec.provider);
+      if (provider && rec.provider !== provider) continue;
       totals.requests += 1;
       if (!origin) totals.unknownSourceRequests += 1;
       const known = !!rec.usage && !allZero(rec.usage);
@@ -218,9 +221,11 @@ export class UsageStore {
       models.set(modelKey, row);
     }
 
+    if (provider) providerSet.add(provider);
     return {
       range,
       source,
+      provider,
       input: totals.input,
       output: totals.output,
       cacheRead: totals.cacheRead,
@@ -230,6 +235,7 @@ export class UsageStore {
       requests: totals.requests,
       series,
       models: [...models.values()].sort((a, b) => modelTotal(b) - modelTotal(a)),
+      providers: [...providerSet].sort((a, b) => a.localeCompare(b)),
     };
   }
 }

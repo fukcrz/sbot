@@ -444,8 +444,8 @@ export function createMessages(core: Core) {
       return { ok: true };
     },
 
-    async queryUsage(botId: string, range: UsageRange, source: UsageSourceFilter = "all"): Promise<UsageSummary> {
-      return await core.runtimeOf(botId).queryUsage(range, source);
+    async queryUsage(botId: string, range: UsageRange, source: UsageSourceFilter = "all", provider = ""): Promise<UsageSummary> {
+      return await core.runtimeOf(botId).queryUsage(range, source, provider);
     },
   };
 }
