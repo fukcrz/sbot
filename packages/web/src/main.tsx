@@ -9,8 +9,10 @@ import "./styles/selection.css";
 import "./styles/docNotes.css";
 import "./styles/desktop.css";
 import { installViewportFit } from "./lib/viewport";
+import { installZoomLock } from "./lib/zoomLock";
 
 installViewportFit();
+installZoomLock();
 
 if (window.sbotDesktop?.customTitlebar) {
   document.documentElement.classList.add("desktopTitlebar");

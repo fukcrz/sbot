@@ -56,6 +56,12 @@ body {
   display: flex;
   overflow: hidden;
 }
+/* 允许单指平移滚动、禁止网页级双指捏合缩放（iOS 另由 zoomLock.ts 手势拦截兜底）；
+   与查看器 .viewerStage 的 touch-action 取交集后仍为 none，不影响图片捏合 */
+html,
+body {
+  touch-action: pan-x pan-y;
+}
 button,
 a,
 input,
