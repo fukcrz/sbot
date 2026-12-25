@@ -346,7 +346,6 @@ function MessageAttachments({
               </button>
             ))}
           </div>
-          <span className="galleryCount">{`共 ${images.length} 张`}</span>
         </div>
       ) : null}
       {files.map(({ att, index }) =>

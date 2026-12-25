@@ -990,14 +990,10 @@ article.pressing .attachBlock {
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
-.galleryCount {
-  display: block;
-  margin-top: 6px;
-  font-size: 12px;
-  color: var(--muted);
-}
-.out .galleryCount {
-  text-align: right;
+/* 图集后紧跟文件卡片或媒体时留一档间距，衔接自然 */
+.gallery + .row.file,
+.gallery + .msgMedia {
+  margin-top: 10px;
 }
 .gallery.single {
   width: fit-content;
