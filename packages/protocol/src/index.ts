@@ -96,6 +96,92 @@ export interface CompactionThresholds {
   workerTokens: number;
 }
 
+/** 手动压缩的来源：Bot 主会话工具申请或面板按钮 */
+export type CompactionSource = "tool" | "panel";
+
+/** 压缩任务的触发来源：手动、阈值或上下文溢出 */
+export type CompactionTrigger = "manual" | "threshold" | "overflow";
+
+/** 一次主会话压缩的状态；只有摘要真正放置生效才是 applied */
+export type CompactionOperationState =
+  | "running"
+  | "awaiting_apply"
+  | "applied"
+  | "skipped"
+  | "stale"
+  | "failed"
+  | "aborted";
+
+/** 一次压缩操作的记录（总结算后的结果会保留供面板查看） */
+export interface CompactionOperationView {
+  requestId: string;
+  source: CompactionSource | "auto";
+  state: CompactionOperationState;
+  startedAt: string;
+  finishedAt?: string;
+  /** 摘要 entry（applied 且直接放置时） */
+  entryId?: string;
+  /** 压缩前／后的上下文估算（tokens），同口径估算，不与用量计费混用 */
+  beforeTokens?: number;
+  afterTokens?: number;
+  error?: string;
+}
+
+/** 正在进行的压缩（含阈值与超窗触发的自动压缩） */
+export interface CompactionActiveView {
+  trigger: CompactionTrigger;
+  phase: "running" | "retrying" | "awaiting_apply";
+  attempt?: number;
+}
+
+/** 压缩后整理出的长期记忆候选：未确认前不写入 memory/ */
+export type MemoryCandidateStatus = "pending" | "accepted" | "ignored";
+export interface MemoryCandidateView {
+  id: string;
+  /** 候选事实（取自用户原话中含明确记忆线索的句子） */
+  text: string;
+  /** 来源消息 id 与脱敏后的原话片段 */
+  sourceMessageId?: string;
+  sourceQuote?: string;
+  createdAt: string;
+  status: MemoryCandidateStatus;
+  /** 生成候选时目标记忆文件的内容指纹；确认时文件已变则报冲突 */
+  baseRevision?: string;
+}
+
+/** 主会话上下文压缩的状态与可执行性（面板「上下文压缩」页与 compact_context 工具共用） */
+export interface CompactionStatusView {
+  botId: string;
+  /** 配置的 Bot 主会话阈值 */
+  configuredThreshold: number;
+  /** 按当前模型窗口换算后的有效触发线 */
+  effectiveThreshold: number;
+  contextWindow?: number;
+  /** 当前上下文估算（tokens）；无可用估算时缺省 */
+  contextTokens?: number;
+  canRun: boolean;
+  disabledReason?: string;
+  active?: CompactionActiveView;
+  last?: CompactionOperationView;
+  pendingMemoryCandidates: number;
+  candidates: MemoryCandidateView[];
+}
+
+/** POST /compaction/run：requestId 由请求方生成，重试沿用同一个 */
+export interface RunCompactionRequest {
+  requestId: string;
+}
+
+/** POST /compaction/candidates：确认或忽略一条记忆候选 */
+export interface ResolveMemoryCandidateRequest {
+  id: string;
+  action: "accept" | "ignore";
+  /** accept 时可指定写入的记忆文件（相对 memory/ 的 .md 路径）；缺省 MEMORY.md */
+  name?: string;
+  /** accept 时可提供编辑后的完整文件内容；缺省把候选追加到目标文件 */
+  content?: string;
+}
+
 /** 结构化提问等待用户回复的超时时长（分钟）；超时后提问过期并通知 Bot */
 export interface QuestionTimeout {
   minutes: number;
@@ -551,6 +637,7 @@ export type WatchEvent =
   | { seq: number; type: "provider.updated"; botId: string; provider: ProviderView }
   | { seq: number; type: "provider.deleted"; botId: string; providerId: string }
   | { seq: number; type: "routine.updated"; botId: string; routines: RoutineView[] }
+  | { seq: number; type: "compaction.updated"; botId: string; status: CompactionStatusView }
   | { seq: number; type: "frp.updated"; frp: FrpView };
 
 export type WatchEventPayload = WatchEvent extends infer E ? (E extends { seq: number } ? Omit<E, "seq"> : never) : never;
@@ -565,6 +652,9 @@ export const Routes = {
   skills: (botId: string) => `/api/bots/${botId}/skills`,
   routines: (botId: string) => `/api/bots/${botId}/routines`,
   compaction: (botId: string) => `/api/bots/${botId}/compaction`,
+  compactionRun: (botId: string) => `/api/bots/${botId}/compaction/run`,
+  compactionStatus: (botId: string) => `/api/bots/${botId}/compaction/status`,
+  compactionCandidates: (botId: string) => `/api/bots/${botId}/compaction/candidates`,
   questionTimeout: (botId: string) => `/api/bots/${botId}/question-timeout`,
   providers: (botId: string) => `/api/bots/${botId}/providers`,
   provider: (botId: string, providerId: string) => `/api/bots/${botId}/providers/${providerId}`,
