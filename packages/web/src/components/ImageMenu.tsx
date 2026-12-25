@@ -8,6 +8,8 @@ import {
   saveImage,
 } from "../lib/imageActions";
 import type { ImageTarget } from "../types";
+import { TodoMenuItems } from "../features/todos/TodoMenuItems";
+import { sourceFromPreview } from "../features/todos/todos";
 
 /**
  * 图片菜单项：聊天图片（右键/长按）与查看器共用一份。
@@ -21,6 +23,7 @@ export function ImageMenuItems({
   onDone: () => void;
 }) {
   const showToast = useAppStore((s) => s.showToast);
+  const todoSource = sourceFromPreview(image.source);
   const run = (action: () => Promise<unknown> | void, fail: string) => {
     onDone();
     void Promise.resolve()
@@ -74,6 +77,7 @@ export function ImageMenuItems({
         <Icon name="link" />
         <span>复制图片地址</span>
       </button>
+      <TodoMenuItems source={todoSource} onDone={onDone} />
     </>
   );
 }

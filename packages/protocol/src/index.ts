@@ -734,12 +734,59 @@ export interface ClientPrefs {
   settings: Record<string, unknown>;
 }
 
+/** 个人待办里指向的附件：记录 id、展示名、类型与 Bot files/ 内路径 */
+export interface UserTodoAttachment {
+  id: string;
+  name: string;
+  kind: string;
+  path: string;
+}
+
+/**
+ * 个人待办：用户自己标记的一条消息、一个文件或一张图片。
+ * 只存在直连后端的用户数据文件里，按后端隔离、同后端多客户端可见；
+ * 不进入模型上下文、Bot 事项、任务或通知，移除不影响原消息与附件。
+ */
+export interface UserTodo {
+  /** 由 kind + serverId + botId + messageId + 附件路径/记录 id 派生的稳定 id */
+  id: string;
+  kind: "message" | "attachment";
+  /** 标记时所在后端（与 /api/servers 的 id 一致） */
+  serverId: string;
+  botId: string;
+  /** 来源消息 id；附件待办也以它定位原消息 */
+  messageId: string;
+  /** 来源消息角色（展示用） */
+  role: "user" | "bot";
+  /** 列表展示快照：消息摘要或附件名 */
+  preview: string;
+  attachment?: UserTodoAttachment;
+  createdAt: string;
+}
+
+/** 加入待办的请求体；id 由后端按来源派生，重复加入幂等 */
+export interface UserTodoMarkRequest {
+  kind: "message" | "attachment";
+  serverId: string;
+  botId: string;
+  messageId: string;
+  role: "user" | "bot";
+  preview: string;
+  attachment?: UserTodoAttachment;
+}
+
+export interface UserTodosView {
+  items: UserTodo[];
+}
+
 /** 服务器登记与代理路由 */
 export const MultiServerRoutes = {
   servers: "/api/servers",
   server: (serverId: string) => `/api/servers/${serverId}`,
   serverMove: (serverId: string) => `/api/servers/${serverId}/move`,
   prefs: "/api/prefs",
+  userTodos: "/api/user-todos",
+  userTodo: (todoId: string) => `/api/user-todos/${todoId}`,
   /** 远程后端 API 代理：/api/remote/:serverId/api/... */
   remote: (serverId: string, path: string) =>
     `/api/remote/${serverId}${path.startsWith("/") ? path : `/${path}`}`,

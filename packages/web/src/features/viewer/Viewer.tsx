@@ -9,6 +9,7 @@ import { ViewerTools } from "./ViewerTools";
 import { useViewerGestures } from "./useViewerGestures";
 import { docKey, isTouchLayout, useDocNotes } from "./docNotes";
 import { WHOLE_DOC } from "./DocNotesPanel";
+import { TodoViewerButton } from "../todos/TodoViewerButton";
 
 export function Viewer() {
   const viewer = useAppStore((s) => s.viewer);
@@ -27,7 +28,11 @@ function ViewerDialog() {
 
   const item = viewer.items[viewer.index] || viewer.items[0];
   const kind = item?.kind || "image";
-  const image: ImageTarget = { url: item?.url ?? "", name: item?.name };
+  const image: ImageTarget = {
+    url: item?.url ?? "",
+    name: item?.name,
+    ...(item?.source ? { source: item.source } : {}),
+  };
   const noteKey = item ? docKey(botId, item) : "";
   const noteList = useDocNotes((s) => s.notes[noteKey]);
   const panelOpen = useDocNotes((s) => s.panelOpen);
@@ -153,6 +158,7 @@ function ViewerDialog() {
             {unsentCount > 0 && <span className="docNoteBadge">{unsentCount}</span>}
           </button>
         )}
+        <TodoViewerButton item={item} />
         <button title="关闭" className="ib" onClick={closeViewer}>
           <Icon name="x" />
         </button>

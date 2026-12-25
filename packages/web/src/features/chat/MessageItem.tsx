@@ -15,7 +15,10 @@ import { ImageMenuItems } from "../../components/ImageMenu";
 import type { MessageMenuState } from "./useMessageInteractions";
 import { Markdown } from "./Markdown";
 import { formatDateTime, isTextFileName, plainText } from "../../lib/utils";
-import { galleryImagesOf, type AlbumInfo } from "./albums";
+import { galleryImagesOf, type AlbumImage, type AlbumInfo } from "./albums";
+import { attachmentTodoSource, messageTodoSource } from "../todos/todos";
+import { TodoMark } from "../todos/TodoMark";
+import { TodoMenuItems } from "../todos/TodoMenuItems";
 import type {
   Attachment,
   Bot,
@@ -160,6 +163,8 @@ function FileMenuItems({
 /** 消息操作浮层：移动端长按与桌面右键共用同一份菜单 */
 export function MessageMenu({
   menu,
+  serverId,
+  botId,
   onCopy,
   onReply,
   canOpenFolder,
@@ -169,6 +174,9 @@ export function MessageMenu({
   onClose,
 }: {
   menu: MessageMenuState;
+  /** 当前后端与 Bot：个人待办按后端 + 会话归属 */
+  serverId: string;
+  botId: string;
   onCopy: () => void;
   onReply: () => void;
   canOpenFolder: boolean;
@@ -177,6 +185,11 @@ export function MessageMenu({
   onDownload: () => void;
   onClose: () => void;
 }) {
+  const role = menu.message.role === "user" ? "user" : "bot";
+  const fileSource = menu.file
+    ? attachmentTodoSource(serverId, botId, role, menu.message.id, menu.file)
+    : null;
+  const messageSource = messageTodoSource(serverId, botId, menu.message);
   return (
     <ActionMenu
       anchor={menu.anchor}
@@ -234,6 +247,12 @@ export function MessageMenu({
             </button>
           )}
         </>
+      )}
+      {!menu.image && (
+        <TodoMenuItems
+          source={menu.file ? fileSource : messageSource}
+          onDone={onClose}
+        />
       )}
     </ActionMenu>
   );
@@ -336,28 +355,50 @@ function FileFolderAction({
 function MessageAttachments({
   attachments,
   images,
+  serverId,
+  botId,
+  role,
+  messageId,
   onOpen,
   canOpenFolder,
   onOpenFolder,
   onReplyFile,
 }: {
   attachments: Attachment[];
-  /** 要展示的图片：图集首条消息传整组图片，其余传本条消息的图片 */
-  images: Attachment[];
+  /** 要展示的图片：图集首条消息传整组图片（每张带自己的来源消息），其余传本条消息的图片 */
+  images: AlbumImage[];
+  serverId: string;
+  botId: string;
+  role: "user" | "bot";
+  /** 本条消息 id：本条消息里的文件附件以它为来源 */
+  messageId: string;
   onOpen: (items: PreviewItem[], index: number) => void;
   canOpenFolder: boolean;
   onOpenFolder: (path: string) => void;
   onReplyFile: ((att: Attachment) => void) | null;
 }) {
+  const fileSrc = (att: Attachment) =>
+    attachmentTodoSource(serverId, botId, role, messageId, att);
+  const imageSrc = (image: AlbumImage) =>
+    attachmentTodoSource(serverId, botId, role, image.messageId, image.att);
   const files = attachments
     .map((att, index) => ({ att, index }))
     .filter(({ att }) => att.kind !== "image" || !att.url);
+  const itemOf = (att: Attachment, kind: string, source: ReturnType<typeof fileSrc>): PreviewItem => ({
+    url: att.url,
+    kind,
+    name: att.name,
+    path: att.path,
+    ...(source ? { source } : {}),
+  });
   const open = (index: number) =>
     onOpen(
-      images.map((item) => ({
-        url: item.url,
+      images.map((image) => ({
+        url: image.att.url,
         kind: "image",
-        name: item.name,
+        name: image.att.name,
+        path: image.att.path,
+        ...(imageSrc(image) ? { source: imageSrc(image)! } : {}),
       })),
       index,
     );
@@ -372,17 +413,18 @@ function MessageAttachments({
           <button
             type="button"
             data-image-index={0}
-            title={images[0].name || undefined}
+            title={images[0].att.name || undefined}
             onClick={() => open(0)}
           >
-            <img src={images[0].url} alt={images[0].name || "图片 1"} />
+            <img src={images[0].att.url} alt={images[0].att.name || "图片 1"} />
+            <TodoMark source={imageSrc(images[0])} />
           </button>
         </div>
       ) : images.length > 1 ? (
         <div ref={rowRef} className="gallery galleryRow">
-          {images.slice(0, visible).map((att, index) => (
+          {images.slice(0, visible).map((image, index) => (
             <button
-              key={att.id || index}
+              key={image.att.id || index}
               type="button"
               className="galleryThumb"
               data-image-index={index}
@@ -391,15 +433,16 @@ function MessageAttachments({
                   ? `打开完整画廊，共 ${images.length} 张图片`
                   : undefined
               }
-              title={att.name || undefined}
+              title={image.att.name || undefined}
               onClick={() =>
                 open(index === visible - 1 && hidden > 1 ? 0 : index)
               }
             >
-              <img src={att.url} alt={att.name || `图片 ${index + 1}`} />
+              <img src={image.att.url} alt={image.att.name || `图片 ${index + 1}`} />
               {index === visible - 1 && hidden > 1 && (
                 <span className="galleryMore">{`+${hidden}`}</span>
               )}
+              <TodoMark source={imageSrc(image)} />
             </button>
           ))}
         </div>
@@ -438,16 +481,12 @@ function MessageAttachments({
             <button
               type="button"
               className="fileOpen" title={att.name || undefined}
-              onClick={() =>
-                onOpen(
-                  [{ url: att.url!, kind: "video", name: att.name, path: att.path }],
-                  0,
-                )
-              }
+              onClick={() => onOpen([itemOf(att, "video", fileSrc(att))], 0)}
             >
               <Icon name="play" />
               <span className="grow">{att.name}</span>
             </button>
+            <TodoMark source={fileSrc(att)} />
             {onReplyFile && (
               <button
                 type="button"
@@ -469,12 +508,7 @@ function MessageAttachments({
               className="ib fileAction"
               title="预览"
               aria-label="预览"
-              onClick={() =>
-                onOpen(
-                  [{ url: att.url!, kind: "video", name: att.name, path: att.path }],
-                  0,
-                )
-              }
+              onClick={() => onOpen([itemOf(att, "video", fileSrc(att))], 0)}
             >
               <Icon name="eye" />
             </button>
@@ -491,13 +525,12 @@ function MessageAttachments({
             <button
               type="button"
               className="fileOpen" title={att.name || undefined}
-              onClick={() =>
-                onOpen([{ url: att.url, kind: "pdf", name: att.name }], 0)
-              }
+              onClick={() => onOpen([itemOf(att, "pdf", fileSrc(att))], 0)}
             >
               <Icon name="file-text" />
               <span className="grow">{att.name}</span>
             </button>
+            <TodoMark source={fileSrc(att)} />
             {onReplyFile && (
               <button
                 type="button"
@@ -519,9 +552,7 @@ function MessageAttachments({
               className="ib fileAction"
               title="预览"
               aria-label="预览"
-              onClick={() =>
-                onOpen([{ url: att.url!, kind: "pdf", name: att.name }], 0)
-              }
+              onClick={() => onOpen([itemOf(att, "pdf", fileSrc(att))], 0)}
             >
               <Icon name="eye" />
             </button>
@@ -531,13 +562,12 @@ function MessageAttachments({
             <button
               type="button"
               className="fileOpen" title={att.name || undefined}
-              onClick={() =>
-                onOpen([{ url: att.url!, kind: "text", name: att.name, path: att.path }], 0)
-              }
+              onClick={() => onOpen([itemOf(att, "text", fileSrc(att))], 0)}
             >
               <Icon name="file-text" />
               <span className="grow">{att.name}</span>
             </button>
+            <TodoMark source={fileSrc(att)} />
             {onReplyFile && (
               <button
                 type="button"
@@ -559,9 +589,7 @@ function MessageAttachments({
               className="ib fileAction"
               title="预览"
               aria-label="预览"
-              onClick={() =>
-                onOpen([{ url: att.url!, kind: "text", name: att.name, path: att.path }], 0)
-              }
+              onClick={() => onOpen([itemOf(att, "text", fileSrc(att))], 0)}
             >
               <Icon name="eye" />
             </button>
@@ -576,6 +604,7 @@ function MessageAttachments({
               <Icon name="file-text" />
               <span className="grow">{att.name}</span>
             </a>
+            <TodoMark source={fileSrc(att)} />
             {onReplyFile && (
               <button
                 type="button"
@@ -810,6 +839,8 @@ export interface MessageItemProps {
   message: MessageView;
   index: number;
   bot: Bot;
+  /** 当前后端 id：个人待办按后端 + 会话归属 */
+  serverId: string;
   /** 这一条是末尾消息，Bot 正在运行或刚提问等待回答时由它挂头像 */
   live: boolean;
   /** 图集分组：lead 渲染整组图集，member 并入前一条不单独显示 */
@@ -837,6 +868,7 @@ export function MessageItem({
   message: m,
   index,
   bot,
+  serverId,
   live,
   album,
   thinkingLabel,
@@ -855,6 +887,14 @@ export function MessageItem({
   onOpenFolder,
 }: MessageItemProps) {
   const chat = m.role !== "system";
+  const gallery: AlbumImage[] =
+    album.role === "lead"
+      ? album.images
+      : galleryImagesOf(m.attachments ?? []).map((att) => ({
+          att,
+          messageId: m.id,
+        }));
+  const messageSource = chat ? messageTodoSource(serverId, bot.id, m) : null;
   const wake = m.wake || "";
   const wakeInput = m.role === "system" && !!wake;
   const peerWake = m.peer
@@ -949,11 +989,11 @@ export function MessageItem({
         <div className="attachBlock">
           <MessageAttachments
             attachments={m.attachments}
-            images={
-              album.role === "lead"
-                ? album.images
-                : galleryImagesOf(m.attachments)
-            }
+            images={gallery}
+            serverId={serverId}
+            botId={bot.id}
+            role={m.role === "user" ? "user" : "bot"}
+            messageId={m.id}
             onOpen={onOpenViewer}
             canOpenFolder={canOpenFolder}
             onOpenFolder={onOpenFolder}
@@ -962,6 +1002,7 @@ export function MessageItem({
           {!hasTextBubble && tools}
         </div>
       )}
+      {messageSource && <TodoMark source={messageSource} className="msgMark" />}
       {m.question && !m.question.answered && (
         <div className="question">
           <div className="line wrap">

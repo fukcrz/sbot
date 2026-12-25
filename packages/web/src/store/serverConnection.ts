@@ -172,6 +172,7 @@ export function createServerConnection(
       // 读取失败时只在界面沿用默认值，不覆盖桌面壳已恢复的窗口与登录项设置。
     }
     syncDownloadPrefs(get().settings);
+    void get().loadTodos();
   };
 
   const bootstrap = async () => {

@@ -2,6 +2,7 @@ import { useAppStore } from "../../store/appStore";
 import { Avatar } from "../../components/Avatar";
 import { Icon } from "../../components/Icon";
 import type { Bot } from "../../types";
+import { sessionTodos } from "../todos/todos";
 
 export function ChatHeader({ bot }: { bot: Bot | null }) {
   const panelPath = useAppStore((s) => s.panelPath);
@@ -9,6 +10,10 @@ export function ChatHeader({ bot }: { bot: Bot | null }) {
   const openPanel = useAppStore((s) => s.openPanel);
   const closePanel = useAppStore((s) => s.closePanel);
   const openModal = useAppStore((s) => s.openModal);
+  const todoCount = useAppStore((s) => {
+    const server = s.servers.find((item) => item.id === s.currentServerId);
+    return bot ? sessionTodos(s.todos, server?.id ?? "", bot.id).length : 0;
+  });
 
   return (
     <header>
@@ -32,6 +37,15 @@ export function ChatHeader({ bot }: { bot: Bot | null }) {
         </button>
       )}
       <span className="grow" />
+      <button
+        className="ib chatOnly todoEntry"
+        title="待办"
+        aria-label="待办"
+        onClick={() => bot && openModal({ kind: "todos" })}
+      >
+        <Icon name="bookmark" />
+        {todoCount > 0 && <span className="todoBadge">{todoCount}</span>}
+      </button>
       <button
         className="ib chatOnly"
         title="搜索对话"

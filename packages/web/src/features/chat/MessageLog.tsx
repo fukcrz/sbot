@@ -20,7 +20,8 @@ import {
   canQuoteMessage,
   useMessageInteractions,
 } from "./useMessageInteractions";
-import { albumsOf, galleryImagesOf, type AlbumInfo } from "./albums";
+import { albumsOf, galleryImagesOf, type AlbumImage, type AlbumInfo } from "./albums";
+import { attachmentTodoSource } from "../todos/todos";
 import type {
   Attachment,
   Bot,
@@ -61,11 +62,14 @@ export function MessageLog({
     if (!ok) showToast("文件不存在");
   };
   const albums = albumsOf(messages);
-  const imagesOf = (message: MessageView) => {
+  const galleryOf = (message: MessageView): AlbumImage[] => {
     const info = albums[messages.indexOf(message)];
     return info?.role === "lead"
       ? info.images
-      : galleryImagesOf(message.attachments ?? []);
+      : galleryImagesOf(message.attachments ?? []).map((att) => ({
+          att,
+          messageId: message.id,
+        }));
   };
   const {
     pressingId,
@@ -78,7 +82,7 @@ export function MessageLog({
     onPressMove,
     onPressStop,
     onMessageContextMenu,
-  } = useMessageInteractions(bot, imagesOf);
+  } = useMessageInteractions(bot, galleryOf, server?.id ?? "");
 
   return (
     <div id="log" ref={logRef} onScroll={onScroll}>
@@ -120,6 +124,7 @@ export function MessageLog({
         ) : messages.length ? (
           <MessageList
             bot={bot}
+            serverId={server?.id ?? ""}
             messages={messages}
             albums={albums}
             waiting={waiting}
@@ -165,6 +170,8 @@ export function MessageLog({
         <MessageMenu
           key={`${menu.message.id}:${menu.file?.id ?? menu.image?.url ?? ""}`}
           menu={menu}
+          serverId={server?.id ?? ""}
+          botId={bot?.id ?? ""}
           onCopy={() => void copyMessage(menu.message)}
           onReply={() =>
             menu.file
@@ -176,8 +183,27 @@ export function MessageLog({
           onPreview={() => {
             const file = menu.file;
             const kind = file && previewKindOf(file);
-            if (file?.url && kind)
-              openViewer([{ url: file.url, kind, name: file.name, path: file.path }], 0);
+            if (!file?.url || !kind) return;
+            const role = menu.message.role === "user" ? "user" : "bot";
+            const source = attachmentTodoSource(
+              server?.id ?? "",
+              bot?.id ?? "",
+              role,
+              menu.message.id,
+              file,
+            );
+            openViewer(
+              [
+                {
+                  url: file.url,
+                  kind,
+                  name: file.name,
+                  path: file.path,
+                  ...(source ? { source } : {}),
+                },
+              ],
+              0,
+            );
           }}
           onDownload={() => {
             const file = menu.file;
@@ -196,6 +222,7 @@ export function MessageLog({
 
 function MessageList({
   bot,
+  serverId,
   messages,
   albums,
   waiting,
@@ -213,6 +240,7 @@ function MessageList({
   onOpenFolder,
 }: {
   bot: Bot;
+  serverId: string;
   messages: MessageView[];
   albums: AlbumInfo[];
   waiting: boolean;
@@ -245,6 +273,7 @@ function MessageList({
             message={m}
             index={i}
             bot={bot}
+            serverId={serverId}
             live={live}
             album={albums[i]}
             thinkingLabel={waitingLabel(messages[messages.length - 1])}

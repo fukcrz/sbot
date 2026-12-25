@@ -14,6 +14,7 @@ import { verifySecret } from "./auth.ts";
 import { registerRoutes } from "./routes.ts";
 import { attachAggregateWatch } from "./watchAggregate.ts";
 import { PrefsStore } from "./prefs.ts";
+import { UserTodoStore } from "./userTodos.ts";
 import { ServerRegistry } from "./serverRegistry.ts";
 import { listServerViews, registerServerRoutes } from "./serverRoutes.ts";
 import { FrpService } from "./frp.ts";
@@ -219,9 +220,12 @@ export async function createApp(service: SbotService, options: BackendOptions = 
   await registry.start(selfId);
   const prefs = new PrefsStore(opts.dataDir);
   await prefs.start();
+  const todos = new UserTodoStore(opts.dataDir);
+  await todos.start();
   const serverCtx = {
     registry,
     prefs,
+    todos,
     serverId: selfId,
     selfHostname,
     selfVersion: VERSION,

@@ -23,6 +23,7 @@ import type {
   UsageSourceFilter,
 } from "../types";
 import type { TransferItem } from "../lib/inherit";
+import type { UserTodo, UserTodoMarkRequest } from "@sbot/protocol";
 
 export type PanelKey =
   | "home"
@@ -71,6 +72,7 @@ export type ModalState =
   | { kind: "inherit-links" }
   | { kind: "import-from-bot" }
   | { kind: "search-chat" }
+  | { kind: "todos" }
   | { kind: "download-path" };
 
 export const defaultPrefs: SettingsPrefs = {
@@ -261,6 +263,13 @@ export interface AppState {
   /** 手动压缩主会话（与 compact_context 同一条路径） */
   runCompaction: (botId: string) => Promise<void>;
   saveQuestionTimeout: (minutes: number) => Promise<void>;
+
+  // 个人待办（仅当前会话过滤展示，不参与模型、事项、调度与通知）
+  todos: UserTodo[];
+  todosLoaded: boolean;
+  loadTodos: () => Promise<void>;
+  addTodo: (request: UserTodoMarkRequest) => Promise<void>;
+  removeTodo: (todoId: string) => Promise<void>;
 
   // loaders
   loadDefinition: (botId: string, key: "rules") => Promise<void>;

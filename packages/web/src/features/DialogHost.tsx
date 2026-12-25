@@ -25,6 +25,7 @@ import {
 } from "./panels/TransferDialogs";
 import { DialogShell } from "../components/DialogShell";
 import { formatDateTime } from "../lib/utils";
+import { TodosDialog } from "./todos/TodosDialog";
 
 function ConfirmDialog({
   title,
@@ -230,6 +231,8 @@ export function DialogHost() {
       return <ImportFromBotDialog />;
     case "search-chat":
       return <SearchChatDialog />;
+    case "todos":
+      return <TodosDialog />;
     case "download-path":
       return <DownloadPathDialog />;
     default:

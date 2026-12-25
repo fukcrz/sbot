@@ -3329,3 +3329,111 @@ footer {
   width: 100%;
   margin-top: 2px;
 }
+
+/* 个人待办：原处轻量标识与顶部会话入口 */
+.todoMark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  color: var(--accent);
+  pointer-events: none;
+}
+.todoMark svg {
+  width: 13px;
+  height: 13px;
+  stroke-width: 2.2;
+}
+.todoMark.msgMark {
+  position: absolute;
+  top: -7px;
+  right: -7px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--base);
+  box-shadow: 0 0 0 1px var(--line);
+}
+.todoMark.msgMark svg {
+  width: 11px;
+  height: 11px;
+}
+.row.file .todoMark {
+  width: 18px;
+  height: 18px;
+}
+.gallery .todoMark {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 20px;
+  height: 20px;
+  border-radius: 7px;
+  background: #0000008c;
+  color: #fff;
+}
+.gallery .todoMark svg {
+  width: 12px;
+  height: 12px;
+}
+.todoEntry {
+  position: relative;
+}
+.todoBadge {
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 3px;
+  border-radius: 8px;
+  background: var(--accent);
+  color: var(--side);
+  font-size: 10px;
+  line-height: 15px;
+  text-align: center;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+.todoBtn.active {
+  color: var(--accent);
+}
+/* 会话待办列表（对话框） */
+#todoList {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px 2px;
+}
+.todoRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  cursor: pointer;
+}
+.todoRow > svg {
+  color: var(--muted);
+  width: 17px;
+  height: 17px;
+  flex: none;
+}
+.todoRow .grow {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.todoRow small {
+  flex: none;
+  color: var(--muted);
+  font-size: 12px;
+}
+.todoRow:hover,
+.todoRow:active {
+  background: var(--hover);
+}

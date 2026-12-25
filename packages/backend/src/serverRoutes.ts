@@ -1,7 +1,8 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
-import type { AddServerRequest, ClientPrefs, ServerView, UpdateServerRequest } from "@sbot/protocol";
+import type { AddServerRequest, ClientPrefs, ServerView, UpdateServerRequest, UserTodoMarkRequest } from "@sbot/protocol";
 import { badRequest, httpError, notFound, requireObject } from "./errors.ts";
 import type { PrefsStore } from "./prefs.ts";
+import type { UserTodoStore } from "./userTodos.ts";
 import { normalizeServerUrl, ServerRegistry, type ServerRecord } from "./serverRegistry.ts";
 import { pipeRemoteResponse, remoteFetch } from "./remoteClient.ts";
 import { objectBody } from "./routes/shared.ts";
@@ -17,9 +18,20 @@ const CLIENT_PREFS_BODY = objectBody({
   settings: { type: "object", additionalProperties: true },
 });
 
+const USER_TODO_BODY = objectBody({
+  kind: { type: "string" },
+  serverId: { type: "string" },
+  botId: { type: "string" },
+  messageId: { type: "string" },
+  role: { type: "string" },
+  preview: { type: "string" },
+  attachment: { type: "object", additionalProperties: true },
+});
+
 export interface ServerRouteContext {
   registry: ServerRegistry;
   prefs: PrefsStore;
+  todos: UserTodoStore;
   serverId: string;
   selfHostname: string;
   selfVersion: string;
@@ -106,6 +118,15 @@ export function registerServerRoutes(app: FastifyInstance, ctx: ServerRouteConte
     await ctx.prefs.save(req.body);
     return ctx.prefs.get();
   });
+
+  // 个人待办：只落直连后端的用户数据文件，按条目里的 serverId + botId 归属具体会话
+  app.get("/api/user-todos", async () => ctx.todos.view());
+  app.post<{ Body: UserTodoMarkRequest }>("/api/user-todos", { schema: { body: USER_TODO_BODY } }, async (req) =>
+    ctx.todos.mark(req.body),
+  );
+  app.delete<{ Params: { todoId: string } }>("/api/user-todos/:todoId", async (req) =>
+    ctx.todos.remove(req.params.todoId),
+  );
 
   /**
    * 远程后端 API 代理：/api/remote/:serverId/api/...

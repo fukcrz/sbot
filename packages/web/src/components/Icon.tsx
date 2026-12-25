@@ -6,6 +6,7 @@ import {
   ArrowLeftRight,
   ArrowUp,
   Bell,
+  Bookmark,
   Brain,
   CalendarClock,
   ChartNoAxesCombined,
@@ -69,7 +70,7 @@ import {
 
 export type IconName =
   | "activity" | "archive" | "arrow-down" | "arrow-left-right" | "arrow-up"
-  | "bell" | "brain" | "calendar-clock" | "chart-no-axes-combined" | "check"
+  | "bell" | "bookmark" | "brain" | "calendar-clock" | "chart-no-axes-combined" | "check"
   | "chevron-down" | "chevron-left" | "chevron-right" | "circle-check"
   | "circle-x" | "contact" | "copy" | "cpu" | "download" | "eye" | "file"
   | "external-link" | "file-json" | "file-text" | "folder" | "folder-open" | "git-branch" | "globe" | "hard-drive" | "history"
@@ -87,6 +88,7 @@ const map = {
   "arrow-left-right": ArrowLeftRight,
   "arrow-up": ArrowUp,
   bell: Bell,
+  bookmark: Bookmark,
   brain: Brain,
   "calendar-clock": CalendarClock,
   "chart-no-axes-combined": ChartNoAxesCombined,

@@ -28,11 +28,17 @@ function imageOnly(message: MessageView): boolean {
   );
 }
 
+/** 图集里的一张图片与它真正所属的消息 id（跨消息合并后每张图仍指向自己的来源消息） */
+export interface AlbumImage {
+  att: Attachment;
+  messageId: string;
+}
+
 export interface AlbumInfo {
   /** lead：这条消息渲染整组图集；member：这条并入了前一条的图集，不单独显示；null：按自身附件渲染 */
   role: "lead" | "member" | null;
-  /** 图集里的全部图片（按消息顺序） */
-  images: Attachment[];
+  /** 图集里的全部图片（按消息顺序），每张带自己的来源消息 */
+  images: AlbumImage[];
 }
 
 const NO_ALBUM: AlbumInfo = { role: null, images: [] };
@@ -63,7 +69,12 @@ export function albumsOf(messages: MessageView[]): AlbumInfo[] {
         role: "lead",
         images: messages
           .slice(index, end)
-          .flatMap((m) => galleryImagesOf(m.attachments ?? [])),
+          .flatMap((m) =>
+            galleryImagesOf(m.attachments ?? []).map((att) => ({
+              att,
+              messageId: m.id,
+            })),
+          ),
       };
       for (let k = index + 1; k < end; k++) out[k] = { role: "member", images: [] };
     }

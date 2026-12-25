@@ -8,7 +8,8 @@ import {
 } from "react";
 import { useAppStore } from "../../store/appStore";
 import { copyText } from "../../lib/clipboard";
-import { galleryImagesOf } from "./albums";
+import { galleryImagesOf, type AlbumImage } from "./albums";
+import { attachmentTodoSource } from "../todos/todos";
 import type {
   Attachment,
   Bot,
@@ -77,9 +78,14 @@ export function canQuoteMessage(message: MessageView) {
 /** 消息复制、引用、长按/右键浮层菜单 */
 export function useMessageInteractions(
   bot: Bot | null,
-  /** 某条消息里按画廊顺序展示的图片；图集首条消息传整组图片 */
-  imagesOf: (message: MessageView) => Attachment[] = (message) =>
-    galleryImagesOf(message.attachments ?? []),
+  /** 某条消息里按画廊顺序展示的图片（每张带自己的来源消息）；图集首条消息传整组图片 */
+  galleryOf: (message: MessageView) => AlbumImage[] = (message) =>
+    galleryImagesOf(message.attachments ?? []).map((att) => ({
+      att,
+      messageId: message.id,
+    })),
+  /** 当前所在后端 id，用于图片菜单给图片打上可定位来源（个人待办等） */
+  serverId = "",
 ) {
   const showToast = useAppStore((s) => s.showToast);
   const setBotQuote = useAppStore((s) => s.setBotQuote);
@@ -168,7 +174,7 @@ export function useMessageInteractions(
     const element = e.currentTarget;
     const fileRow = fileRowIn(element, e.target);
     const fileIndex = fileRow ? Number(fileRow.dataset.fileIndex) : undefined;
-    const image = imageIn(message, element, e.target, imagesOf);
+    const image = imageIn(message, element, e.target, galleryOf, serverId, bot?.id ?? "");
     const anchor = anchorOf(element, e.target);
     const timer = setTimeout(() => {
       press.current = null;
@@ -205,7 +211,7 @@ export function useMessageInteractions(
     const file = fileRow
       ? message.attachments?.[Number(fileRow.dataset.fileIndex)]
       : undefined;
-    const image = imageIn(message, e.currentTarget, e.target, imagesOf);
+    const image = imageIn(message, e.currentTarget, e.target, galleryOf, serverId, bot?.id ?? "");
     openMenu(message, { left: x, right: x, top: y, bottom: y }, file, image);
   };
 
@@ -270,13 +276,24 @@ function imageIn(
   message: MessageView,
   article: Element,
   target: EventTarget | null,
-  imagesOf: (message: MessageView) => Attachment[],
+  galleryOf: (message: MessageView) => AlbumImage[],
+  serverId: string,
+  botId: string,
 ): ImageTarget | undefined {
   if (!(target instanceof Element)) return undefined;
   const btn = target.closest<HTMLElement>(".gallery button[data-image-index]");
   if (!btn || !article.contains(btn)) return undefined;
-  const image = imagesOf(message)[Number(btn.dataset.imageIndex)];
-  return image ? { url: image.url, name: image.name } : undefined;
+  const image = galleryOf(message)[Number(btn.dataset.imageIndex)];
+  if (!image) return undefined;
+  const role = message.role === "user" ? "user" : "bot";
+  const source = attachmentTodoSource(
+    serverId,
+    botId,
+    role,
+    image.messageId,
+    image.att,
+  );
+  return { url: image.att.url, name: image.att.name, ...(source ? { source } : {}) };
 }
 
 /** 菜单贴着被按的那块内容（气泡 / 协作预览行 / 文件行 / 图片 / 附件块）摆放，避开手指位置 */

@@ -11,6 +11,7 @@ import { locateBot } from "./helpers";
 import { createServerActions } from "./serverActions";
 import { createBotActions } from "./botActions";
 import { createChatActions } from "./chatActions";
+import { createTodoActions } from "./todoActions";
 import * as api from "../api/client";
 import { DEFAULT_THEME, prefsPayload, saveUi, uiStateOf } from "../lib/persist";
 
@@ -39,6 +40,8 @@ const initialState = {
   contextMenu: null,
   viewer: null,
   frp: null as import("@sbot/protocol").FrpView | null,
+  todos: [] as import("@sbot/protocol").UserTodo[],
+  todosLoaded: false,
 };
 
 let toastTimer: ReturnType<typeof setTimeout> | undefined;
@@ -193,6 +196,7 @@ export const useAppStore = create<AppState>()(
       ...createServerActions(set, get),
       ...createBotActions(set, get),
       ...createChatActions(set, get),
+      ...createTodoActions(set, get),
     };
   }),
 );

@@ -19,6 +19,10 @@ import type {
   UsageRange,
   UsageSourceFilter,
   UsageSummary,
+  UserTodo,
+  UserTodoAttachment,
+  UserTodoMarkRequest,
+  UserTodosView,
 } from "@sbot/protocol";
 
 export type {
@@ -215,12 +219,28 @@ export interface PreviewItem {
   name?: string;
   /** 附件在 Bot files/ 内的路径（从输入框草稿打开时没有） */
   path?: string;
+  /** 明确来源：来自某条消息的附件时带上，用于个人待办标记；草稿等无来源时缺省 */
+  source?: PreviewSource;
+}
+
+/** 查看器条目或图片菜单可定位到的来源 */
+export interface PreviewSource {
+  /** 所属后端（客户端 Server.id） */
+  serverId: string;
+  botId: string;
+  /** 来源消息角色（展示用） */
+  role: "user" | "bot";
+  messageId: string;
+  /** 来源附件；只看消息本身时缺省 */
+  attachment?: UserTodoAttachment;
 }
 
 /** 可右键/长按操作的图片目标（聊天图片附件或查看器中的图片） */
 export interface ImageTarget {
   url: string;
   name?: string;
+  /** 明确来源：聊天图片附件与从消息打开的查看器图片带；输入框草稿图片没有 */
+  source?: PreviewSource;
 }
 
 export interface ContextMenuState {

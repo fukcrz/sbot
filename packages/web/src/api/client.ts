@@ -35,6 +35,8 @@ import type {
   UpdateBotProfileRequest,
   UpdateProviderRequest,
   UpdateServerRequest,
+  UserTodoMarkRequest,
+  UserTodosView,
   UsageRange,
   UsageSourceFilter,
   UsageSummary,
@@ -633,6 +635,24 @@ export async function loadPrefs(): Promise<ClientPrefs> {
 
 export async function savePrefs(prefs: ClientPrefs): Promise<ClientPrefs> {
   return apiFetch<ClientPrefs>(local, MultiServerRoutes.prefs, { method: "PUT", json: prefs });
+}
+
+/** 个人待办：只落在直连后端的用户数据文件，与服务器偏好一样不跟随具体服务器 */
+export async function loadTodos(): Promise<UserTodosView> {
+  return apiFetch<UserTodosView>(local, MultiServerRoutes.userTodos);
+}
+
+export async function markTodo(request: UserTodoMarkRequest): Promise<UserTodosView> {
+  return apiFetch<UserTodosView>(local, MultiServerRoutes.userTodos, {
+    method: "POST",
+    json: request,
+  });
+}
+
+export async function removeTodo(todoId: string): Promise<UserTodosView> {
+  return apiFetch<UserTodosView>(local, MultiServerRoutes.userTodo(todoId), {
+    method: "DELETE",
+  });
 }
 
 

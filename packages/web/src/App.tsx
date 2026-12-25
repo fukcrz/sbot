@@ -25,6 +25,20 @@ export default function App() {
 
   useEffect(() => installMobileBack(), []);
 
+  // 待办在同一后端的多个客户端间共享：窗口重新聚焦时刷新当前列表（只在打开/聚焦时拉取，不走 watch）
+  useEffect(() => {
+    const refresh = () => void useAppStore.getState().loadTodos();
+    const onVisible = () => {
+      if (document.visibilityState === "visible") refresh();
+    };
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, []);
+
   useEffect(() => {
     window.sbotDesktop?.onNotificationClick?.((botId) => {
       useAppStore.getState().selectBot(botId);
