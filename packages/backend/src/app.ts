@@ -163,6 +163,7 @@ export async function createApp(service: SbotService, options: BackendOptions = 
       hostname: selfHostname,
       serverId: selfId,
       time: new Date().toISOString(),
+      features: ["messageNotes"],
     };
     return health;
   });

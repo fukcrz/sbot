@@ -12,6 +12,7 @@ import type {
   CompactionSource,
   CompactionStatusView,
   DocQuote,
+  MessageNoteItem,
   MessageQuote,
   MessagesPage,
   MessageView,
@@ -87,6 +88,8 @@ export interface BotInputDraft {
   quote?: MessageQuote;
   /** 文档批注：用户对某个文档的多条批注（与 quote 不同时出现） */
   docQuote?: DocQuote;
+  /** 普通消息批注：用户对若干条普通消息摘录的多条批注（与 docQuote 不同时出现） */
+  messageNotes?: MessageNoteItem[];
   /** 是否投影到用户可见消息列表；Worker 内部通信等为 false */
   visible: boolean;
   /** 唤醒标记文本（定时唤醒、启动检查、其他 Bot 消息） */
@@ -190,7 +193,7 @@ export interface BotRuntime {
   }>;
   /** 当前主会话的压缩状态：估算用量、有效阈值、可执行性、在途压缩与最近结果 */
   getRootCompactionStatus(): Promise<CompactionStatusView>;
-  admitUserMessage(input: Pick<BotInputDraft, "text" | "attachments" | "quote" | "docQuote" | "from" | "wake" | "requestId"> & { visible?: boolean }): Promise<{ messageId: string }>;
+  admitUserMessage(input: Pick<BotInputDraft, "text" | "attachments" | "quote" | "docQuote" | "messageNotes" | "from" | "wake" | "requestId"> & { visible?: boolean }): Promise<{ messageId: string }>;
   submitInput(input: BotInputDraft): Promise<{ submissionId: string; messageId?: string }>;
   /** 结构化提问（Bot 工具用），返回消息 id */
   appendQuestion(input: { question: string; choices: string[] }): Promise<{ messageId: string }>;
@@ -209,7 +212,9 @@ export interface BotRuntime {
   /** 标记提问已答并向 Bot 提交所选文本 */
   answerQuestion(messageId: string, choice: string, requestId?: string): Promise<void>;
   abortRoot(): Promise<void>;
-  listMessages(input: { before?: string; around?: string; limit?: number }): Promise<MessagesPage>;
+  listMessages(input: { before?: string; around?: string; after?: string; limit?: number }): Promise<MessagesPage>;
+  /** 按 id 批量取消息（一次扫描，供批注来源校验与回填角色用；缺失的 id 不在 Map 里） */
+  getMessagesByIds(ids: string[]): Promise<Map<string, MessageView>>;
   /** 搜索全部历史消息（文本与附件名，大小写不敏感）；空查询返回最新 limit 条 */
   searchMessages(input: { query: string; limit?: number }): Promise<MessageView[]>;
 

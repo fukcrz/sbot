@@ -142,7 +142,7 @@ export interface SbotService {
   importDefinition(botId: string, archive: Buffer, options: ImportArchiveOptions): Promise<ImportDefinitionResult>;
 
   // ---- 对话 ----
-  listMessages(botId: string, options: { before?: string; around?: string; limit?: number }): Promise<MessagesPage>;
+  listMessages(botId: string, options: { before?: string; around?: string; after?: string; limit?: number }): Promise<MessagesPage>;
   searchMessages(botId: string, options: { query: string; limit?: number }): Promise<MessageView[]>;
   sendMessage(botId: string, req: SendMessageRequest): Promise<SendMessageResponse>;
   answerQuestion(botId: string, messageId: string, req: AnswerQuestionRequest): Promise<{ ok: true }>;

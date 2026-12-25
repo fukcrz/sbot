@@ -1,7 +1,7 @@
 /** core 内部共享常量与纯函数 */
 import fs from "node:fs";
 import path from "node:path";
-import type { Attachment, CompactionThresholds, DocQuote, ProviderAuthMethod, QuestionTimeout } from "@sbot/protocol";
+import type { Attachment, CompactionThresholds, DocQuote, MessageNoteItem, MessageView, ProviderAuthMethod, QuestionTimeout } from "@sbot/protocol";
 import { MEMORY_CORE } from "../botData.ts";
 import { badRequest, listFilesRecursive } from "../util.ts";
 
@@ -18,6 +18,64 @@ export const PREVIEW_MAX_CHARS = 200;
 export const DOC_QUOTE_EXCERPT_MAX_CHARS = 2000;
 export const DOC_QUOTE_COMMENT_MAX_CHARS = 4000;
 export const DOC_QUOTE_MAX_ITEMS = 50;
+/** 消息批注：与文档批注同一套上限，但超出直接拒绝，不静默截断丢条 */
+export const MESSAGE_NOTE_EXCERPT_MAX_CHARS = DOC_QUOTE_EXCERPT_MAX_CHARS;
+export const MESSAGE_NOTE_COMMENT_MAX_CHARS = DOC_QUOTE_COMMENT_MAX_CHARS;
+export const MESSAGE_NOTE_MAX_ITEMS = DOC_QUOTE_MAX_ITEMS;
+
+/**
+ * 可以被批注的来源消息：用户或 Bot 的普通文本消息
+ * （排除系统/唤醒行、Bot 间协作折叠行、提问卡、流式占位、纯附件及批注汇总消息本身）。
+ */
+export function isAnnotatableSource(message: MessageView): boolean {
+  return (
+    (message.role === "user" || message.role === "bot") &&
+    message.kind === "message" &&
+    !message.peer &&
+    !message.wake &&
+    !message.streaming &&
+    !message.id.startsWith("stream:") &&
+    !message.docQuote &&
+    !message.messageNotes?.length &&
+    !message.question &&
+    message.text.trim() !== ""
+  );
+}
+
+/**
+ * 消息批注入参校验（只校验结构与长度，来源消息是否存在、角色由 sendMessage 按 id 批量回填）。
+ * excerpt（可见文字快照）必填且不能为空白；comment 可为空（只选不评）；超限直接 400，不静默截断。
+ */
+export function normalizeMessageNotes(value: unknown): MessageNoteItem[] {
+  if (!Array.isArray(value) || value.length === 0) throw badRequest("messageNotes 不能为空", "message_note_invalid");
+  if (value.length > MESSAGE_NOTE_MAX_ITEMS) {
+    throw badRequest(`一次最多批注 ${MESSAGE_NOTE_MAX_ITEMS} 处`, "message_note_too_many");
+  }
+  return value.map((item, index) => {
+    if (!item || typeof item !== "object" || Array.isArray(item)) {
+      throw badRequest(`第 ${index + 1} 条批注格式不正确`, "message_note_invalid");
+    }
+    const entry = item as { messageId?: unknown; excerpt?: unknown; comment?: unknown };
+    if (typeof entry.messageId !== "string" || entry.messageId.trim() === "") {
+      throw badRequest(`第 ${index + 1} 条批注缺少原消息`, "message_note_invalid");
+    }
+    if (typeof entry.excerpt !== "string" || typeof entry.comment !== "string") {
+      throw badRequest(`第 ${index + 1} 条批注需包含原文与意见文本`, "message_note_invalid");
+    }
+    const excerpt = entry.excerpt;
+    const comment = entry.comment;
+    if (excerpt.trim() === "") {
+      throw badRequest(`第 ${index + 1} 条批注的原文不能为空`, "message_note_invalid");
+    }
+    if (excerpt.length > MESSAGE_NOTE_EXCERPT_MAX_CHARS) {
+      throw badRequest(`第 ${index + 1} 条批注原文超过 ${MESSAGE_NOTE_EXCERPT_MAX_CHARS} 字`, "message_note_invalid");
+    }
+    if (comment.length > MESSAGE_NOTE_COMMENT_MAX_CHARS) {
+      throw badRequest(`第 ${index + 1} 条批注意见超过 ${MESSAGE_NOTE_COMMENT_MAX_CHARS} 字`, "message_note_invalid");
+    }
+    return { messageId: entry.messageId.trim(), excerpt, comment };
+  });
+}
 
 /** 统一相对路径写法：反斜杠转 /、去掉开头 ./、去首尾空白 */
 export function normalizeRel(input: string): string {
@@ -89,9 +147,15 @@ export function normalizeDocQuote(value: unknown): DocQuote {
   return { path: typeof raw.path === "string" ? raw.path : "", name: raw.name, items };
 }
 
-/** 侧栏消息预览：正文为空时退回附件文件名，文档批注退回「批注：文件名」 */
-export function messagePreview(text: string, attachments?: Attachment[], docQuote?: DocQuote): string {
+/** 侧栏消息预览：正文为空时先看批注，再退回附件文件名 */
+export function messagePreview(
+  text: string,
+  attachments?: Attachment[],
+  docQuote?: DocQuote,
+  messageNotes?: MessageNoteItem[],
+): string {
   if (text.trim() !== "") return text;
   if (docQuote) return `批注：${docQuote.name}`;
+  if (messageNotes?.length) return `批注：${messageNotes[0].excerpt}`;
   return (attachments ?? []).map((item) => item.name).join("、");
 }

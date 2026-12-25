@@ -36,6 +36,7 @@ import type {
   Attachment,
   BotStatus,
   DocQuote,
+  MessageNoteItem,
   MessageQuote,
   MessageView,
   MessagesPage,
@@ -868,7 +869,7 @@ export class Runtime implements BotRuntime {
   // Bot 主会话：输入与消息条目
   // ------------------------------------------------------------------
 
-  async admitUserMessage(input: Pick<BotInputDraft, "text" | "attachments" | "quote" | "docQuote" | "from" | "wake" | "requestId">): Promise<{ messageId: string }> {
+  async admitUserMessage(input: Pick<BotInputDraft, "text" | "attachments" | "quote" | "docQuote" | "messageNotes" | "from" | "wake" | "requestId">): Promise<{ messageId: string }> {
     const root = this.requireRoot();
     const messageId = messageIdFor(input.requestId);
     // 入队预投影、并发重试和队列回放可能同时到达；查重和写入须在同一事务内。
@@ -887,6 +888,7 @@ export class Runtime implements BotRuntime {
         ...(input.wake ? { wake: input.wake } : {}),
         ...(input.quote ? { quote: input.quote as unknown as JsonValue } : {}),
         ...(input.docQuote ? { docQuote: input.docQuote as unknown as JsonValue } : {}),
+        ...(input.messageNotes ? { messageNotes: input.messageNotes as unknown as JsonValue } : {}),
         ...((input.attachments ?? []).length ? { attachments: input.attachments as unknown as JsonValue } : {}),
       } });
     }, ROOT);
@@ -902,8 +904,8 @@ export class Runtime implements BotRuntime {
     const label = internalLabelOf(input);
     // 内部输入的来源标记已含时间；普通用户消息与可见唤醒的时间行附在本次新输入的模型内容开头，不进 system。
     const content = label
-      ? buildUserContent(withInternalEventMarker(label, rawText), attachments, input.quote, input.docQuote)
-      : withInputTime(buildUserContent(rawText, attachments, input.quote, input.docQuote), input.from === "wake" ? "唤醒时间" : "消息时间");
+      ? buildUserContent(withInternalEventMarker(label, rawText), attachments, input.quote, input.docQuote, input.messageNotes)
+      : withInputTime(buildUserContent(rawText, attachments, input.quote, input.docQuote, input.messageNotes), input.from === "wake" ? "唤醒时间" : "消息时间");
     const kind = input.visible ? UserMessageEntry.kind : InternalInputEntry.kind;
     const messageId = input.visible ? messageIdFor(input.requestId) : undefined;
     const data = input.visible
@@ -916,6 +918,7 @@ export class Runtime implements BotRuntime {
           ...(input.peer ? { peer: input.peer as unknown as JsonValue } : {}),
           ...(input.quote ? { quote: input.quote as unknown as JsonValue } : {}),
           ...(input.docQuote ? { docQuote: input.docQuote as unknown as JsonValue } : {}),
+          ...(input.messageNotes ? { messageNotes: input.messageNotes as unknown as JsonValue } : {}),
           ...(attachments.length ? { attachments: attachments as unknown as JsonValue } : {}),
         }
       : {
@@ -1078,10 +1081,19 @@ export class Runtime implements BotRuntime {
     }
   }
 
-  async listMessages(input: { before?: string; around?: string; limit?: number }): Promise<MessagesPage> {
+  async listMessages(input: { before?: string; around?: string; after?: string; limit?: number }): Promise<MessagesPage> {
     const entries = await this.allRootEntries();
     const all = projectAll(entries);
     const limit = Math.max(1, Math.min(500, input.limit ?? 50));
+    if (input.after) {
+      // 增量向后翻页（独立阅读窗口按需加载更新消息）：从 after 的下一条起取 limit 条
+      const idx = all.findIndex((m) => m.id === input.after);
+      if (idx >= 0) {
+        const start = idx + 1;
+        const end = Math.min(all.length, start + limit);
+        return { items: all.slice(start, end), hasMore: start > 0, hasNewer: end < all.length };
+      }
+    }
     if (input.around) {
       const idx = all.findIndex((m) => m.id === input.around);
       if (idx >= 0) {
@@ -1121,6 +1133,18 @@ export class Runtime implements BotRuntime {
     const entries = await this.allRootEntries();
     const all = projectAll(entries);
     return all.find((m) => m.id === messageId) ?? null;
+  }
+
+  /** 按 id 批量取消息：只扫一次全部 entry，避免逐条 getMessage 反复全量投影 */
+  async getMessagesByIds(ids: string[]): Promise<Map<string, MessageView>> {
+    const wanted = new Set(ids);
+    const found = new Map<string, MessageView>();
+    if (!wanted.size) return found;
+    const entries = await this.allRootEntries();
+    for (const message of projectAll(entries)) {
+      if (wanted.has(message.id) && !found.has(message.id)) found.set(message.id, message);
+    }
+    return found;
   }
 
   private async allRootEntries(): Promise<EntryRecord[]> {
@@ -1826,8 +1850,15 @@ export function buildUserContent(
   attachments: Attachment[],
   quote?: MessageQuote,
   docQuote?: DocQuote,
+  messageNotes?: MessageNoteItem[],
 ): unknown {
-  const quoteText = docQuote ? docQuoteTextFor(docQuote, text) : quote ? quoteTextFor(quote, text) : text;
+  const quoteText = messageNotes?.length
+    ? messageNotesTextFor(messageNotes, quote, text)
+    : docQuote
+      ? docQuoteTextFor(docQuote, text)
+      : quote
+        ? quoteTextFor(quote, text)
+        : text;
   if (!attachments || attachments.length === 0) return quoteText;
   const blocks: Array<Record<string, unknown>> = [];
   const refs: string[] = [];
@@ -1886,5 +1917,33 @@ function docQuoteTextFor(docQuote: DocQuote, text: string): string {
     if (item.comment) lines.push(`意见：${item.comment}`);
   });
   if (text) lines.push("用户补充：", text);
+  return lines.join("\n");
+}
+
+/**
+ * 普通消息批注的模型可见文本：标明每条原文来自谁（用户或 Bot 自己），原文逐行加 `> ` 与用户意见。
+ * 若同时带常规引用回复，引用段放在批注段之前；用户整体回复只在最后拼一次，不重复。
+ */
+function messageNotesTextFor(notes: MessageNoteItem[], quote: MessageQuote | undefined, text: string): string {
+  const lines: string[] = [];
+  if (quote) {
+    lines.push("用户引用了以下消息", `作者：${quote.role === "user" ? "用户" : "你（你自己之前说过的话）"}`);
+    if (quote.text) lines.push(...quote.text.split("\n").map((line) => `> ${line}`));
+    for (const att of quote.attachments ?? []) {
+      lines.push(
+        att.kind === "dir"
+          ? `[目录] ${att.name} 路径：${att.path}（仅引用路径，未复制）`
+          : `[附件] ${att.name}（${att.kind || "未知类型"}）路径：${att.path}`,
+      );
+    }
+    lines.push("");
+  }
+  lines.push("用户批注了以下对话消息");
+  notes.forEach((note, index) => {
+    lines.push(`批注 ${index + 1}（作者：${note.role === "bot" ? "你（你自己之前说过的话）" : "用户"}）`);
+    lines.push("原文：", ...note.excerpt.split("\n").map((line) => `> ${line}`));
+    if (note.comment) lines.push(`意见：${note.comment}`);
+  });
+  if (text) lines.push("用户回复：", text);
   return lines.join("\n");
 }

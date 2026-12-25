@@ -1,13 +1,13 @@
 /** 消息、引用、附件与用量 */
 import fs from "node:fs";
 import path from "node:path";
-import type { AnswerQuestionRequest, Attachment, DocQuote, MessageQuote, MessagesPage, MessageView, SendMessageRequest, SendMessageResponse, UsageRange, UsageSourceFilter, UsageSummary } from "@sbot/protocol";
+import type { AnswerQuestionRequest, Attachment, DocQuote, MessageNoteItem, MessageQuote, MessagesPage, MessageView, SendMessageRequest, SendMessageResponse, UsageRange, UsageSourceFilter, UsageSummary } from "@sbot/protocol";
 import { messageIdFor, type BotInputDraft } from "@sbot/runtime";
 import { writeBotJson, type StoredBot } from "../botData.ts";
 import type { UploadFileInput, RegisterDirectoryRequest, RegisterFileRequest } from "../service.ts";
 import { badRequest, classifyKind, ensureDir, isFile, newId, notFound, resolveInside, resolveRealInside, sanitizeFileName } from "../util.ts";
 import type { Core } from "./types.ts";
-import { QUOTE_MAX_CHARS, normalizeDocQuote } from "./shared.ts";
+import { QUOTE_MAX_CHARS, isAnnotatableSource, normalizeDocQuote, normalizeMessageNotes } from "./shared.ts";
 import { SCHEDULER_PRIORITY, type SchedulerPriority } from "../tasks.ts";
 
 function schedulerEventId(requestId: string): string {
@@ -19,15 +19,21 @@ export type SchedulerPayload = {
   attachments?: Attachment[];
   quote?: MessageQuote;
   docQuote?: DocQuote;
+  /** 普通消息批注（多条合并发送），与 docQuote 互斥；role 已按来源消息回填 */
+  messageNotes?: MessageNoteItem[];
   wake?: string;
   visible?: boolean;
   from?: "user" | "wake";
   peerOrigin?: BotInputDraft["peer"];
 };
 
-/** 批处理字符口径：正文 + 文档批注（批注消息正文为空，不能只按正文算体积） */
+/** 批处理字符口径：正文 + 文档批注 + 消息批注（批注消息正文可以为空，不能只按正文算体积） */
 function payloadChars(payload: SchedulerPayload): number {
-  return payload.text.length + (payload.docQuote ? JSON.stringify(payload.docQuote).length : 0);
+  return (
+    payload.text.length +
+    (payload.docQuote ? JSON.stringify(payload.docQuote).length : 0) +
+    (payload.messageNotes ? JSON.stringify(payload.messageNotes).length : 0)
+  );
 }
 
 export function encodeSchedulerPayload(source: string, payload: SchedulerPayload): string {
@@ -40,7 +46,7 @@ export function decodeSchedulerPayload(source: string): { source: string } & Sch
   if (index < 0) return null;
   try {
     const payload = JSON.parse(Buffer.from(source.slice(index + marker.length), "base64url").toString("utf8")) as {
-      text?: unknown; attachments?: unknown; quote?: unknown; docQuote?: unknown; wake?: unknown; visible?: unknown; from?: unknown;
+      text?: unknown; attachments?: unknown; quote?: unknown; docQuote?: unknown; messageNotes?: unknown; wake?: unknown; visible?: unknown; from?: unknown;
       peerOrigin?: { botId?: unknown; name?: unknown };
     };
     if (typeof payload.text !== "string") return null;
@@ -51,6 +57,7 @@ export function decodeSchedulerPayload(source: string): { source: string } & Sch
       ...(Array.isArray(payload.attachments) ? { attachments: payload.attachments as Attachment[] } : {}),
       ...(payload.quote && typeof payload.quote === "object" ? { quote: payload.quote as MessageQuote } : {}),
       ...(payload.docQuote && typeof payload.docQuote === "object" && !Array.isArray(payload.docQuote) ? { docQuote: payload.docQuote as DocQuote } : {}),
+      ...(Array.isArray(payload.messageNotes) ? { messageNotes: payload.messageNotes as MessageNoteItem[] } : {}),
       ...(typeof payload.wake === "string" ? { wake: payload.wake } : {}),
       ...(typeof payload.visible === "boolean" ? { visible: payload.visible } : {}),
       ...(payload.from === "user" || payload.from === "wake" ? { from: payload.from } : {}),
@@ -128,6 +135,7 @@ export function createMessages(core: Core) {
             ...(payload.attachments ? { attachments: payload.attachments } : {}),
             ...(payload.quote ? { quote: payload.quote } : {}),
             ...(payload.docQuote ? { docQuote: payload.docQuote } : {}),
+            ...(payload.messageNotes ? { messageNotes: payload.messageNotes } : {}),
             visible: true,
             from: payload.from,
             wake: payload.wake,
@@ -139,6 +147,7 @@ export function createMessages(core: Core) {
           ...(payload.attachments ? { attachments: payload.attachments } : {}),
           ...(payload.quote ? { quote: payload.quote } : {}),
           ...(payload.docQuote ? { docQuote: payload.docQuote } : {}),
+          ...(payload.messageNotes ? { messageNotes: payload.messageNotes } : {}),
           visible: payload.visible ?? true,
           from: payload.from ?? (payload.visible === false ? "wake" : "user"),
           ...(payload.wake ? { wake: payload.wake } : {}),
@@ -204,6 +213,7 @@ export function createMessages(core: Core) {
           ...(payload.attachments ? { attachments: payload.attachments } : {}),
           ...(payload.quote ? { quote: payload.quote } : {}),
           ...(payload.docQuote ? { docQuote: payload.docQuote } : {}),
+          ...(payload.messageNotes ? { messageNotes: payload.messageNotes } : {}),
           visible: true,
           from: payload.from,
           wake: payload.wake,
@@ -222,7 +232,7 @@ export function createMessages(core: Core) {
       await drain(botId);
     },
 
-    async listMessages(botId: string, options: { before?: string; around?: string; limit?: number }): Promise<MessagesPage> {
+    async listMessages(botId: string, options: { before?: string; around?: string; after?: string; limit?: number }): Promise<MessagesPage> {
       return core.runtimeOf(botId).listMessages(options ?? {});
     },
 
@@ -236,7 +246,22 @@ export function createMessages(core: Core) {
       const inputs = req.attachments ?? [];
       // 文档批注单独成一条消息：正文与附件都可以为空
       const docQuote = req.docQuote === undefined ? undefined : normalizeDocQuote(req.docQuote);
-      if (text.trim() === "" && inputs.length === 0 && !docQuote) throw badRequest("消息内容为空");
+      // 普通消息批注：先校验结构与长度（在解析附件之前，不合法时不留下已上传/复制的附件）
+      const rawNotes = req.messageNotes === undefined ? undefined : normalizeMessageNotes(req.messageNotes);
+      if (docQuote && rawNotes) throw badRequest("文档批注与消息批注不能同时发送", "message_note_conflict");
+      let messageNotes: MessageNoteItem[] | undefined;
+      if (rawNotes) {
+        // 一次扫描批量取来源消息，逐条校验可批注性并回填服务端权威的作者角色
+        const sources = await core.runtimeOf(botId).getMessagesByIds(rawNotes.map((note) => note.messageId));
+        messageNotes = rawNotes.map((note, index) => {
+          const source = sources.get(note.messageId);
+          if (!source || !isAnnotatableSource(source)) {
+            throw badRequest(`第 ${index + 1} 条批注的原消息不存在或不可批注`, "message_note_source_invalid");
+          }
+          return { messageId: note.messageId, role: source.role as MessageNoteItem["role"], excerpt: note.excerpt, comment: note.comment };
+        });
+      }
+      if (text.trim() === "" && inputs.length === 0 && !docQuote && !messageNotes) throw badRequest("消息内容为空");
       const attachments: Attachment[] = [];
       for (const input of inputs) {
         attachments.push(await core.resolveAttachmentInput(bot, input));
@@ -249,7 +274,15 @@ export function createMessages(core: Core) {
         type: "user_message",
         source: "user",
         priority: "user",
-        payload: { text, attachments, quote, ...(docQuote ? { docQuote } : {}), visible: true, from: "user" },
+        payload: {
+          text,
+          attachments,
+          quote,
+          ...(docQuote ? { docQuote } : {}),
+          ...(messageNotes ? { messageNotes } : {}),
+          visible: true,
+          from: "user",
+        },
       });
       return { accepted: true, messageId: messageIdFor(requestId) };
     },

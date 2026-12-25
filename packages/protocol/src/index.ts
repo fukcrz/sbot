@@ -383,6 +383,18 @@ export interface DocQuote {
   items: DocQuoteItem[];
 }
 
+/** 普通消息批注里的一条：来源消息 id、作者角色（服务端按来源回填）、选中原文与用户意见 */
+export interface MessageNoteItem {
+  /** 被批注的来源消息 id（跳转原消息用） */
+  messageId: string;
+  /** 来源消息作者：user 或 bot；请求入参可不传，由服务端按 messageId 回填 */
+  role?: QuoteRole;
+  /** 用户选取的可见文字快照（非 Markdown 源码子串，最长 2000 字） */
+  excerpt: string;
+  /** 用户对该条原文的意见，可为空（只选不评，最长 4000 字） */
+  comment: string;
+}
+
 /** Bot 间消息：方向与对端 Bot，用于单行协作展示及未读/通知排除 */
 export interface MessagePeer {
   direction: "in" | "out";
@@ -401,6 +413,8 @@ export interface MessageView {
   quote?: MessageQuote;
   /** 文档批注（多条批注合并发送），与 quote 不同时出现 */
   docQuote?: DocQuote;
+  /** 普通消息批注（多条跨消息批注合并成一条发送），与 docQuote 不同时出现 */
+  messageNotes?: MessageNoteItem[];
   streaming?: boolean;
   /** 模型输出达到单次输出上限被截断 */
   truncated?: boolean;
@@ -446,6 +460,8 @@ export interface SendMessageRequest {
   quoteAttachmentPath?: string;
   /** 文档批注：此时不解析 quoteMessageId / quoteAttachmentPath */
   docQuote?: DocQuote;
+  /** 普通消息批注（与 docQuote 互斥；可与 text、attachments、quoteMessageId 同时出现） */
+  messageNotes?: MessageNoteItem[];
   requestId?: string;
 }
 
@@ -562,6 +578,8 @@ export interface HealthResponse {
   hostname: string;
   serverId: string;
   time: string;
+  /** 后端支持的可选能力标识（旧后端不返回）；前端据此拦截当前服务器不支持的请求字段 */
+  features?: string[];
 }
 
 export interface ErrorResponse {
