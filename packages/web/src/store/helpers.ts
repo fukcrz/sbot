@@ -129,7 +129,7 @@ export function upsertMessage(bot: Bot, message: MessageView): void {
 export function updateLastMessage(bot: Bot, message: MessageView): void {
   if (message.role === "system") return;
   bot.lastMessage = {
-    text: message.text.slice(0, 80),
+    text: (message.text || (message.docQuote ? `批注：${message.docQuote.name}` : "")).slice(0, 80),
     time: message.time,
     out: message.role === "user",
   };

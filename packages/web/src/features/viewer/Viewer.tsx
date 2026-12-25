@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { useAppStore } from "../../store/appStore";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { currentBot, useAppStore } from "../../store/appStore";
 import { Icon } from "../../components/Icon";
 import { ImageMenu } from "../../components/ImageMenu";
 import type { MenuAnchor } from "../../components/ActionMenu";
@@ -7,6 +7,8 @@ import type { ImageTarget } from "../../types";
 import { ViewerStage } from "./ViewerStage";
 import { ViewerTools } from "./ViewerTools";
 import { useViewerGestures } from "./useViewerGestures";
+import { docKey, isTouchLayout, useDocNotes } from "./docNotes";
+import { WHOLE_DOC } from "./DocNotesPanel";
 
 export function Viewer() {
   const viewer = useAppStore((s) => s.viewer);
@@ -16,6 +18,7 @@ export function Viewer() {
 
 function ViewerDialog() {
   const viewer = useAppStore((s) => s.viewer)!;
+  const botId = useAppStore((s) => currentBot(s)?.id) ?? "";
   const closeViewer = useAppStore((s) => s.closeViewer);
   const stepViewer = useAppStore((s) => s.stepViewer);
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -25,6 +28,14 @@ function ViewerDialog() {
   const item = viewer.items[viewer.index] || viewer.items[0];
   const kind = item?.kind || "image";
   const image: ImageTarget = { url: item?.url ?? "", name: item?.name };
+  const noteKey = item ? docKey(botId, item) : "";
+  const noteList = useDocNotes((s) => s.notes[noteKey]);
+  const panelOpen = useDocNotes((s) => s.panelOpen);
+  // 角标：还没发出去的条数（草稿与发送失败的都要能一眼看到）
+  const unsentCount = useMemo(
+    () => (noteList ?? []).filter((note) => note.status === "draft" || note.status === "failed").length,
+    [noteList],
+  );
   const [menu, setMenu] = useState<{
     anchor: MenuAnchor;
     image: ImageTarget;
@@ -46,8 +57,15 @@ function ViewerDialog() {
     return () => {
       videoRef.current?.pause();
       audioRef.current?.pause();
+      // 关闭查看器时收起批注面板（草稿保留在内存里）
+      useDocNotes.getState().closePanel();
     };
   }, []);
+
+  // 切换文档：面板回到收起的默认状态
+  useEffect(() => {
+    useDocNotes.getState().closePanel();
+  }, [noteKey]);
 
   useEffect(() => {
     videoRef.current?.pause();
@@ -92,6 +110,23 @@ function ViewerDialog() {
             ? `${viewer.index + 1} / ${viewer.items.length}`
             : ""}
         </span>
+        {kind === "text" && (
+          <button
+            className="ib docNoteBtn"
+            title="批注"
+            aria-label="批注"
+            aria-expanded={panelOpen}
+            onClick={() => {
+              const notes = useDocNotes.getState();
+              if (notes.panelOpen) notes.closePanel();
+              // 桌面直接写整篇意见；触屏先出列表，避免一打开就弹键盘
+              else notes.openPanel(noteKey, isTouchLayout() ? undefined : WHOLE_DOC);
+            }}
+          >
+            <Icon name="pencil" />
+            {unsentCount > 0 && <span className="docNoteBadge">{unsentCount}</span>}
+          </button>
+        )}
         <button title="关闭" className="ib" onClick={closeViewer}>
           <Icon name="x" />
         </button>
@@ -108,6 +143,7 @@ function ViewerDialog() {
       <ViewerStage
         item={item}
         kind={kind}
+        botId={botId}
         view={view}
         dragging={dragging}
         stageRef={stageRef}

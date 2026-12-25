@@ -1,0 +1,301 @@
+/**
+ * 文档批注的前端状态（仅内存，刷新丢失）：按 Bot + 文件路径保存批注，
+ * 以及批注面板的开关、正在写的批注与定位标记。
+ */
+import { create } from "zustand";
+import { immer } from "zustand/middleware/immer";
+import { useRef } from "react";
+import { currentBot, useAppStore } from "../../store/appStore";
+import { plainText, uid } from "../../lib/utils";
+import type { MessageView, PreviewItem } from "../../types";
+
+/** 单条原文上限（字符），超出截断并提示；与后端 normalizeDocQuote 的上限一致 */
+export const EXCERPT_MAX_CHARS = 2000;
+/** 单条评论上限（字符），输入框直接限长，避免服务端截断丢内容；与后端一致 */
+export const COMMENT_MAX_CHARS = 4000;
+/** 一次合并发送的条数上限；超出不发送并提示；与后端一致 */
+export const NOTES_SEND_MAX = 50;
+
+/** 移动端布局：窄屏或触屏粗指针（与聊天输入框的移动端判定一致） */
+export function isTouchLayout(): boolean {
+  if (typeof window === "undefined") return false;
+  return (
+    window.innerWidth <= 720 ||
+    window.matchMedia("(hover: none) and (pointer: coarse)").matches
+  );
+}
+
+export type DocNoteStatus = "draft" | "sending" | "sent" | "failed";
+
+export interface DocNote {
+  id: string;
+  /** 选中的原文（空白已归一、超上限已截断）；整篇意见为空 */
+  excerpt: string;
+  /** 原文在文档归一文本中的起始偏移；整篇意见为 -1 */
+  offset: number;
+  /** 原文是文档里的第几次出现（偏移失效时按它找回） */
+  occurrence: number;
+  comment: string;
+  status: DocNoteStatus;
+  /** 合并发送后的用户消息 id */
+  messageId?: string;
+}
+
+/** 一次定位得到的原文：文本、偏移与出现次数 */
+export interface DocDraft {
+  excerpt: string;
+  offset: number;
+  occurrence: number;
+}
+
+export interface DocNoteView extends DocNote {
+  replied: boolean;
+  replyId?: string;
+  /** Bot 回复首行（完整回复在对话里看） */
+  replyPreview?: string;
+  /** 当前文档里找不到原文（文件被改写） */
+  missing: boolean;
+}
+
+export type DocSheet = "half" | "full";
+
+interface DocNotesState {
+  notes: Record<string, DocNote[]>;
+  panelOpen: boolean;
+  /** 正在写的新批注（尚未加入列表，不留高亮） */
+  pending: { key: string; draft: DocDraft; comment: string } | null;
+  /** 正在编辑的草稿 */
+  editing: { key: string; id: string; comment: string } | null;
+  /** 面板与文档互相定位的当前批注 */
+  activeId: string | null;
+  /** 面板条目 → 文档定位的计数 */
+  docTick: number;
+  /** 文档高亮 → 面板定位的计数 */
+  listTick: number;
+  /** 当前文档里找不到原文的批注 id */
+  missing: Record<string, boolean>;
+  /** 移动端弹层当前高度（px）；桌面为 0 */
+  sheetPx: number;
+  sheet: DocSheet;
+
+  openPanel: (key: string, draft?: DocDraft) => void;
+  closePanel: () => void;
+  setPendingComment: (comment: string) => void;
+  cancelPending: () => void;
+  addNote: (key: string, draft: DocDraft, comment: string) => void;
+  startEditing: (key: string, id: string) => void;
+  setEditingComment: (comment: string) => void;
+  cancelEditing: () => void;
+  saveEditing: () => void;
+  removeNote: (key: string, id: string) => void;
+  setStatus: (key: string, ids: string[], status: DocNoteStatus, messageId?: string) => void;
+  setActive: (id: string | null, source: "doc" | "list") => void;
+  setMissing: (missing: Record<string, boolean>) => void;
+  setSheet: (sheet: DocSheet) => void;
+  setSheetPx: (px: number) => void;
+  /** 切换文档时清掉属于上一篇文档的临时状态 */
+  enterDoc: (key: string) => void;
+}
+
+export const docKey = (botId: string, item: Pick<PreviewItem, "path" | "name" | "url">) =>
+  `${botId}:${item.path || item.name || item.url}`;
+
+const sameFlags = (a: Record<string, boolean>, b: Record<string, boolean>) => {
+  const keys = Object.keys(a);
+  if (keys.length !== Object.keys(b).length) return false;
+  return keys.every((key) => a[key] === b[key]);
+};
+
+export const useDocNotes = create<DocNotesState>()(
+  immer<DocNotesState>((set) => ({
+    notes: {},
+    panelOpen: false,
+    pending: null,
+    editing: null,
+    activeId: null,
+    docTick: 0,
+    listTick: 0,
+    missing: {},
+    sheetPx: 0,
+    sheet: "half",
+
+    openPanel: (key, draft) =>
+      set((s) => {
+        s.panelOpen = true;
+        s.editing = null;
+        s.pending = draft ? { key, draft, comment: "" } : null;
+      }),
+    closePanel: () =>
+      set((s) => {
+        s.panelOpen = false;
+        s.pending = null;
+        s.editing = null;
+      }),
+    setPendingComment: (comment) =>
+      set((s) => {
+        if (s.pending) s.pending.comment = comment;
+      }),
+    cancelPending: () =>
+      set((s) => {
+        s.pending = null;
+      }),
+    addNote: (key, draft, comment) =>
+      set((s) => {
+        const note: DocNote = { id: uid(), ...draft, comment, status: "draft" };
+        const list = s.notes[key] ?? [];
+        // 按原文在文档中的先后排序，方便对照阅读
+        const at = list.findIndex((item) => item.offset > note.offset);
+        if (at < 0) list.push(note);
+        else list.splice(at, 0, note);
+        s.notes[key] = list;
+        s.pending = null;
+        s.activeId = note.id;
+      }),
+    startEditing: (key, id) =>
+      set((s) => {
+        const note = s.notes[key]?.find((item) => item.id === id);
+        if (!note || note.status !== "draft") return;
+        s.pending = null;
+        s.editing = { key, id, comment: note.comment };
+      }),
+    setEditingComment: (comment) =>
+      set((s) => {
+        if (s.editing) s.editing.comment = comment;
+      }),
+    cancelEditing: () =>
+      set((s) => {
+        s.editing = null;
+      }),
+    saveEditing: () =>
+      set((s) => {
+        const editing = s.editing;
+        const note = editing && s.notes[editing.key]?.find((item) => item.id === editing.id);
+        // 整篇意见没有原文，评论不能为空；带原文的允许只选不评
+        if (!editing || !note) return;
+        if (!note.excerpt && !editing.comment.trim()) return;
+        note.comment = editing.comment.trim();
+        s.editing = null;
+      }),
+    removeNote: (key, id) =>
+      set((s) => {
+        const list = s.notes[key];
+        if (!list) return;
+        s.notes[key] = list.filter((item) => item.id !== id);
+        if (s.activeId === id) s.activeId = null;
+        if (s.editing?.id === id) s.editing = null;
+      }),
+    setStatus: (key, ids, status, messageId) =>
+      set((s) => {
+        const list = s.notes[key];
+        if (!list) return;
+        for (const note of list) {
+          if (!ids.includes(note.id)) continue;
+          note.status = status;
+          if (messageId) note.messageId = messageId;
+        }
+      }),
+    setActive: (id, source) =>
+      set((s) => {
+        if (s.activeId === id) return;
+        s.activeId = id;
+        if (source === "doc") s.docTick += 1;
+        else s.listTick += 1;
+      }),
+    setMissing: (missing) =>
+      set((s) => {
+        if (sameFlags(s.missing, missing)) return;
+        s.missing = missing;
+      }),
+    setSheet: (sheet) =>
+      set((s) => {
+        s.sheet = sheet;
+      }),
+    setSheetPx: (px) =>
+      set((s) => {
+        if (s.sheetPx === px) return;
+        s.sheetPx = px;
+      }),
+    enterDoc: (key) =>
+      set((s) => {
+        if (s.pending && s.pending.key !== key) s.pending = null;
+        if (s.editing && s.editing.key !== key) s.editing = null;
+        s.activeId = null;
+        s.missing = {};
+      }),
+  })),
+);
+
+/**
+ * 「已回复」判定：发送成功时记下返回的消息 id，在已加载消息里找它之后第一条
+ * Bot 消息（非流式、非 interim）。局限：Bot 一轮回多条或中间夹了别的消息时会错位。
+ */
+export function replyOf(messages: MessageView[], messageId: string | undefined): MessageView | null {
+  if (!messageId) return null;
+  const index = messages.findIndex((m) => m.id === messageId);
+  if (index < 0) return null;
+  for (let i = index + 1; i < messages.length; i++) {
+    const message = messages[i];
+    if (message.role === "bot" && !message.streaming && !message.interim && message.text.trim()) return message;
+  }
+  return null;
+}
+
+/** 回复首行：去 Markdown 的第一行非空文字 */
+function firstLine(text: string): string {
+  const line = plainText(text)
+    .split("\n")
+    .map((part) => part.trim())
+    .find(Boolean);
+  return line ?? "";
+}
+
+export function resolveNotes(
+  notes: DocNote[],
+  missing: Record<string, boolean>,
+  replies: (MessageView | null)[],
+): DocNoteView[] {
+  return notes.map((note, index) => {
+    const reply = replies[index] ?? null;
+    return {
+      ...note,
+      replied: !!reply,
+      ...(reply ? { replyId: reply.id, replyPreview: firstLine(reply.text) } : {}),
+      missing: !!missing[note.id],
+    };
+  });
+}
+
+/**
+ * 当前文档的批注（带已回复与原文失效状态）。
+ * 列表引用只在批注、失效标记或对应回复变化时更新：Bot 流式回复期间不反复重画高亮、不打断正在进行的选区。
+ */
+export function useResolvedNotes(key: string): DocNoteView[] {
+  const notes = useDocNotes((s) => s.notes[key]);
+  const missing = useDocNotes((s) => s.missing);
+  const messages = useAppStore((s) => currentBot(s)?.messages);
+  const list = notes ?? [];
+  const replies = list.map((note) =>
+    note.status === "sent" ? replyOf(messages ?? [], note.messageId) : null,
+  );
+  const sig = list
+    .map((note, index) =>
+      [
+        note.id,
+        note.status,
+        note.offset,
+        note.occurrence,
+        note.excerpt.length,
+        note.comment,
+        note.messageId ?? "",
+        missing[note.id] ? 1 : 0,
+        replies[index]?.id ?? "",
+        replies[index]?.text.length ?? 0,
+      ].join("|"),
+    )
+    .join("\n");
+  const cache = useRef<{ sig: string; value: DocNoteView[] }>({ sig: "", value: [] });
+  if (cache.current.sig !== sig) {
+    cache.current = { sig, value: resolveNotes(list, missing, replies) };
+  }
+  return cache.current.value;
+}

@@ -105,9 +105,9 @@ export const useAppStore = create<AppState>()(
         set((s) => {
           s.modal = null;
         }),
-      confirmDelete: (title, text, action) =>
+      confirmDelete: (title, text, action, label) =>
         set((s) => {
-          s.modal = { kind: "confirm", title, text, action };
+          s.modal = { kind: "confirm", title, text, action, ...(label ? { label } : {}) };
         }),
       showToast,
       openContextMenu: (botId, x, y) =>

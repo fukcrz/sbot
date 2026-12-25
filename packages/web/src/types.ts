@@ -4,6 +4,8 @@ import type {
   CompactionOperationView,
   CompactionStatusView,
   CompactionThresholds,
+  DocQuote,
+  DocQuoteItem,
   MemoryCandidateView,
   InheritanceView,
   MemoryFileView,
@@ -36,6 +38,8 @@ export type {
   CreateBotMode,
   CreateBotRequest,
   CreateProviderRequest,
+  DocQuote,
+  DocQuoteItem,
   FrpConfig,
   FrpLogEntry,
   FrpState,
@@ -199,6 +203,8 @@ export interface PreviewItem {
   url: string;
   kind: string;
   name?: string;
+  /** 附件在 Bot files/ 内的路径（从输入框草稿打开时没有） */
+  path?: string;
 }
 
 /** 可右键/长按操作的图片目标（聊天图片附件或查看器中的图片） */

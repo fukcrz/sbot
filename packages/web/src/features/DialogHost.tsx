@@ -30,15 +30,17 @@ function ConfirmDialog({
   title,
   text,
   action,
+  label,
 }: {
   title: string;
   text: string;
   action: () => void | Promise<void>;
+  label?: string;
 }) {
   return (
     <DialogShell
       title={title}
-      saveLabel="确认删除"
+      saveLabel={label ?? "确认删除"}
       destructive
       onSave={async () => {
         await action();
@@ -213,6 +215,7 @@ export function DialogHost() {
           title={modal.title}
           text={modal.text}
           action={modal.action}
+          label={modal.label}
         />
       );
     case "compact-confirm":

@@ -3,6 +3,7 @@ import type {
   BotSummary,
   ContextMenuState,
   CreateBotRequest,
+  DocQuote,
   ExportDraft,
   FrpView,
   InheritDraft,
@@ -60,6 +61,8 @@ export type ModalState =
       title: string;
       text: string;
       action: () => void | Promise<void>;
+      /** 确认按钮文案，缺省「确认删除」 */
+      label?: string;
     }
   | { kind: "compact-confirm" }
   | { kind: "memory-file"; path: string }
@@ -159,6 +162,7 @@ export interface AppState {
     title: string,
     text: string,
     action: () => void | Promise<void>,
+    label?: string,
   ) => void;
   showToast: (msg: string) => void;
   openContextMenu: (botId: string, x: number, y: number) => void;
@@ -303,6 +307,8 @@ export interface AppState {
   addBotFiles: (botId: string, files: File[]) => void;
   removeBotFile: (botId: string, index: number) => void;
   sendMessage: () => Promise<void>;
+  /** 把一个文档的多条批注作为一条用户消息发给 Bot，返回该消息 id */
+  sendDocQuote: (botId: string, docQuote: DocQuote) => Promise<string>;
   chooseAnswer: (
     botId: string,
     messageId: string,

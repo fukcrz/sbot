@@ -6,6 +6,7 @@ import { ViewerText } from "./ViewerText";
 export function ViewerStage({
   item,
   kind,
+  botId,
   view,
   dragging,
   stageRef,
@@ -15,6 +16,8 @@ export function ViewerStage({
 }: {
   item: PreviewItem;
   kind: PreviewItem["kind"] | "image";
+  /** 批注按 Bot + 文件路径保存，发送时也发给这个 Bot */
+  botId: string;
   view: ViewState;
   dragging: boolean;
   stageRef: RefObject<HTMLDivElement | null>;
@@ -69,7 +72,7 @@ export function ViewerStage({
         hidden={kind !== "pdf"}
         src={kind === "pdf" ? item.url : undefined}
       />
-      {kind === "text" && <ViewerText item={item} />}
+      {kind === "text" && <ViewerText item={item} botId={botId} />}
     </div>
   );
 }

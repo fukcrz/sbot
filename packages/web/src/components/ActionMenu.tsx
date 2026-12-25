@@ -9,13 +9,14 @@ export interface MenuAnchor {
 
 /**
  * 顶层操作浮层（manual popover，收起由自己管）：
- * 贴着锚点摆放，优先下方，下方放不下且上方更宽裕时翻到上方；
+ * 贴着锚点摆放，默认优先下方，下方放不下且上方更宽裕时翻到上方（`prefer="above"` 相反）；
  * 点外、Esc、滚动、窗口尺寸变化时收起。
  */
 export function ActionMenu({
   anchor,
   label,
   bounds = "viewport",
+  prefer = "below",
   className,
   onClose,
   children,
@@ -24,6 +25,8 @@ export function ActionMenu({
   label: string;
   /** chat：上下边界取顶栏下沿与输入框上沿（输入框浮在消息区上）；viewport：只限视口（顶层查看器等） */
   bounds?: "chat" | "viewport";
+  /** 优先放在锚点的哪一侧：below 先试下方，above 先试上方 */
+  prefer?: "below" | "above";
   className?: string;
   onClose: () => void;
   children: ReactNode;
@@ -53,10 +56,10 @@ export function ActionMenu({
       );
       const below = bottomLimit - bottom - gap - margin;
       const above = top - gap - topLimit - margin;
-      const y =
-        height <= below || below >= above
-          ? Math.min(bottom + gap, bottomLimit - height - margin)
-          : Math.max(topLimit + margin, top - gap - height);
+      const up = prefer === "above" ? height <= above || above >= below : height > below && above > below;
+      const y = up
+        ? Math.max(topLimit + margin, top - gap - height)
+        : Math.min(bottom + gap, bottomLimit - height - margin);
       pop.style.left = `${x}px`;
       pop.style.top = `${y}px`;
     };
@@ -93,7 +96,7 @@ export function ActionMenu({
       document.removeEventListener("keydown", onKeyDown, true);
       if (pop.matches(":popover-open")) pop.hidePopover();
     };
-  }, [anchor, bounds, onClose]);
+  }, [anchor, bounds, prefer, onClose]);
 
   return (
     <div

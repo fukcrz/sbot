@@ -17,6 +17,7 @@ import { galleryImagesOf, type MessageMenuState } from "./useMessageInteractions
 import type {
   Attachment,
   Bot,
+  DocQuote,
   MessageQuote,
   MessageView,
   PreviewItem,
@@ -178,6 +179,24 @@ export function MessageMenu({
         </>
       )}
     </ActionMenu>
+  );
+}
+
+/** 文档批注消息气泡：文件名 + 每条批注的原文与评论（纯展示） */
+function DocQuoteBlock({ docQuote }: { docQuote: DocQuote }) {
+  return (
+    <div className="docQuote">
+      <span className="quoteFile">
+        <Icon name="file-text" />
+        <span className="quoteFileName">{docQuote.name}</span>
+      </span>
+      {docQuote.items.map((item, index) => (
+        <div className="docQuoteItem" key={index}>
+          {item.excerpt && <span className="quoteText">{item.excerpt}</span>}
+          {item.comment && <span className="docQuoteComment">{item.comment}</span>}
+        </div>
+      ))}
+    </div>
   );
 }
 
@@ -360,7 +379,7 @@ function MessageAttachments({
               type="button"
               className="fileOpen"
               onClick={() =>
-                onOpen([{ url: att.url!, kind: "text", name: att.name }], 0)
+                onOpen([{ url: att.url!, kind: "text", name: att.name, path: att.path }], 0)
               }
             >
               <Icon name="file-text" />
@@ -388,7 +407,7 @@ function MessageAttachments({
               title="预览"
               aria-label="预览"
               onClick={() =>
-                onOpen([{ url: att.url!, kind: "text", name: att.name }], 0)
+                onOpen([{ url: att.url!, kind: "text", name: att.name, path: att.path }], 0)
               }
             >
               <Icon name="eye" />
@@ -693,7 +712,7 @@ export function MessageItem({
   const tools: ReactNode = chat ? (
     <MessageTools onCopy={onCopy} onReply={onReply} />
   ) : null;
-  const hasTextBubble = chat && !!m.text;
+  const hasTextBubble = chat && (!!m.text || !!m.docQuote);
 
   return (
     <article
@@ -729,7 +748,7 @@ export function MessageItem({
           </div>
         </div>
       ) : (
-        m.text &&
+        (m.text || m.docQuote) &&
         (m.role === "system" ? (
           <SystemNote text={m.text} />
         ) : (
@@ -748,7 +767,8 @@ export function MessageItem({
                 ) : (
                   <div className="bubble">
                     {m.quote && <QuoteBlock quote={m.quote} botId={bot.id} />}
-                    {m.role === "user" ? m.text : <Markdown text={m.text} />}
+                    {m.docQuote && <DocQuoteBlock docQuote={m.docQuote} />}
+                    {m.text ? (m.role === "user" ? m.text : <Markdown text={m.text} />) : null}
                   </div>
                 )}
                 {chat && tools}

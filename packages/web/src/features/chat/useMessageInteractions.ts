@@ -49,7 +49,17 @@ interface PressState {
 }
 
 function hasBody(message: MessageView) {
-  return !!message.text.trim() || (message.attachments?.length ?? 0) > 0;
+  return !!message.text.trim() || (message.attachments?.length ?? 0) > 0 || !!message.docQuote;
+}
+
+/** 复制批注消息时用的纯文本：文件名 + 每条原文与评论 */
+function docQuoteText(docQuote: NonNullable<MessageView["docQuote"]>): string {
+  return [
+    docQuote.name,
+    ...docQuote.items.map((item) =>
+      [item.excerpt ? `> ${item.excerpt}` : "", item.comment].filter(Boolean).join("\n"),
+    ),
+  ].join("\n");
 }
 
 /** 系统消息与无文字无附件的消息不提供操作 */
@@ -64,7 +74,8 @@ export function galleryImagesOf(attachments: Attachment[]): Attachment[] {
 
 /** 消息能否引用：流式输出的原文还会变，只允许复制 */
 export function canQuoteMessage(message: MessageView) {
-  return !message.streaming && !message.id.startsWith("stream:") && hasBody(message);
+  // 批注消息的原文与评论已在 docQuote 里，不提供引用回复（引用快照取不到内容）
+  return !message.streaming && !message.id.startsWith("stream:") && !message.docQuote && hasBody(message);
 }
 
 /** 消息复制、引用、长按/右键浮层菜单 */
@@ -81,10 +92,12 @@ export function useMessageInteractions(bot: Bot | null) {
   const copyMessage = async (message: MessageView) => {
     const text =
       message.text ||
-      (message.attachments ?? [])
-        .map((att) => att.path)
-        .filter(Boolean)
-        .join("\n");
+      (message.docQuote
+        ? docQuoteText(message.docQuote)
+        : (message.attachments ?? [])
+            .map((att) => att.path)
+            .filter(Boolean)
+            .join("\n"));
     const ok = await copyText(text);
     showToast(ok ? "已复制" : "复制失败，请手动选择文字");
   };

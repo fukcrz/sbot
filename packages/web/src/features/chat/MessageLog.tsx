@@ -162,7 +162,7 @@ export function MessageLog({
             const file = menu.file;
             const kind = file && previewKindOf(file);
             if (file?.url && kind)
-              openViewer([{ url: file.url, kind, name: file.name }], 0);
+              openViewer([{ url: file.url, kind, name: file.name, path: file.path }], 0);
           }}
           onDownload={() => {
             const file = menu.file;

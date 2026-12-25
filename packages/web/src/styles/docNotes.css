@@ -1,0 +1,393 @@
+/* 文档批注：顶栏入口、选区工具条、段落按钮、原文高亮、批注面板与移动端弹层 */
+
+/* 顶栏「批注」按钮与草稿数角标 */
+#viewer .docNoteBtn {
+  position: relative;
+}
+#viewer .docNoteBtn[aria-expanded="true"] {
+  background: #ffffff30;
+}
+#viewer .docNoteBadge {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #181521;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 17px;
+  text-align: center;
+}
+
+/* 桌面：选区上方的工具条（沿用 .msgMenu） */
+.docSelectMenu {
+  min-width: 0;
+}
+.docSelectMenu:popover-open {
+  flex-direction: row;
+}
+.docSelectMenu button {
+  min-height: 34px;
+  padding: 7px 12px;
+}
+
+/* 桌面：悬停段落时左侧留白处的整块批注按钮（仅鼠标悬停时显示） */
+#viewer .viewerText.docBody {
+  position: relative;
+}
+.docBlockBtn {
+  position: absolute;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: 50%;
+  background: var(--line);
+  color: var(--muted);
+  transition:
+    background-color 0.15s,
+    color 0.15s;
+}
+.docBlockBtn svg {
+  width: 15px;
+  height: 15px;
+  pointer-events: none;
+}
+@media (hover: hover) and (pointer: fine) {
+  .docBlockBtn:hover {
+    background: color-mix(in srgb, var(--accent) 18%, transparent);
+    color: var(--accent);
+  }
+}
+@media (hover: none) {
+  .docBlockBtn {
+    display: none;
+  }
+}
+
+/* 原文高亮：草稿强调色底，已发送细下划线，已回复弱化下划线，发送失败红色描边 */
+mark.docMark {
+  padding: 1px 0;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--accent) 26%, transparent);
+  color: inherit;
+  cursor: pointer;
+}
+mark.docMark[data-status="sent"] {
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  box-shadow: inset 0 -2px 0 color-mix(in srgb, var(--accent) 70%, transparent);
+}
+mark.docMark[data-status="replied"] {
+  background: transparent;
+  box-shadow: inset 0 -2px 0 color-mix(in srgb, var(--ink) 22%, transparent);
+}
+mark.docMark[data-status="failed"] {
+  background: color-mix(in srgb, var(--red) 14%, transparent);
+  box-shadow: inset 0 0 0 1px var(--red);
+}
+mark.docMark[data-active] {
+  background: color-mix(in srgb, var(--accent) 40%, transparent);
+}
+
+/* 批注面板：桌面右侧固定面板，移动端底部弹层 */
+.docNotes {
+  position: absolute;
+  inset: 60px 0 0 auto;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  width: 340px;
+  border-left: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--ink);
+  font-size: 13px;
+  user-select: none;
+  -webkit-user-select: none;
+  animation: docNotesIn 0.18s ease-out;
+}
+@keyframes docNotesIn {
+  from {
+    transform: translateX(16px);
+    opacity: 0;
+  }
+}
+.docNotes.sheet {
+  /* 软键盘弹起时布局视口不变：弹层贴到可视视口底部（与查看器同一套 --app-height / --app-top / --scale） */
+  inset: auto 0 calc(100dvh - (var(--app-height, 100dvh) + var(--app-top, 0px)) / var(--scale, 1)) 0;
+  width: auto;
+  max-height: calc((var(--app-height, 100dvh) - 8px) / var(--scale, 1));
+  border-left: 0;
+  border-top: 1px solid var(--stroke);
+  border-radius: 18px 18px 0 0;
+  box-shadow: 0 -12px 40px #0006;
+  animation: docSheetIn 0.2s ease-out;
+}
+@keyframes docSheetIn {
+  from {
+    transform: translateY(24px);
+    opacity: 0;
+  }
+}
+.docSheetHandle {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 26px;
+  touch-action: none;
+}
+.docSheetHandle span {
+  width: 38px;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--stroke);
+}
+.docNotesHead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  height: 46px;
+  padding: 0 8px 0 16px;
+  border-bottom: 1px solid var(--line);
+}
+.docNotesHead strong {
+  font-size: 14px;
+  font-weight: 600;
+}
+.docNotesList {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 10px 12px;
+}
+.docNotesEmpty {
+  padding: 28px 0;
+  color: var(--muted);
+  font-size: 13px;
+  text-align: center;
+}
+.docNote {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--card);
+  cursor: pointer;
+  transition: border-color 0.15s;
+}
+.docNote.active {
+  border-color: color-mix(in srgb, var(--accent) 60%, transparent);
+}
+.docNoteHead {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 26px;
+}
+.docNoteHead .ib {
+  width: 28px;
+  height: 28px;
+  min-height: 28px;
+}
+.docNoteHead .ib svg {
+  width: 15px;
+  height: 15px;
+}
+.docNoteHead .secondary {
+  min-height: 28px;
+  padding: 3px 11px;
+  font-size: 12px;
+}
+.docNoteStatus {
+  font-size: 12px;
+  color: var(--muted);
+}
+.docNoteStatus.bad {
+  color: var(--red);
+}
+.docNote .quote.docNoteExcerpt {
+  margin: 0;
+  padding: 5px 9px;
+  color: var(--muted);
+}
+.docNote .quote.docNoteExcerpt .quoteText {
+  -webkit-line-clamp: 3;
+}
+.docNoteWhole {
+  font-size: 12px;
+  color: var(--muted);
+}
+.docNoteComment {
+  font-size: 13px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.docNoteReply {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+}
+.docNoteReplyText {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.docNoteLinks {
+  display: flex;
+  gap: 4px;
+  margin-left: -10px;
+}
+.docNoteLinks .quiet {
+  min-height: 30px;
+  padding: 4px 10px;
+  font-size: 12px;
+  color: var(--accent);
+}
+.docNotesInput {
+  flex: none;
+  padding: 10px 12px;
+  border-top: 1px solid var(--line);
+}
+.docNotesFoot {
+  flex: none;
+  display: flex;
+  padding: 10px 12px max(12px, env(safe-area-inset-bottom));
+  border-top: 1px solid var(--line);
+}
+.docNoteEditor {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.docNoteEditor .quote.docNoteExcerpt {
+  margin: 0;
+  color: var(--muted);
+}
+.docNoteField {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.docNoteLabel {
+  align-self: flex-start;
+  font-size: 12px;
+  color: var(--muted);
+}
+/* 必填标识：整篇意见没有原文，评论必填（由 textarea 的 required 驱动） */
+.docNoteField:has(textarea:required) > .docNoteLabel::after {
+  content: " *";
+  color: var(--red);
+}
+.docNoteEditor textarea {
+  height: auto;
+  min-height: 62px;
+  max-height: 160px;
+  padding: 8px 10px;
+  font-size: 14px;
+  line-height: 1.55;
+  resize: none;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.docNoteActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+/* 移动端：选区出现后贴在屏幕底部的操作条（避开系统选区菜单与安全区） */
+.docSelectBar {
+  position: fixed;
+  left: 50%;
+  /* 批注弹层打开时让到弹层上方，不盖住「发送」 */
+  bottom: calc(var(--doc-sheet, 0px) + max(14px, env(safe-area-inset-bottom)));
+  z-index: 4;
+  display: flex;
+  gap: 8px;
+  padding: 6px;
+  border: 1px solid var(--stroke);
+  border-radius: 999px;
+  background: var(--card);
+  box-shadow: 0 12px 38px #0007;
+  transform: translateX(-50%);
+  animation: docSheetIn 0.16s ease-out;
+}
+.docSelectBar button {
+  min-height: 44px;
+  padding: 0 20px;
+  border-radius: 999px;
+  font-size: 14px;
+}
+
+/* 消息气泡里的批注卡片 */
+.docQuote {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.docQuoteItem {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 5px 10px;
+  border-radius: 10px;
+  background: color-mix(in srgb, currentColor 8%, transparent);
+  font-size: 12px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.docQuoteItem .quoteText {
+  opacity: 0.7;
+}
+.docQuoteComment {
+  font-size: 13px;
+}
+
+@media (max-width: 720px) {
+  .docNoteHead .ib {
+    width: 36px;
+    height: 36px;
+    min-height: 36px;
+  }
+  .docNoteLinks .quiet {
+    min-height: 44px;
+  }
+  .docNoteEditor textarea {
+    font-size: 16px;
+  }
+  .docNoteActions .secondary,
+  .docNoteActions .primary {
+    min-height: 44px;
+    padding: 0 20px;
+  }
+  .docNotesFoot .primary {
+    min-height: 46px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .docNotes,
+  .docNotes.sheet,
+  .docSelectBar {
+    animation: none;
+  }
+}

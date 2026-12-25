@@ -1,4 +1,5 @@
 import { useAppStore } from "../store/appStore";
+import { useDocNotes } from "../features/viewer/docNotes";
 import type { AppState } from "../store/types";
 
 /**
@@ -57,7 +58,12 @@ export function installMobileBack(): () => void {
     const s = useAppStore.getState();
     if (onChatEntry()) {
       if (s.mobile) s.closeMobile();
-    } else if (s.viewer) s.closeViewer();
+    } else if (s.viewer) {
+      // 文档批注面板打开时先收面板，再收查看器
+      const notes = useDocNotes.getState();
+      if (notes.panelOpen) notes.closePanel();
+      else s.closeViewer();
+    }
     else if (s.settingsOpen) s.closeSettings();
     else if (s.modal) s.closeModal();
     else if (s.contextMenu) s.closeContextMenu();

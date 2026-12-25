@@ -2307,6 +2307,12 @@ footer {
   color: white;
 }
 @media (max-width: 720px) {
+  /* 软键盘弹起时查看器跟随可视视口：顶栏不被顶出可视区，批注弹层贴键盘上沿 */
+  #viewer[open] {
+    inset: calc(var(--app-top, 0px) / var(--scale, 1)) 0 auto;
+    height: calc(var(--app-height, 100dvh) / var(--scale, 1));
+    margin: 0;
+  }
   #viewer header {
     height: 56px;
     padding: 0 10px;
