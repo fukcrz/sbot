@@ -170,9 +170,9 @@ export function useMessageInteractions(
     const fileIndex = fileRow ? Number(fileRow.dataset.fileIndex) : undefined;
     const image = imageIn(message, element, e.target, imagesOf);
     const anchor = anchorOf(element, e.target);
-    setPressingId(message.id);
     const timer = setTimeout(() => {
       press.current = null;
+      setPressingId(message.id);
       suppressClickOn.current = element;
       navigator.vibrate?.(10);
       const file =
@@ -233,8 +233,10 @@ export function useMessageInteractions(
     // 列表滚动 / 窗口变化时取消进行中的长按
     const onScroll = () => stopPress();
     window.addEventListener("scroll", onScroll, true);
+    window.addEventListener("blur", onScroll);
     return () => {
       window.removeEventListener("scroll", onScroll, true);
+      window.removeEventListener("blur", onScroll);
       if (press.current) clearTimeout(press.current.timer);
       press.current = null;
     };
