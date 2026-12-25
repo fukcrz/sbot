@@ -1,7 +1,10 @@
 import type {
   BotStatus,
   BotSummary,
+  CompactionOperationView,
+  CompactionStatusView,
   CompactionThresholds,
+  MemoryCandidateView,
   InheritanceView,
   MemoryFileView,
   MessageQuote,
@@ -23,7 +26,13 @@ export type {
   BotArchiveManifest,
   BotStatus,
   BotSummary,
+  CompactionActiveView,
+  CompactionOperationState,
+  CompactionOperationView,
+  CompactionSource,
+  CompactionStatusView,
   CompactionThresholds,
+  CompactionTrigger,
   CreateBotMode,
   CreateBotRequest,
   CreateProviderRequest,
@@ -34,6 +43,8 @@ export type {
   InheritanceView,
   InputModality,
   LoginAction,
+  MemoryCandidateStatus,
+  MemoryCandidateView,
   MemoryFileView,
   MessageKind,
   MessageQuote,
@@ -52,7 +63,9 @@ export type {
   ProviderModelInput,
   ProviderView,
   QuestionTimeout,
+  ResolveMemoryCandidateRequest,
   RoutineView,
+  RunCompactionRequest,
   SendMessageRequest,
   SaveFrpRequest,
   SendMessageResponse,
@@ -115,6 +128,10 @@ export interface Bot extends Omit<BotSummary, "status" | "thinking"> {
   memoryLoaded?: boolean;
   routines: RoutineView[];
   routinesLoaded?: boolean;
+  /** 主会话上下文压缩的状态（面板「上下文压缩」页与 watch 更新共用） */
+  compactionStatus?: CompactionStatusView;
+  /** 本次手动压缩确认生成的 requestId；网络失败重试时沿用，结算后清除 */
+  compactionRequestId?: string;
   inheritance?: InheritanceView;
   inheritanceLoaded?: boolean;
   usage?: { range: UsageRange; data: UsageSummary } | null;

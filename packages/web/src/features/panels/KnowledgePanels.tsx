@@ -3,6 +3,7 @@ import { Icon } from "../../components/Icon";
 import { formatDateTime } from "../../lib/utils";
 import { DialogShell } from "../../components/DialogShell";
 import { currentBot, useAppStore } from "../../store/appStore";
+import type { CompactionActiveView, CompactionOperationView } from "../../types";
 import {
   addButton,
   askBotInChat,
@@ -329,19 +330,176 @@ export function QuestionTimeoutPanel() {
   );
 }
 
+const roundTokens = (n: number): string => (n >= 1000 ? `${Math.round(n / 1000)}K` : String(n));
+
+function compactionLastText(last: CompactionOperationView): string {
+  const time = formatDateTime(last.finishedAt ?? last.startedAt);
+  switch (last.state) {
+    case "applied": {
+      const range =
+        last.beforeTokens !== undefined && last.afterTokens !== undefined
+          ? ` 约 ${roundTokens(last.beforeTokens)} → ${roundTokens(last.afterTokens)}`
+          : "";
+      return `上次压缩 ${time}${range}`;
+    }
+    case "skipped":
+      return `上次压缩 ${time} 跳过：${last.error ?? "暂无可压缩的历史"}`;
+    case "stale":
+      return `上次压缩 ${time} 未生效：摘要已过时`;
+    case "aborted":
+      return `上次压缩 ${time} 已取消`;
+    case "failed":
+      return `上次压缩 ${time} 失败：${last.error ?? "未知原因"}`;
+    default:
+      return "";
+  }
+}
+
+function compactionActiveText(active: CompactionActiveView): string {
+  if (active.trigger === "manual") {
+    return active.phase === "awaiting_apply" ? "压缩中：等待本轮结束后生效" : "压缩中";
+  }
+  if (active.phase === "retrying") return "自动压缩重试中";
+  return active.trigger === "threshold" ? "自动压缩中（达到阈值）" : "上下文超窗，自动压缩中";
+}
+
+export function CompactConfirmDialog() {
+  const state = useAppStore();
+  const bot = currentBot(state);
+  if (!bot) return null;
+  const running = bot.status === "running";
+  return (
+    <DialogShell
+      title="压缩主会话？"
+      saveLabel="压缩"
+      onSave={async () => {
+        await state.runCompaction(bot.id);
+      }}
+    >
+      <div>
+        保留聊天记录，较早细节将由摘要代替。会消耗模型用量。
+        {running ? "当前回复不会中断。" : ""}
+      </div>
+    </DialogShell>
+  );
+}
+
 export function CompactionPanel() {
   const state = useAppStore();
   const bot = currentBot(state);
   const [botTokens, setBotTokens] = useState(String(bot?.compaction?.botTokens ?? 500000));
   const [workerTokens, setWorkerTokens] = useState(String(bot?.compaction?.workerTokens ?? 300000));
+  const [editing, setEditing] = useState<{ id: string; content: string } | null>(null);
   useEffect(() => {
     if (!bot) return;
     setBotTokens(String(bot.compaction?.botTokens ?? 500000));
     setWorkerTokens(String(bot.compaction?.workerTokens ?? 300000));
+    setEditing(null);
+  }, [bot?.id]);
+  useEffect(() => {
+    if (bot?.id) void state.loadCompactionStatus(bot.id);
   }, [bot?.id]);
   if (!bot) return null;
+  const status = bot.compactionStatus;
+  const active = status?.active;
+  const last = status?.last;
+  const pending = status?.candidates ?? [];
+  const sessionLine = status
+    ? `主会话　${status.contextTokens !== undefined ? `约 ${roundTokens(status.contextTokens)}` : "—"} / ${roundTokens(status.effectiveThreshold)}`
+    : "主会话　加载中";
+  const lastLine = last ? compactionLastText(last) : "";
   return (
     <>
+      <div className="row">
+        <span className="grow">{sessionLine}</span>
+        <button
+          type="button"
+          className="primary"
+          disabled={!status?.canRun}
+          onClick={() => state.openModal({ kind: "compact-confirm" })}
+        >
+          压缩上下文
+        </button>
+      </div>
+      {active && <small>{compactionActiveText(active)}</small>}
+      {!active && !status?.canRun && status?.disabledReason && <small>{status.disabledReason}</small>}
+      {lastLine && (
+        <small>
+          {lastLine}
+          {last?.state === "failed" && status?.canRun && (
+            <button
+              type="button"
+              className="quiet"
+              onClick={() => state.openModal({ kind: "compact-confirm" })}
+            >
+              重试
+            </button>
+          )}
+        </small>
+      )}
+      <div className="section">
+        记忆　
+        {status
+          ? status.pendingMemoryCandidates > 0
+            ? `待确认 ${status.pendingMemoryCandidates} 条`
+            : "无新增"
+          : "…"}
+      </div>
+      {pending.map((item) => (
+        <div key={item.id} className="row">
+          {editing?.id === item.id ? (
+            <>
+              <textarea
+                className="editor grow"
+                value={editing.content}
+                onChange={(e) => setEditing({ id: item.id, content: e.target.value })}
+              />
+              <button
+                type="button"
+                className="primary"
+                onClick={() => {
+                  const content = editing.content;
+                  setEditing(null);
+                  void state.resolveMemoryCandidate(bot.id, { id: item.id, action: "accept", content });
+                }}
+              >
+                保存
+              </button>
+              <button type="button" className="quiet" onClick={() => setEditing(null)}>
+                取消
+              </button>
+            </>
+          ) : (
+            <>
+              <span className="grow">
+                {item.text}
+                {item.sourceQuote ? <small>{item.sourceQuote}</small> : null}
+              </span>
+              <button
+                type="button"
+                className="primary"
+                onClick={() => void state.resolveMemoryCandidate(bot.id, { id: item.id, action: "accept" })}
+              >
+                同意
+              </button>
+              <button
+                type="button"
+                className="quiet"
+                onClick={() => setEditing({ id: item.id, content: item.text })}
+              >
+                编辑
+              </button>
+              <button
+                type="button"
+                className="quiet"
+                onClick={() => void state.resolveMemoryCandidate(bot.id, { id: item.id, action: "ignore" })}
+              >
+                忽略
+              </button>
+            </>
+          )}
+        </div>
+      ))}
       <label className="field">
         <span>Bot 压缩阈值（tokens）</span>
         <input

@@ -44,6 +44,8 @@ export function createLoaderActions(env: BotEnv) {
           await get().getTransferItems(serverId, botId);
           break;
         case "compaction":
+          if (!bot.compactionStatus) await get().loadCompactionStatus(botId);
+          break;
         case "questionTimeout":
           break;
       }

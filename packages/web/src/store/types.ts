@@ -61,6 +61,7 @@ export type ModalState =
       text: string;
       action: () => void | Promise<void>;
     }
+  | { kind: "compact-confirm" }
   | { kind: "memory-file"; path: string }
   | { kind: "skill-file"; path: string; skillId: string }
   | { kind: "inherit-links" }
@@ -248,6 +249,15 @@ export interface AppState {
   ) => Promise<boolean>;
   deleteMemoryFile: (path: string) => Promise<void>;
   saveCompaction: (botTokens: number, workerTokens: number) => Promise<void>;
+  /** 读取主会话上下文压缩状态（估算用量、有效阈值、在途压缩、最近结果与记忆候选） */
+  loadCompactionStatus: (botId: string) => Promise<void>;
+  /** 手动压缩主会话（与 compact_context 同一条路径） */
+  runCompaction: (botId: string) => Promise<void>;
+  /** 确认或忽略一条长期记忆候选 */
+  resolveMemoryCandidate: (
+    botId: string,
+    input: { id: string; action: "accept" | "ignore"; content?: string },
+  ) => Promise<void>;
   saveQuestionTimeout: (minutes: number) => Promise<void>;
 
   // loaders

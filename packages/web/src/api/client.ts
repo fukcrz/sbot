@@ -6,7 +6,10 @@ import type {
   ImportArchiveOptions,
   ImportDefinitionResult,
   BotSummary,
+  CompactionOperationView,
+  CompactionStatusView,
   CompactionThresholds,
+  ResolveMemoryCandidateRequest,
   CreateBotRequest,
   CreateProviderRequest,
   FetchedProviderModel,
@@ -273,6 +276,36 @@ export async function saveCompaction(
   return apiFetch(server, Routes.compaction(botId), {
     method: "PUT",
     json: compaction,
+  });
+}
+
+export async function getCompactionStatus(
+  server: ServerRef,
+  botId: string,
+): Promise<CompactionStatusView> {
+  return apiFetch(server, Routes.compactionStatus(botId));
+}
+
+/** 手动压缩主会话：与 compact_context 工具同一机制；不启动对话生成、不改阈值 */
+export async function runCompaction(
+  server: ServerRef,
+  botId: string,
+  requestId: string,
+): Promise<{ operation: CompactionOperationView; merged: boolean; status: CompactionStatusView }> {
+  return apiFetch(server, Routes.compactionRun(botId), {
+    method: "POST",
+    json: { requestId },
+  });
+}
+
+export async function resolveMemoryCandidate(
+  server: ServerRef,
+  botId: string,
+  input: ResolveMemoryCandidateRequest,
+): Promise<CompactionStatusView> {
+  return apiFetch(server, Routes.compactionCandidates(botId), {
+    method: "POST",
+    json: input,
   });
 }
 

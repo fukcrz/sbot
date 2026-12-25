@@ -4,6 +4,7 @@ import type { BotEnv } from "./botContext";
 import { findBot, findServer, locateBot, mergeSummary, newBot, serverRef } from "./helpers";
 import { removeBotFromServer } from "./serverState";
 import * as api from "../api/client";
+import { uid } from "../lib/utils";
 
 /** Bot 的创建、资料、删除、定义文件与记忆文件 */
 export function createBotProfileActions(env: BotEnv) {
@@ -154,6 +155,60 @@ export function createBotProfileActions(env: BotEnv) {
           if (bot) bot.compaction = compaction;
         });
         get().showToast("已保存");
+      } catch (error) {
+        fail(error);
+      }
+    },
+
+    loadCompactionStatus: async (botId: string) => {
+      const located = locateBot(get(), botId);
+      if (!located) return;
+      try {
+        const status = await api.getCompactionStatus(serverRef(located.server), botId);
+        set((s) => {
+          const bot = findBot(s, located.serverId, botId);
+          if (bot) bot.compactionStatus = status;
+        });
+      } catch (error) {
+        fail(error);
+      }
+    },
+
+    runCompaction: async (botId: string) => {
+      const located = locateBot(get(), botId);
+      if (!located) return;
+      const requestId = located.bot.compactionRequestId ?? uid();
+      set((s) => {
+        const bot = findBot(s, located.serverId, botId);
+        if (bot) bot.compactionRequestId = requestId;
+      });
+      try {
+        const result = await api.runCompaction(serverRef(located.server), botId, requestId);
+        set((s) => {
+          const bot = findBot(s, located.serverId, botId);
+          if (!bot) return;
+          bot.compactionStatus = result.status;
+          const settled = result.operation.state !== "running" && result.operation.state !== "awaiting_apply";
+          if (settled || result.merged) bot.compactionRequestId = undefined;
+        });
+      } catch (error) {
+        // 网络或服务失败：保留 requestId，重试沿用同一个，避免重复压缩
+        fail(error);
+      }
+    },
+
+    resolveMemoryCandidate: async (
+      botId: string,
+      input: { id: string; action: "accept" | "ignore"; content?: string },
+    ) => {
+      const located = locateBot(get(), botId);
+      if (!located) return;
+      try {
+        const status = await api.resolveMemoryCandidate(serverRef(located.server), botId, input);
+        set((s) => {
+          const bot = findBot(s, located.serverId, botId);
+          if (bot) bot.compactionStatus = status;
+        });
       } catch (error) {
         fail(error);
       }

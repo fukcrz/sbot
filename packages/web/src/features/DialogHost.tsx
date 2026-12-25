@@ -12,6 +12,7 @@ import {
   ChooseThinkingDialog,
 } from "./panels/BotPanels";
 import {
+  CompactConfirmDialog,
   MemoryFileDialog,
   SkillFileDialog,
 } from "./panels/KnowledgePanels";
@@ -214,6 +215,8 @@ export function DialogHost() {
           action={modal.action}
         />
       );
+    case "compact-confirm":
+      return <CompactConfirmDialog />;
     case "memory-file":
       return <MemoryFileDialog path={modal.path} />;
     case "skill-file":
