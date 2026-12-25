@@ -4,10 +4,12 @@ import path from "node:path";
 import { defineExtension, defineTool, section, type Extension, type ToolRegistration } from "@earendil-works/pi-durable";
 import { arr, num, obj, opt, str } from "@earendil-works/pi-schema";
 import { THINKING_LEVELS, type StoredBot } from "./botData.ts";
+import type { CompactionOperationView } from "@sbot/protocol";
 import type { CoreHost } from "./host.ts";
 import { BOT_BASE_PROMPT, platformText } from "./prompts.ts";
 import { localTimeText } from "@sbot/runtime";
 import { truncatedToolCallRecoveryHook } from "./truncationRecovery.ts";
+import { createCompactionHooks } from "./compactionHooks.ts";
 import { sharedBotPromptSections } from "./sharedPrompts.ts";
 import { fail, ok } from "./toolResult.ts";
 import { TOOL_NAME_PROBE, extensionToolNames } from "./toolNames.ts";
@@ -395,6 +397,56 @@ function workerTools(host: CoreHost, botId: string): ToolRegistration[] {
   ];
 }
 
+const COMPACTION_REASONS = ["handoff", "topic_switch", "long_history", "user_request"] as const;
+
+function describeCompactionResult(result: { operation: CompactionOperationView; merged: boolean }): string {
+  const op = result.operation;
+  if (result.merged) {
+    return `已有压缩任务在途（${op.state === "awaiting_apply" ? "摘要已生成，等待本轮结束后生效" : "正在压缩"}），本次申请已合并；继续当前工作即可。`;
+  }
+  switch (op.state) {
+    case "running":
+      return "已受理：正在压缩主会话上下文，摘要会在安全边界生效（本轮不会中断）。继续当前工作即可。";
+    case "awaiting_apply":
+      return "已受理：摘要已生成，等待本轮结束后生效。";
+    case "applied":
+      return "已完成：主会话上下文已压缩，聊天记录保留。";
+    case "skipped":
+      return `无需压缩：${op.error ?? "暂无可压缩的历史"}。`;
+    case "stale":
+      return `未生效：${op.error ?? "摘要已过时"}。`;
+    case "aborted":
+      return "未生效：压缩任务被取消。";
+    default:
+      return `无法压缩：${op.error ?? "未知原因"}`;
+  }
+}
+
+function compactContextTool(host: CoreHost, botId: string): ToolRegistration {
+  return defineTool({
+    name: "compact_context",
+    description:
+      "申请压缩当前 Bot 主会话的上下文：保留聊天记录与近期原文，较早细节由摘要代替，不中断正在执行的 Worker。在你判断值得压时才用：阶段收尾交接、切换主题、历史已经很长、或用户明确要求。先保存业务进度（matter_*）再申请。本工具只申请，摘要可能在当前轮结束后的安全边界才生效，不会立刻完成；同一轮不要等待它。",
+    parameters: obj({ reason: str() }),
+    execute: async (args, api) => {
+      try {
+        const reason = args.reason.trim();
+        if (!COMPACTION_REASONS.includes(reason as (typeof COMPACTION_REASONS)[number])) {
+          throw badRequest(`reason 只能是 ${COMPACTION_REASONS.join("、")}`);
+        }
+        const result = await host.requestContextCompaction(botId, {
+          source: "tool",
+          reason,
+          requestId: `tool:${api.callId}`,
+        });
+        return ok(describeCompactionResult(result));
+      } catch (error) {
+        return fail(error);
+      }
+    },
+  });
+}
+
 export const BOT_EXTENSION_NAME = "sbot-bot";
 
 /** Bot 主会话扩展：提问、发文件、Worker 管理与动态 system sections */
@@ -408,11 +460,12 @@ export function createBotExtension(host: CoreHost, botId: string): Extension {
     ...matterTools(host, botId),
     ...memoryTools(host, botId),
     ...workerTools(host, botId),
+    compactContextTool(host, botId),
   ];
   return defineExtension({
     name: BOT_EXTENSION_NAME,
     tools,
-    hooks: [truncatedToolCallRecoveryHook()],
+    hooks: [truncatedToolCallRecoveryHook(), ...createCompactionHooks(host, botId)],
     sections: [
       section("sbot-runtime", () => BOT_BASE_PROMPT),
       ...sharedBotPromptSections(host, botId),

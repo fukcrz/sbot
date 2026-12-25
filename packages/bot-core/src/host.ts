@@ -1,5 +1,6 @@
 import type { BotRuntime } from "@sbot/runtime";
-import type { Attachment, CompactionThresholds, Matter, MatterCreateInput, MatterDeliverable, MatterDeliverableInput, MatterEvent, MatterEventInput, MatterPatch, MatterState, MemoryFileView, ProviderView, QuestionTimeout, RoutineView, SkillView, ThinkingLevel, BotSummary } from "@sbot/protocol";
+import type { EntryRecord } from "@earendil-works/pi-durable";
+import type { Attachment, CompactionOperationView, CompactionSource, CompactionStatusView, CompactionThresholds, MemoryCandidateView, ResolveMemoryCandidateRequest, Matter, MatterCreateInput, MatterDeliverable, MatterDeliverableInput, MatterEvent, MatterEventInput, MatterPatch, MatterState, MemoryFileView, ProviderView, QuestionTimeout, RoutineView, SkillView, ThinkingLevel, BotSummary } from "@sbot/protocol";
 
 export interface SchedulableModelView {
   providerId: string;
@@ -66,6 +67,22 @@ export interface CoreHost {
   listMemory(botId: string): Promise<MemoryFileView[]>;
   saveMemory(botId: string, input: { name: string; content: string; oldName?: string }): Promise<MemoryFileView[]>;
   deleteMemory(botId: string, name: string): Promise<MemoryFileView[]>;
+
+  /** 主会话上下文压缩：状态、执行入口（与面板同一条路径）、恢复卡与记忆候选 */
+  getCompactionStatus(botId: string): Promise<CompactionStatusView>;
+  requestContextCompaction(botId: string, input: { source: CompactionSource; reason?: string; requestId: string }): Promise<{
+    operation: CompactionOperationView;
+    merged: boolean;
+    status: CompactionStatusView;
+  }>;
+  memoryOverview(botId: string): { pending: number; candidates: MemoryCandidateView[] };
+  collectCompactionMemoryCandidates(botId: string, input: {
+    reason: string;
+    entries: readonly EntryRecord[];
+    recent: readonly EntryRecord[];
+  }): Promise<void>;
+  buildCompactionRecoveryCard(botId: string): Promise<string>;
+  resolveMemoryCandidate(botId: string, input: ResolveMemoryCandidateRequest): Promise<CompactionStatusView>;
 
   /** 供应商/模型变更后的同步（runtime providers、主模型配置、通知子 Bot、事件） */
   afterProvidersChanged(botId: string): Promise<void>;

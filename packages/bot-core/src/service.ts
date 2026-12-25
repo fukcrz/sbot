@@ -6,6 +6,8 @@ import type {
   AnswerQuestionRequest,
   Attachment,
   BotSummary,
+  CompactionOperationView,
+  CompactionStatusView,
   CompactionThresholds,
   QuestionTimeout,
   CreateBotRequest,
@@ -21,6 +23,8 @@ import type {
   ProviderModelInput,
   ProviderView,
   RoutineView,
+  ResolveMemoryCandidateRequest,
+  RunCompactionRequest,
   SaveInheritanceRequest,
   SendMessageRequest,
   SendMessageResponse,
@@ -88,6 +92,15 @@ export interface SbotService {
   listSkills(botId: string): Promise<SkillView[]>;
   listRoutines(botId: string): Promise<RoutineView[]>;
   saveCompaction(botId: string, input: CompactionThresholds): Promise<CompactionThresholds>;
+  /** 主会话上下文压缩的状态：估算用量、有效阈值、在途压缩、最近结果与待确认记忆候选 */
+  getCompactionStatus(botId: string): Promise<CompactionStatusView>;
+  /** 面板手动压缩主会话（与 compact_context 工具同一条路径；不启动对话生成、不改阈值） */
+  runCompaction(
+    botId: string,
+    input: RunCompactionRequest,
+  ): Promise<{ operation: CompactionOperationView; merged: boolean; status: CompactionStatusView }>;
+  /** 确认或忽略一条长期记忆候选 */
+  resolveMemoryCandidate(botId: string, input: ResolveMemoryCandidateRequest): Promise<CompactionStatusView>;
   saveQuestionTimeout(botId: string, input: QuestionTimeout): Promise<QuestionTimeout>;
 
   // ---- 供应商与模型 ----

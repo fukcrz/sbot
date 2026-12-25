@@ -141,6 +141,7 @@ export function createLifecycle(core: Core) {
           });
         },
         compaction: compactionOf(bot),
+        compactionMemory: () => core.memoryOverview(botId),
         questionTimeout: questionTimeoutOf(bot).minutes,
         taskDefs,
       });

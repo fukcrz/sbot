@@ -5,6 +5,7 @@ import { EventBus } from "../eventBus.ts";
 import type { DataDirLock } from "../lock.ts";
 import type { SbotServiceOptions } from "../service.ts";
 import { createBots } from "./bots.ts";
+import { createCompaction } from "./compaction.ts";
 import { createConfig } from "./config.ts";
 import { createDefinitions } from "./definitions.ts";
 import { createInheritance } from "./inheritance.ts";
@@ -61,6 +62,7 @@ export function createCore(options: SbotServiceOptions): Core {
     createViews(core),
     createModels(core),
     createMatters(core),
+    createCompaction(core),
     createInheritance(core),
     createDefinitions(core),
     createProviders(core),
