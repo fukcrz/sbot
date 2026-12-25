@@ -51,17 +51,21 @@ export function previewKindOf(att: Attachment): "pdf" | "text" | null {
   return null;
 }
 
-/** 文件行的菜单项：引用回复与预览/下载 */
+/** 文件行的菜单项：引用回复、打开所在目录与预览/下载 */
 function FileMenuItems({
   file,
   canReply,
   onReply,
+  canOpenFolder,
+  onOpenFolder,
   onPreview,
   onDownload,
 }: {
   file: Attachment;
   canReply: boolean;
   onReply: () => void;
+  canOpenFolder: boolean;
+  onOpenFolder: () => void;
   onPreview: () => void;
   onDownload: () => void;
 }) {
@@ -72,6 +76,12 @@ function FileMenuItems({
         <button type="button" onClick={onReply}>
           <Icon name="reply" />
           <span>引用回复</span>
+        </button>
+      )}
+      {canOpenFolder && !!file.path && (
+        <button type="button" onClick={onOpenFolder}>
+          <Icon name="folder-open" />
+          <span>打开所在目录</span>
         </button>
       )}
       {kind ? (
@@ -94,6 +104,8 @@ export function MessageMenu({
   menu,
   onCopy,
   onReply,
+  canOpenFolder,
+  onOpenFolder,
   onPreview,
   onDownload,
   onClose,
@@ -101,6 +113,8 @@ export function MessageMenu({
   menu: MessageMenuState;
   onCopy: () => void;
   onReply: () => void;
+  canOpenFolder: boolean;
+  onOpenFolder: (path: string) => void;
   onPreview: () => void;
   onDownload: () => void;
   onClose: () => void;
@@ -121,6 +135,11 @@ export function MessageMenu({
           canReply={menu.canReply}
           onReply={() => {
             onReply();
+            onClose();
+          }}
+          canOpenFolder={canOpenFolder}
+          onOpenFolder={() => {
+            onOpenFolder(menu.file!.path);
             onClose();
           }}
           onPreview={() => {

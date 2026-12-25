@@ -156,6 +156,8 @@ export function MessageLog({
               ? quoteFile(menu.message, menu.file)
               : quoteMessage(menu.message)
           }
+          canOpenFolder={canOpenFolder}
+          onOpenFolder={(path) => void openFolder(path)}
           onPreview={() => {
             const file = menu.file;
             const kind = file && previewKindOf(file);
