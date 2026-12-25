@@ -170,7 +170,7 @@ const VALIDATION_STATUSES = ["pending", "passed", "rejected", "stale"] as const;
 const DELIVERY_STATUSES = ["pending", "delivered"] as const;
 
 function enumValue<T extends readonly string[]>(value: string, values: T, name: string): T[number] {
-  if (!values.includes(value)) throw badRequest(`${name} 无效`, "invalid_matter_state");
+  if (!values.includes(value)) throw badRequest(`${name} 无效：${value}；可选值：${values.join(" / ")}`, "invalid_matter_state");
   return value as T[number];
 }
 
@@ -230,19 +230,19 @@ function matterTools(host: CoreHost, botId: string): ToolRegistration[] {
   return [
     defineTool({
       name: "matter_list",
-      description: "列出当前 Bot 的事项、目标版本、状态和待决定项。",
+      description: "列出当前 Bot 的全部事项（含已结束）、目标版本、状态和待决定项。status 取值：active（进行中）/ waiting_user（待用户决定或外部条件）/ blocked（已阻塞）/ reviewing（验收中）/ ready_to_deliver（待交付）/ delivered（已交付，已关闭）/ cancelled（已取消，已关闭）。",
       parameters: obj({}),
       execute: async () => run(() => host.listMatterState(botId)),
     }),
     defineTool({
       name: "matter_create",
-      description: "创建一个事项。事项可以没有 Worker；worker 自检不等于验收。",
+      description: "创建一个事项（初始状态 active）。只建用户明确交办的任务；事项可以没有 Worker；worker 自检不等于验收。",
       parameters: obj({ title: str(), goal: str() }),
       execute: async (args) => run(() => host.createMatter(botId, { title: args.title, goal: args.goal })),
     }),
     defineTool({
       name: "matter_update",
-      description: "更新事项目标或状态；修改 goal 会产生新的目标版本。",
+      description: "更新事项目标或状态；修改 goal 会产生新的目标版本。status 合法值：active（进行中）/ waiting_user（待用户决定或外部条件）/ blocked（已阻塞）/ reviewing（验收中）/ ready_to_deliver（待交付）/ delivered（已交付用户，关闭）/ cancelled（被取消、被取代或不再跟进，关闭）。交付给用户或确认取消/被取代时才改为 delivered/cancelled；尚待验收、待交付或等用户决定的不要误改为关闭态。",
       parameters: obj({ matterId: str(), title: opt(str()), goal: opt(str()), status: opt(str()), pendingDecision: opt(str()) }),
       execute: async (args) => run(() => host.updateMatter(botId, args.matterId, {
         ...(args.title !== undefined ? { title: args.title } : {}),
@@ -276,7 +276,7 @@ function matterTools(host: CoreHost, botId: string): ToolRegistration[] {
     }),
     defineTool({
       name: "matter_deliverable_update",
-      description: "独立更新交付物的摘要、自检、Bot 验收状态或用户交付状态。",
+      description: "独立更新交付物的摘要、自检、Bot 验收状态或用户交付状态。validationStatus 合法值：pending（待验收）/ passed（已验收）/ rejected（验收未通过）/ stale（目标已变更，旧版本结果过期）；deliveryStatus 合法值：pending（未交付）/ delivered（已交付用户）。",
       parameters: obj({ deliverableId: str(), path: opt(str()), summary: opt(str()), workerCheck: opt(str()), validationStatus: opt(str()), deliveryStatus: opt(str()) }),
       execute: async (args) => run(() => host.updateDeliverable(botId, args.deliverableId, {
         ...(args.path !== undefined ? { path: args.path } : {}), ...(args.summary !== undefined ? { summary: args.summary } : {}),

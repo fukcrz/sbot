@@ -10,7 +10,7 @@ const VALIDATION_STATUSES = ["pending", "passed", "rejected", "stale"] as const;
 const DELIVERY_STATUSES = ["pending", "delivered"] as const;
 
 function assertOne<T extends readonly string[]>(value: string, values: T, name: string): asserts value is T[number] {
-  if (!values.includes(value)) throw badRequest(`${name} 无效`, "invalid_matter_state");
+  if (!values.includes(value)) throw badRequest(`${name} 无效：${value}；可选值：${values.join(" / ")}`, "invalid_matter_state");
 }
 import type { Core } from "./types.ts";
 import { writeJsonFile, readJsonFile } from "../util.ts";

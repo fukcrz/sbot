@@ -245,7 +245,12 @@ export function createCompaction(core: Core) {
             .join("；")}`,
         );
       }
-      const deliverables = mattersState.deliverables.filter((item) => item.deliveryStatus !== "delivered");
+      const cancelledDeliverableIds = new Set(
+        mattersState.matters.filter((item) => item.status === "cancelled").flatMap((item) => item.deliverableRefs),
+      );
+      const deliverables = mattersState.deliverables.filter(
+        (item) => item.deliveryStatus !== "delivered" && !cancelledDeliverableIds.has(item.id),
+      );
       const stale = deliverables.filter((item) => item.validationStatus === "stale");
       const toValidate = deliverables.filter((item) => item.validationStatus === "pending");
       const validated = deliverables.filter((item) => item.validationStatus === "passed");
