@@ -383,65 +383,207 @@ body {
     border: 0;
   }
   #settingsModal > .settingsLayout {
-    grid-template-columns: 58px minmax(0, 1fr);
+    display: flex;
+    flex-direction: column;
+    height: calc(100% - 58px);
+    min-height: 0;
   }
-  .settingsNav {
-    padding: 12px 7px;
+  #settingsModal .settingsNav {
+    display: flex;
+    flex-direction: row;
+    flex: none;
+    gap: 6px;
+    padding: 8px 12px;
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
   }
-  .settingsNav button {
-    justify-content: center;
-    font-size: 0;
-    gap: 0;
-    padding: 0;
+  #settingsModal .settingsNav::-webkit-scrollbar {
+    display: none;
   }
-  .settingsNav button svg {
-    width: 19px;
-    height: 19px;
+  #settingsModal .settingsNav button {
+    flex: none;
+    width: auto;
+    min-height: 36px;
+    padding: 0 11px;
+    justify-content: flex-start;
+    gap: 6px;
+    font-size: 13px;
+    white-space: nowrap;
+  }
+  #settingsModal .settingsNav button svg {
+    width: 16px;
+    height: 16px;
   }
   .settingsNav button.active {
     background: var(--hover);
+    color: var(--ink);
+    font-weight: 500;
   }
   #settingsContent {
-    padding: 17px 11px;
+    flex: 1;
+    min-height: 0;
+    padding: 14px 12px 20px;
     gap: 12px;
   }
   #settingsContent .settingRow {
     align-items: center;
     flex-wrap: wrap;
     gap: 8px;
-    padding: 11px;
+    padding: 12px;
   }
-  .settingRow > .customSelect {
+  #settingsContent .settingRow > .grow {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  #settingsContent .settingRow > .customSelect {
+    flex: 1 1 100%;
     width: 100%;
     min-width: 0;
   }
+  #settingsContent .settingGroup kbd {
+    flex: none;
+    white-space: nowrap;
+  }
   .themes {
-    gap: 5px;
+    gap: 8px;
   }
   .themes > button {
-    padding: 6px;
+    padding: 7px 6px;
   }
   .mini {
     height: 48px;
     padding: 4px;
   }
   .themes button span {
+    font-size: 12px;
+    gap: 4px;
+  }
+  #settingsContent .serverRow {
+    gap: 6px 8px;
+  }
+  #settingsContent .serverRow > svg {
+    flex: none;
+  }
+  #settingsContent .serverRow > .grow {
+    flex: 1 1 120px;
+    min-width: 0;
+  }
+  #settingsContent .serverRow > .grow small {
+    display: block;
+    width: auto;
+    max-width: 100%;
+    margin-top: 2px;
+    overflow: hidden;
+    font-size: 12px;
+    text-overflow: ellipsis;
+  }
+  #settingsContent .serverRow > small {
+    flex: none;
+    width: auto;
     font-size: 11px;
-    gap: 2px;
   }
-  .serverRow {
-    gap: 6px !important;
+  #settingsContent .serverRow .serverRowActions {
+    display: flex;
+    flex: 1 0 100%;
+    justify-content: flex-end;
+    gap: 8px;
   }
-  .serverRow .ib {
-    width: 25px;
-    height: 30px;
+  #settingsContent .serverRow .serverRowActions:empty {
+    display: none;
   }
-  .serverRow .ib svg {
-    width: 15px;
-    height: 15px;
+  #settingsContent .serverRow .ib {
+    width: 34px;
+    height: 34px;
+    min-height: 34px;
   }
-  .serverRow small {
-    font-size: 10px;
+  #settingsContent .serverRow .ib svg {
+    width: 16px;
+    height: 16px;
+  }
+  #settingsContent .aboutLink {
+    min-width: 0;
+    max-width: 100%;
+  }
+  #settingsContent .frpWarning span {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  #settingsContent .frpError {
+    flex: 1 1 100%;
+    max-width: none;
+    text-align: left;
+  }
+  #settingsContent .frpUrlRow > .frpUrl {
+    flex: 1 1 100%;
+    width: 100%;
+    gap: 6px;
+  }
+  #settingsContent .frpUrl code {
+    flex: 1;
+    min-width: 0;
+    font-size: 13px;
+  }
+  #settingsContent .frpUrl .ib {
+    flex: none;
+    width: 34px;
+    height: 34px;
+  }
+  #settingsContent .settingRow > .frpField {
+    flex: 1 1 100%;
+    width: 100%;
+    max-width: none;
+    align-items: stretch;
+    gap: 6px;
+  }
+  #settingsContent .frpField small {
+    max-width: none;
+    font-size: 12px;
+    line-height: 1.5;
+    text-align: left;
+  }
+  #settingsContent .settingRow .frpInput {
+    width: 100%;
+    min-height: 40px;
+    font-size: 16px;
+    padding: 8px 10px;
+  }
+  #settingsContent .frpTokenRow {
+    width: 100%;
+    gap: 8px;
+  }
+  #settingsContent .frpTokenRow .frpInput {
+    flex: 1;
+    width: auto;
+    min-width: 0;
+  }
+  #settingsContent .frpClear {
+    flex: none;
+    min-height: 40px;
+    padding: 8px 12px;
+  }
+  #settingsContent .frpActions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+  #settingsContent .frpActions button {
+    width: 100%;
+    min-height: 42px;
+    justify-content: center;
+  }
+  #settingsContent .frpLogsBox {
+    padding-top: 2px;
+    padding-bottom: 10px;
+  }
+  #settingsContent .frpLogsBox summary {
+    padding: 8px 0;
+    line-height: 1.5;
+  }
+  #settingsContent > button.secondary {
+    min-height: 40px;
   }
 }
 .downloadPathField .line input {
@@ -449,5 +591,11 @@ body {
   min-width: 0;
 }
 .downloadPathField .line button {
+  flex: none;
+}
+.serverRowActions {
+  display: contents;
+}
+.settingRow input.switch {
   flex: none;
 }

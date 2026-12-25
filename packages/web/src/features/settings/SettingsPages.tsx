@@ -278,19 +278,21 @@ function ServerRow({
         <small>{server.local ? window.location.origin : server.url}</small>
       </span>
       <small>{server.online === false ? "离线" : "已连接"}</small>
-      {actions.map(([act, symbol, title, disabled, action]) => (
-        <button
-          key={act}
-          className="ib"
-          type="button"
-          data-act={act}
-          title={title}
-          disabled={disabled}
-          onClick={action}
-        >
-          <Icon name={symbol} />
-        </button>
-      ))}
+      <span className="serverRowActions">
+        {actions.map(([act, symbol, title, disabled, action]) => (
+          <button
+            key={act}
+            className="ib"
+            type="button"
+            data-act={act}
+            title={title}
+            disabled={disabled}
+            onClick={action}
+          >
+            <Icon name={symbol} />
+          </button>
+        ))}
+      </span>
     </div>
   );
 }
@@ -542,7 +544,7 @@ export function FrpPage() {
           </SettingRow>
         ) : null}
         {frp?.state === "running" && frp.url ? (
-          <SettingRow label="公网地址">
+          <SettingRow label="公网地址" className="frpUrlRow">
             <span className="frpUrl">
               <code>{frp.url}</code>
               <button className="ib" type="button" title="复制" onClick={copyUrl}>

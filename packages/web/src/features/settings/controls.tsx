@@ -6,12 +6,14 @@ import type { SelectOption, SettingsPrefs } from "../../types";
 export function SettingRow({
   label,
   children,
+  className,
 }: {
   label: ReactNode;
   children: ReactNode;
+  className?: string;
 }) {
   return (
-    <div className="settingRow">
+    <div className={className ? `settingRow ${className}` : "settingRow"}>
       <span className="grow">{label}</span>
       {children}
     </div>
