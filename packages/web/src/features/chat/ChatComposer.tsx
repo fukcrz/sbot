@@ -109,6 +109,29 @@ function AttachmentTray({
         draftFiles.map((item, i) => {
           const f = item.file;
           const kind = fileKind(f);
+          if (kind === "image") {
+            return (
+              <span className="draftImage" key={item.id}>
+                <button
+                  type="button"
+                  className="draftImageOpen"
+                  title={f.name}
+                  onClick={() => onOpen(i)}
+                >
+                  <img src={fileURL(f)} alt={f.name} />
+                </button>
+                <button
+                  type="button"
+                  className="draftImageRemove"
+                  aria-label={`移除图片 ${f.name}`}
+                  title="移除"
+                  onClick={() => removeBotFile(bot.id, i)}
+                >
+                  <Icon name="x" />
+                </button>
+              </span>
+            );
+          }
           const thumb = attachmentThumb(f, kind);
           const body = (
             <>
