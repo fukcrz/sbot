@@ -19,6 +19,9 @@ export function createLoaderActions(env: BotEnv) {
           if (bot.defs.rules === undefined) await get().loadDefinition(botId, "rules");
           break;
         case "home":
+          void get().loadCompactionStatus(botId);
+          if (!bot.providersLoaded) await get().loadProviders(botId);
+          break;
         case "models":
         case "provider":
         case "usage":

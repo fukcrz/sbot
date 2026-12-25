@@ -3,6 +3,7 @@ import { Avatar } from "../../components/Avatar";
 import { currentBot, useAppStore } from "../../store/appStore";
 import { allBots, ownerOf } from "../../lib/inherit";
 import { allModels, modelPartsForRef } from "../../lib/utils";
+import { formatContextPair } from "../../lib/compactionFormat";
 import { levelLabel, Row } from "./shared";
 
 export function HomePanel() {
@@ -118,7 +119,7 @@ export function HomePanel() {
         <Row
           symbol="archive"
           title="上下文压缩"
-          value={`${Math.round((bot.compaction?.botTokens ?? 500000) / 1000)}K / ${Math.round((bot.compaction?.workerTokens ?? 300000) / 1000)}K`}
+          value={formatContextPair(bot.compactionStatus?.contextTokens, bot.compactionStatus?.contextWindow)}
           onClick={() => state.goPanel("compaction")}
         />
         <Row

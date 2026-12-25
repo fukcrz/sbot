@@ -3108,3 +3108,153 @@ footer {
   color: var(--muted);
   user-select: text;
 }
+
+/* 上下文压缩面板：卡片分组 + 明确标注层级 + 候选卡片纵向排布（不挤正文） */
+.compactionPanel {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+.compactionSection {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.compactionCard {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--card);
+}
+.compactionUsageHead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 14px;
+}
+.compactionUsageHead > strong {
+  font-size: 16px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.compactionMeter {
+  height: 5px;
+  border-radius: 3px;
+  background: var(--line);
+  overflow: hidden;
+}
+.compactionMeter > span {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--accent);
+}
+.compactionMeta {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.compactionNotice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.compactionNotice.isError {
+  color: var(--red);
+}
+.compactionInlineBtn {
+  flex: none;
+  min-height: 28px;
+  padding: 3px 10px;
+  color: var(--ink);
+  background: var(--line);
+}
+.compactionRunBtn {
+  width: 100%;
+  margin-top: 2px;
+}
+.compactionSectionHead {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 2px;
+  font-size: 13px;
+  color: var(--ink);
+}
+.compactionCount {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 10px;
+  background: var(--line);
+  color: var(--muted);
+  font-size: 12px;
+}
+.compactionCandidates {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.compactionCandidate {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--card);
+}
+.compactionCandidateText {
+  margin: 0;
+  color: var(--ink);
+  font-size: 14px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.compactionCandidateActions {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.compactionCandidateActions button {
+  flex: none;
+  white-space: nowrap;
+  min-height: 30px;
+  padding: 4px 12px;
+}
+.compactionCandidateActions .quiet {
+  color: var(--ink);
+  background: var(--line);
+}
+.compactionCandidate textarea {
+  min-height: 72px;
+  height: auto;
+  line-height: 1.5;
+}
+.compactionThresholdForm {
+  gap: 12px;
+}
+.compactionThresholdForm > .primary {
+  width: 100%;
+  margin-top: 2px;
+}
