@@ -123,38 +123,36 @@ export function TodosDialog() {
   };
 
   return (
-    <>
-      <DialogShell title="待办" hideFooter bodyId="todoList">
-        {list.length === 0 ? (
-          <div className="empty">当前会话还没有待办</div>
-        ) : (
-          list.map((todo) => (
-            <div
-              key={todo.id}
-              className="row todoRow"
-              role="button"
-              tabIndex={0}
-              title={todo.kind === "attachment" ? "查看原消息并预览文件" : "跳转到原消息"}
-              onClick={() => void openTodo(todo, true)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" || e.key === " ") {
-                  e.preventDefault();
-                  void openTodo(todo, true);
-                }
-              }}
-              onPointerDown={(e) => onPointerDown(todo, e)}
-              onPointerMove={onPointerMove}
-              onPointerUp={clearPress}
-              onPointerCancel={clearPress}
-              onContextMenu={(e) => onContextMenu(todo, e)}
-            >
-              <Icon name={iconOfTodo(todo)} />
-              <span className="grow cut">{todo.kind === "attachment" ? todo.attachment?.name : todo.preview}</span>
-              <small>{formatDateTime(todo.createdAt)}</small>
-            </div>
-          ))
-        )}
-      </DialogShell>
+    <DialogShell title="待办" hideFooter bodyId="todoList">
+      {list.length === 0 ? (
+        <div className="empty">当前会话还没有待办</div>
+      ) : (
+        list.map((todo) => (
+          <div
+            key={todo.id}
+            className="row todoRow"
+            role="button"
+            tabIndex={0}
+            title={todo.kind === "attachment" ? "查看原消息并预览文件" : "跳转到原消息"}
+            onClick={() => void openTodo(todo, true)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                void openTodo(todo, true);
+              }
+            }}
+            onPointerDown={(e) => onPointerDown(todo, e)}
+            onPointerMove={onPointerMove}
+            onPointerUp={clearPress}
+            onPointerCancel={clearPress}
+            onContextMenu={(e) => onContextMenu(todo, e)}
+          >
+            <Icon name={iconOfTodo(todo)} />
+            <span className="grow cut">{todo.kind === "attachment" ? todo.attachment?.name : todo.preview}</span>
+            <small>{formatDateTime(todo.createdAt)}</small>
+          </div>
+        ))
+      )}
       {menu && (
         <ActionMenu
           key={`${menu.todo.id}:${menu.anchor.left}:${menu.anchor.top}`}
@@ -189,6 +187,6 @@ export function TodosDialog() {
           </button>
         </ActionMenu>
       )}
-    </>
+    </DialogShell>
   );
 }
