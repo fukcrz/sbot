@@ -8,6 +8,9 @@ import type { AppState } from "../store/types";
  * 窄屏下聊天界面（含盖在聊天上的详情面板、弹窗、查看器与长按菜单）在浏览器历史里占一条记录，
  * 系统/浏览器返回先逐层关掉这些浮层或回到 Bot 列表；只有已经在 Bot 列表时才让浏览器按原样返回/退出。
  * 列表打开时通过 history.back() 消费掉这条记录，避免列表状态下多出一次无效返回。
+ * 注意：无用户手势激活（user activation）时的 pushState 会被 Chromium 历史操纵干预标为可跳过，
+ * 此时系统/浏览器 UI 返回可能跳过该记录或直接退出；history.back() API 不做跳过，故这里把
+ * 脚本主动 back() 引发的 popstate 与真实返回分开处理，并防止异步 back 未完成时连退多格。
  */
 const CHAT_ENTRY = "chat";
 const MOBILE_BREAKPOINT = 720;
@@ -39,6 +42,8 @@ function needsChatEntry(s: AppState): boolean {
 /** 安装移动端返回监听，返回卸载函数 */
 export function installMobileBack(): () => void {
   let lastNeed = needsChatEntry(useAppStore.getState());
+  let pendingBack = false;
+  let pendingBackTimer: ReturnType<typeof setTimeout> | undefined;
 
   const sync = () => {
     const need = needsChatEntry(useAppStore.getState());
@@ -48,12 +53,25 @@ export function installMobileBack(): () => void {
         { ...(history.state || {}), sbotMobile: CHAT_ENTRY },
         "",
       );
-    } else if (!need && entry) {
+    } else if (!need && entry && !pendingBack) {
+      pendingBack = true;
+      clearTimeout(pendingBackTimer);
+      // 兜底：若浏览器无可退记录而未派发 popstate，超时释放锁，避免后续返回失效
+      pendingBackTimer = setTimeout(() => {
+        pendingBack = false;
+      }, 1000);
       history.back();
     }
   };
 
   const onPopState = () => {
+    if (pendingBack) {
+      // 脚本主动 history.back() 产生的遍历：只结束挂起标记并同步状态，不当作真实返回执行业务回退
+      pendingBack = false;
+      clearTimeout(pendingBackTimer);
+      sync();
+      return;
+    }
     if (!isMobileWidth()) return;
     const s = useAppStore.getState();
     if (onChatEntry()) {
@@ -90,6 +108,7 @@ export function installMobileBack(): () => void {
   window.addEventListener("popstate", onPopState);
   window.addEventListener("resize", onResize);
   return () => {
+    clearTimeout(pendingBackTimer);
     window.removeEventListener("popstate", onPopState);
     window.removeEventListener("resize", onResize);
     unsubscribe();
