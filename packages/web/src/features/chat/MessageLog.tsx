@@ -78,6 +78,7 @@ export function MessageLog({
     copyMessage,
     quoteMessage,
     quoteFile,
+    quoteImage,
     onPressStart,
     onPressMove,
     onPressStop,
@@ -174,9 +175,11 @@ export function MessageLog({
           botId={bot?.id ?? ""}
           onCopy={() => void copyMessage(menu.message)}
           onReply={() =>
-            menu.file
-              ? quoteFile(menu.message, menu.file)
-              : quoteMessage(menu.message)
+            menu.image
+              ? quoteImage(menu.image)
+              : menu.file
+                ? quoteFile(menu.message, menu.file)
+                : quoteMessage(menu.message)
           }
           canOpenFolder={canOpenFolder}
           onOpenFolder={(path) => void openFolder(path)}

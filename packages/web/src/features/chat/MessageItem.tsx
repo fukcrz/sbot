@@ -199,7 +199,12 @@ export function MessageMenu({
       onClose={onClose}
     >
       {menu.image ? (
-        <ImageMenuItems image={menu.image} onDone={onClose} />
+        <ImageMenuItems
+          image={menu.image}
+          onDone={onClose}
+          canReply={menu.canReply}
+          onReply={onReply}
+        />
       ) : menu.file ? (
         <FileMenuItems
           file={menu.file}

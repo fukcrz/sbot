@@ -8,6 +8,7 @@ import {
 } from "react";
 import { useAppStore } from "../../store/appStore";
 import { copyText } from "../../lib/clipboard";
+import { imageQuoteOf } from "../../lib/imageQuote";
 import { galleryImagesOf, type AlbumImage } from "./albums";
 import { attachmentTodoSource } from "../todos/todos";
 import type {
@@ -158,6 +159,14 @@ export function useMessageInteractions(
     });
   };
 
+  /** 只引用消息里的某一张图片：引用落到图片真正所属的消息，附件只带这一张 */
+  const quoteImage = (image: ImageTarget) => {
+    if (!bot) return;
+    const quote = imageQuoteOf(image);
+    if (!quote) return;
+    setBotQuote(bot.id, quote);
+  };
+
   const stopPress = () => {
     if (press.current) clearTimeout(press.current.timer);
     press.current = null;
@@ -255,6 +264,7 @@ export function useMessageInteractions(
     copyMessage,
     quoteMessage,
     quoteFile,
+    quoteImage,
     onPressStart,
     onPressMove,
     onPressStop: stopPress,

@@ -1,6 +1,6 @@
 import { Icon } from "./Icon";
 import { ActionMenu, type MenuAnchor } from "./ActionMenu";
-import { useAppStore } from "../store/appStore";
+import { currentBot, useAppStore } from "../store/appStore";
 import {
   copyImage,
   copyImageUrl,
@@ -8,6 +8,7 @@ import {
   saveImage,
 } from "../lib/imageActions";
 import type { ImageTarget } from "../types";
+import { imageQuoteOf } from "../lib/imageQuote";
 import { TodoMenuItems } from "../features/todos/TodoMenuItems";
 import { sourceFromPreview } from "../features/todos/todos";
 
@@ -18,9 +19,14 @@ import { sourceFromPreview } from "../features/todos/todos";
 export function ImageMenuItems({
   image,
   onDone,
+  canReply = false,
+  onReply,
 }: {
   image: ImageTarget;
   onDone: () => void;
+  /** 图片来自某条消息时提供「引用回复」：只引用这一张图 */
+  canReply?: boolean;
+  onReply?: () => void;
 }) {
   const showToast = useAppStore((s) => s.showToast);
   const todoSource = sourceFromPreview(image.source);
@@ -32,6 +38,18 @@ export function ImageMenuItems({
   };
   return (
     <>
+      {canReply && onReply && (
+        <button
+          type="button"
+          onClick={() => {
+            onReply();
+            onDone();
+          }}
+        >
+          <Icon name="reply" />
+          <span>引用回复</span>
+        </button>
+      )}
       <button
         type="button"
         onClick={() =>
@@ -92,6 +110,12 @@ export function ImageMenu({
   image: ImageTarget;
   onClose: () => void;
 }) {
+  const botId = useAppStore((s) => currentBot(s)?.id) ?? "";
+  const setBotQuote = useAppStore((s) => s.setBotQuote);
+  const showToast = useAppStore((s) => s.showToast);
+  // 从消息打开的图片带来源：查看器里的图片菜单同样提供「引用回复」（只引用这一张）
+  const quote = imageQuoteOf(image);
+  const canReply = !!quote && !!botId;
   return (
     <ActionMenu
       anchor={anchor}
@@ -99,7 +123,19 @@ export function ImageMenu({
       className="msgMenu"
       onClose={onClose}
     >
-      <ImageMenuItems image={image} onDone={onClose} />
+      <ImageMenuItems
+        image={image}
+        onDone={onClose}
+        canReply={canReply}
+        onReply={
+          canReply
+            ? () => {
+                setBotQuote(botId, quote);
+                showToast("已引用图片");
+              }
+            : undefined
+        }
+      />
     </ActionMenu>
   );
 }
