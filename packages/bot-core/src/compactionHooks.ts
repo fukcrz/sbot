@@ -1,11 +1,9 @@
 /**
  * 主会话压缩的任务钩子（只装在 Bot 主会话的 sbot-bot 扩展里，Worker 会话不加载）：
- * - CompactionTask.beforeCompact：选取旧段后、摘要前，整理长期记忆候选（只记私有候选，不改 memory/，不阻塞压缩）。
  * - GenerationTask.beforeRequest：新摘要头首次实际生成时附一次短状态快照，承接事项/待答问题/活跃 Worker/待交付结果。
- * 两者失败都不影响内置压缩或正常生成。
+ * 失败不影响内置压缩或正常生成；压缩不再挑选或存储记忆候选。
  */
 import {
-  CompactionTask,
   GenerationTask,
   hook,
   type EntryRecord,
@@ -88,22 +86,6 @@ export function createCompactionHooks(host: CoreHost, botId: string): HookRegist
   };
 
   return [
-    hook(CompactionTask, {
-      beforeCompact: async (compaction, api, context) => {
-        try {
-          const page = await api.entries({ order: "descending" }, SCAN_ENTRIES, undefined, context);
-          await host.collectCompactionMemoryCandidates(botId, {
-            reason: compaction.reason,
-            entries: compaction.entries,
-            recent: page.items,
-          });
-        } catch (error) {
-          logJson("warn", "bot.compaction_candidates_hook_failed", { botId, error: errMessage(error) });
-        }
-        // 不提供 summary、不拒绝：摘要模板、模型选择与重试都沿用内置压缩任务
-        return undefined;
-      },
-    }),
     hook(GenerationTask, {
       beforeRequest: (request, api, context) => injectRecoveryCard(request, api, context),
     }),

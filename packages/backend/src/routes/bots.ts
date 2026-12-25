@@ -197,7 +197,7 @@ export function registerBotRoutes(app: FastifyInstance, service: SbotService): v
     });
   });
 
-  // 主会话上下文压缩：状态、手动执行与记忆候选确认（不改阈值；豁免旧的 upsert 契约）
+  // 主会话上下文压缩：状态与手动执行（不改阈值；豁免旧的 upsert 契约）
   app.get<{ Params: BotParams }>("/api/bots/:botId/compaction/status", async (req) =>
     service.getCompactionStatus(req.params.botId),
   );
@@ -213,21 +213,6 @@ export function registerBotRoutes(app: FastifyInstance, service: SbotService): v
       result.operation.state === "aborted" ||
       result.operation.state === "failed";
     return reply.code(settled ? 200 : 202).send(result);
-  });
-
-  app.post<{ Params: BotParams; Body: Record<string, unknown> }>("/api/bots/:botId/compaction/candidates", async (req) => {
-    const body = requireObject(req.body, "请求体");
-    const id = requireString(body.id, "id");
-    const action = requireString(body.action, "action");
-    if (action !== "accept" && action !== "ignore") throw badRequest("action 只能是 accept 或 ignore");
-    if (body.name !== undefined && typeof body.name !== "string") throw badRequest("name 必须是字符串");
-    if (body.content !== undefined && typeof body.content !== "string") throw badRequest("content 必须是字符串");
-    return service.resolveMemoryCandidate(req.params.botId, {
-      id,
-      action,
-      ...(typeof body.name === "string" && body.name.length > 0 ? { name: body.name } : {}),
-      ...(typeof body.content === "string" ? { content: body.content } : {}),
-    });
   });
 
   app.get<{ Params: BotParams }>("/api/bots/:botId/question-timeout", async (req) =>

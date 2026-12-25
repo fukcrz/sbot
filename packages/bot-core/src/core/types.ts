@@ -1,5 +1,4 @@
 /** BotCoreService 内部共享对象：状态 + 各域方法（由 core.ts 装配） */
-import type { EntryRecord } from "@earendil-works/pi-durable";
 import type { BotRuntime, ResumeResult, RuntimeEvent, RuntimeProviderInput } from "@sbot/runtime";
 import type {
   AnswerQuestionRequest,
@@ -9,7 +8,6 @@ import type {
   CompactionSource,
   CompactionStatusView,
   CompactionThresholds,
-  MemoryCandidateView,
   QuestionTimeout,
   CreateBotRequest,
   CreateProviderRequest,
@@ -26,7 +24,6 @@ import type {
   ProviderModelInput,
   ProviderView,
   RoutineView,
-  ResolveMemoryCandidateRequest,
   SaveInheritanceRequest,
   SendMessageRequest,
   SendMessageResponse,
@@ -142,7 +139,7 @@ export interface Core {
   listSkills(botId: string): Promise<SkillView[]>;
   listRoutines(botId: string): Promise<RoutineView[]>;
   saveCompaction(botId: string, input: CompactionThresholds): Promise<CompactionThresholds>;
-  /** 主会话上下文压缩的状态（估算用量、有效阈值、在途压缩、最近结果、记忆候选） */
+  /** 主会话上下文压缩的状态（估算用量、有效阈值、在途压缩与最近结果） */
   getCompactionStatus(botId: string): Promise<CompactionStatusView>;
   /** 申请压缩主会话（工具与面板共用；requestId 幂等，在途请求合并返回） */
   requestContextCompaction(botId: string, input: { source: CompactionSource; reason?: string; requestId: string }): Promise<{
@@ -150,20 +147,10 @@ export interface Core {
     merged: boolean;
     status: CompactionStatusView;
   }>;
-  /** 待确认的长期记忆候选（私有记录，不进 memory/） */
-  memoryOverview(botId: string): { pending: number; candidates: MemoryCandidateView[] };
-  /** 压缩钩子：整理被替换前缀里新增用户输入中的记忆候选 */
-  collectCompactionMemoryCandidates(botId: string, input: {
-    reason: string;
-    entries: readonly EntryRecord[];
-    recent: readonly EntryRecord[];
-  }): Promise<void>;
   /** 压缩后首个请求附带的持久事实快照（非用户指令） */
   buildCompactionRecoveryCard(botId: string): Promise<string>;
   /** 未回答的结构化提问 */
   openQuestions(botId: string): Promise<Array<{ id: string; question: string }>>;
-  /** 确认或忽略一条记忆候选（同意才写入 memory/，冲突保留原文件） */
-  resolveMemoryCandidate(botId: string, input: ResolveMemoryCandidateRequest): Promise<CompactionStatusView>;
   saveQuestionTimeout(botId: string, input: QuestionTimeout): Promise<QuestionTimeout>;
   findProvider(bot: StoredBot, providerId: string): StoredProvider;
   removeProvider(bot: StoredBot, providerId: string): StoredProvider;

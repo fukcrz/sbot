@@ -274,13 +274,6 @@ export class Runtime implements BotRuntime {
       botTokens: () => this.compactionThresholds.botTokens,
       hasUsableModel: () => this.providers.resolveModel(this.rootModelRef) !== null,
       modelWindow: () => this.rootModelWindow(),
-      memory: () => {
-        try {
-          return options.compactionMemory?.() ?? { pending: 0, candidates: [] };
-        } catch {
-          return { pending: 0, candidates: [] };
-        }
-      },
     });
   }
 
@@ -820,10 +813,6 @@ export class Runtime implements BotRuntime {
 
   getRootCompactionStatus() {
     return this.compaction.status();
-  }
-
-  refreshRootCompactionStatus(): Promise<void> {
-    return this.compaction.publish();
   }
 
   /** 主会话当前模型的上下文窗口；模型不可用时按缺省 */

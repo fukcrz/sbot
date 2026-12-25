@@ -134,21 +134,6 @@ export interface CompactionActiveView {
   attempt?: number;
 }
 
-/** 压缩后整理出的长期记忆候选：未确认前不写入 memory/ */
-export type MemoryCandidateStatus = "pending" | "accepted" | "ignored";
-export interface MemoryCandidateView {
-  id: string;
-  /** 候选事实（取自用户原话中含明确记忆线索的句子） */
-  text: string;
-  /** 来源消息 id 与脱敏后的原话片段 */
-  sourceMessageId?: string;
-  sourceQuote?: string;
-  createdAt: string;
-  status: MemoryCandidateStatus;
-  /** 生成候选时目标记忆文件的内容指纹；确认时文件已变则报冲突 */
-  baseRevision?: string;
-}
-
 /** 主会话上下文压缩的状态与可执行性（面板「上下文压缩」页与 compact_context 工具共用） */
 export interface CompactionStatusView {
   botId: string;
@@ -163,23 +148,11 @@ export interface CompactionStatusView {
   disabledReason?: string;
   active?: CompactionActiveView;
   last?: CompactionOperationView;
-  pendingMemoryCandidates: number;
-  candidates: MemoryCandidateView[];
 }
 
 /** POST /compaction/run：requestId 由请求方生成，重试沿用同一个 */
 export interface RunCompactionRequest {
   requestId: string;
-}
-
-/** POST /compaction/candidates：确认或忽略一条记忆候选 */
-export interface ResolveMemoryCandidateRequest {
-  id: string;
-  action: "accept" | "ignore";
-  /** accept 时可指定写入的记忆文件（相对 memory/ 的 .md 路径）；缺省 MEMORY.md */
-  name?: string;
-  /** accept 时可提供编辑后的完整文件内容；缺省把候选追加到目标文件 */
-  content?: string;
 }
 
 /** 结构化提问等待用户回复的超时时长（分钟）；超时后提问过期并通知 Bot */
@@ -685,7 +658,6 @@ export const Routes = {
   compaction: (botId: string) => `/api/bots/${botId}/compaction`,
   compactionRun: (botId: string) => `/api/bots/${botId}/compaction/run`,
   compactionStatus: (botId: string) => `/api/bots/${botId}/compaction/status`,
-  compactionCandidates: (botId: string) => `/api/bots/${botId}/compaction/candidates`,
   questionTimeout: (botId: string) => `/api/bots/${botId}/question-timeout`,
   providers: (botId: string) => `/api/bots/${botId}/providers`,
   provider: (botId: string, providerId: string) => `/api/bots/${botId}/providers/${providerId}`,

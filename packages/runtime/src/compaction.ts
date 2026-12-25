@@ -46,7 +46,6 @@ export interface CompactionHost {
   botTokens(): number;
   hasUsableModel(): boolean;
   modelWindow(): { contextWindow: number } | null;
-  memory(): { pending: number; candidates: CompactionStatusView["candidates"] };
 }
 
 /** 落盘的记录：比对外视图多一个任务 id，用于重启后核对结算 */
@@ -130,7 +129,6 @@ export class CompactionManager {
     const activeOp = this.activeOperation();
     const active = this.activeView(activeOp);
     const last = [...this.records].reverse().find((op) => op.state !== "running" && op.state !== "awaiting_apply");
-    const memory = this.host.memory();
     let canRun = true;
     let disabledReason: string | undefined;
     if (this.host.isClosing() || !this.host.root() || !this.host.harness()) {
@@ -157,8 +155,6 @@ export class CompactionManager {
       ...(disabledReason ? { disabledReason } : {}),
       ...(active ? { active } : {}),
       ...(last ? { last: viewOf(last) } : {}),
-      pendingMemoryCandidates: memory.pending,
-      candidates: memory.candidates,
     };
   }
 

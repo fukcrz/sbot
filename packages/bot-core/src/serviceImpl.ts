@@ -21,7 +21,6 @@ import type {
   ProviderModelInput,
   ProviderView,
   RoutineView,
-  ResolveMemoryCandidateRequest,
   RunCompactionRequest,
   SaveInheritanceRequest,
   SendMessageRequest,
@@ -141,10 +140,6 @@ export class BotCoreService implements SbotService, CoreHost, TaskHost {
     input: RunCompactionRequest,
   ): Promise<{ operation: CompactionOperationView; merged: boolean; status: CompactionStatusView }> {
     return this.core.requestContextCompaction(botId, { source: "panel", requestId: input.requestId });
-  }
-
-  resolveMemoryCandidate(botId: string, input: ResolveMemoryCandidateRequest): Promise<CompactionStatusView> {
-    return this.core.resolveMemoryCandidate(botId, input);
   }
 
   saveQuestionTimeout(botId: string, input: QuestionTimeout): Promise<QuestionTimeout> {
@@ -301,17 +296,6 @@ export class BotCoreService implements SbotService, CoreHost, TaskHost {
     input: { source: import("@sbot/protocol").CompactionSource; reason?: string; requestId: string },
   ): Promise<{ operation: CompactionOperationView; merged: boolean; status: CompactionStatusView }> {
     return this.core.requestContextCompaction(botId, input);
-  }
-
-  memoryOverview(botId: string) {
-    return this.core.memoryOverview(botId);
-  }
-
-  collectCompactionMemoryCandidates(
-    botId: string,
-    input: Parameters<CoreHost["collectCompactionMemoryCandidates"]>[1],
-  ): Promise<void> {
-    return this.core.collectCompactionMemoryCandidates(botId, input);
   }
 
   buildCompactionRecoveryCard(botId: string): Promise<string> {

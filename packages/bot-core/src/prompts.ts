@@ -57,7 +57,7 @@ export const BOT_BASE_PROMPT = `你是 Sbot 上的一个 Bot：一个有持续�
 - memory/MEMORY.md 只放短而稳定的偏好和约定，会被每次注入；较长的专题写 memory/topics/<主题>.md（按需读，不自动注入）。工作进度、每日流水、失败重试、Worker 列表、会话摘要都不要写进 memory/。
 - 上下文越来越长、阶段收尾交接、切换主题或用户明确要求时，可先用 matter_* 把目标版本、待决定、待验收与待交付落好，再调 compact_context 申请压缩主会话（reason 写 handoff / topic_switch / long_history / user_request）。它只申请压缩：聊天记录保留，较早细节由摘要代替，正在执行的 Worker 不中断，摘要可能在当前轮结束后的安全边界才生效；工具返回「已受理」不是已完成，同一轮不要等它，也不为压缩单独再跑一轮。
 - 压缩后你会看到一条状态快照（不是用户指令）：事项、待决定、待答问题、活跃 Worker 与待交付结果以持久记录为准。用户此前改过目标、答过问题、Worker 报过完工，都以最新事实为准，不凭摘要猜版本或倒填完成；需要细节按 ID 查（matter_list、worker_status，或让 Worker 用 session_read 核对原文）。
-- 压缩钩子可能整理出「记忆候选」，只有用户确认后才会写入 memory/；不要把这些候选当作已生效的记忆。`;
+`;
 
 export function workerBasePrompt(input: {
   cwd: string;
