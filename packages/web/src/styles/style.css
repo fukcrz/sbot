@@ -942,40 +942,30 @@ article.pressing .attachBlock {
   height: 16px;
   color: var(--muted);
 }
-/* 图片：单图按原比例显示并限高；多图图集为统一裁切的缩略图网格 */
+/* 图片：单图按原比例缩小限高；多图为单行方形缩略图，放不下时末尾「+N」 */
 .gallery {
-  --thumb: 140px;
-  --cols: 4;
+  --thumb: 92px;
   --gap: 6px;
   margin-top: 9px;
-  width: min(
-    calc(var(--cols) * var(--thumb) + (var(--cols) - 1) * var(--gap)),
-    100%
-  );
+  width: 100%;
   max-width: 100%;
-}
-.gallery.cols-2 {
-  --cols: 2;
-}
-.gallery.cols-3 {
-  --cols: 3;
-}
-.galleryGrid {
-  display: grid;
-  grid-template-columns: repeat(var(--cols), minmax(0, 1fr));
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
   gap: var(--gap);
+  overflow: hidden;
 }
 .gallery button {
   position: relative;
   display: block;
-  max-width: 100%;
-  border-radius: 12px;
+  flex: none;
+  width: var(--thumb);
+  height: var(--thumb);
+  padding: 0;
+  border-radius: 10px;
   overflow: hidden;
   cursor: zoom-in;
   background: var(--bubble);
-}
-.galleryGrid button {
-  aspect-ratio: 1;
 }
 .gallery img {
   display: block;
@@ -983,7 +973,7 @@ article.pressing .attachBlock {
   height: 100%;
   object-fit: cover;
 }
-/* 超过显示上限：末位缩略图盖住剩余张数 */
+/* 超过单行可放张数：末格缩略图盖「+N」 */
 .galleryMore {
   position: absolute;
   inset: 0;
@@ -992,9 +982,10 @@ article.pressing .attachBlock {
   justify-content: center;
   background: #000000a6;
   color: #fff;
-  font-size: 20px;
+  font-size: 17px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
+  pointer-events: none;
 }
 /* 图集后紧跟文件卡片或媒体时留一档间距，衔接自然 */
 .gallery + .row.file,
@@ -1002,16 +993,21 @@ article.pressing .attachBlock {
   margin-top: 10px;
 }
 .gallery.single {
+  display: block;
   width: fit-content;
+  max-width: min(100%, 260px);
+  overflow: visible;
 }
 .gallery.single button {
-  border-radius: 16px;
+  width: auto;
+  height: auto;
+  border-radius: 12px;
 }
 .gallery.single img {
   width: auto;
   height: auto;
-  max-width: 100%;
-  max-height: min(360px, 40vh);
+  max-width: min(100%, 260px);
+  max-height: min(220px, 32vh);
   object-fit: contain;
 }
 /* 并入前一条图集的消息：留一个零高度节点，消息索引与跳转定位仍可用 */
@@ -1060,8 +1056,19 @@ article.pressing .attachBlock {
   color: var(--muted);
   width: 18px;
   height: 18px;
+  flex: none;
+}
+/* 已发送附件文件名：桌面与移动统一单行省略，不换行 */
+.row.file .fileOpen .grow {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow-wrap: normal;
+  word-break: normal;
 }
 .row.file .fileAction {
+  flex: none;
   width: 22px;
   height: 22px;
   min-height: 22px;
@@ -2635,11 +2642,7 @@ footer {
     min-width: 0;
   }
   .gallery {
-    --thumb: 104px;
-  }
-  /* 窄屏最多三列，缩略图不至于小到认不出 */
-  .gallery.cols-4 {
-    --cols: 3;
+    --thumb: 76px;
   }
   .choice {
     min-height: 40px;

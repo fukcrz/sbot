@@ -81,13 +81,16 @@
   margin-bottom: 7px;
 }
 body[data-images="紧凑"] .gallery {
-  --thumb: 104px;
+  --thumb: 72px;
+}
+body[data-images="紧凑"] .gallery.single img {
+  max-height: min(180px, 26vh);
 }
 body[data-images="大图"] .gallery {
-  --thumb: 180px;
+  --thumb: 112px;
 }
 body[data-images="大图"] .gallery.single img {
-  max-height: min(520px, 56vh);
+  max-height: min(360px, 46vh);
 }
 .noWrap pre {
   white-space: pre;

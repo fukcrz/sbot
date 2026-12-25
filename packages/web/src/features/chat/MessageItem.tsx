@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type MouseEvent,
@@ -14,7 +15,7 @@ import { ImageMenuItems } from "../../components/ImageMenu";
 import type { MessageMenuState } from "./useMessageInteractions";
 import { Markdown } from "./Markdown";
 import { formatDateTime, isTextFileName, plainText } from "../../lib/utils";
-import { ALBUM_MAX_VISIBLE, galleryImagesOf, type AlbumInfo } from "./albums";
+import { galleryImagesOf, type AlbumInfo } from "./albums";
 import type {
   Attachment,
   Bot,
@@ -24,11 +25,58 @@ import type {
   PreviewItem,
 } from "../../types";
 
-/** 缩略图网格的列数：按图片总数定，2–4 列 */
-function albumColumns(count: number): 2 | 3 | 4 {
-  if (count <= 2) return 2;
-  if (count === 3) return 3;
-  return 4;
+/** 单行图集按可用宽度算出一行能放下的缩略图格数（末尾「+N」覆盖在最后一格上），宽度或图片尺寸偏好变化时重算 */
+function useGallerySlots(imageCount: number) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [slots, setSlots] = useState(4);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el || imageCount <= 1) return;
+    const update = () => {
+      const style = getComputedStyle(el);
+      const thumb = parseFloat(style.getPropertyValue("--thumb")) || 92;
+      const gap = parseFloat(style.columnGap) || 0;
+      // 消息 article 是 fit-content 宽度，不能直接读行宽（会随已渲染缩略图数收敛变小）；
+      // 由 #messages 内容宽与 article 的 max-width（百分比相对内容宽）算出可用上限
+      const box = el.closest<HTMLElement>("#messages");
+      const art = el.closest<HTMLElement>("article");
+      let width = el.clientWidth;
+      if (box && art) {
+        const bs = getComputedStyle(box);
+        const inner =
+          box.clientWidth -
+          (parseFloat(bs.paddingLeft) || 0) -
+          (parseFloat(bs.paddingRight) || 0);
+        const mw = getComputedStyle(art).maxWidth;
+        const limit = mw.endsWith("%")
+          ? (inner * parseFloat(mw)) / 100
+          : mw.endsWith("px")
+            ? parseFloat(mw)
+            : inner;
+        width = Math.min(inner, limit);
+      }
+      if (width <= 0) return;
+      // +0.5 抵消子像素舍入，保证换算出的格数真实放得下
+      const fit = Math.max(1, Math.floor((width + gap + 0.5) / (thumb + gap)));
+      setSlots((prev) => (prev === fit ? prev : fit));
+    };
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el.closest<HTMLElement>("#messages") || document.body);
+    // 「图片尺寸」偏好只改 CSS 变量不改行宽，单独监听
+    const mo = new MutationObserver(update);
+    mo.observe(document.body, {
+      attributes: true,
+      attributeFilter: ["data-images"],
+    });
+    window.addEventListener("resize", update);
+    return () => {
+      ro.disconnect();
+      mo.disconnect();
+      window.removeEventListener("resize", update);
+    };
+  }, [imageCount]);
+  return { ref, slots };
 }
 
 function MessageTools({
@@ -313,8 +361,9 @@ function MessageAttachments({
       })),
       index,
     );
-  // 超过显示上限时，末位缩略图盖「+N」（N 含这一张）；点击进查看器后左右切换看全部
-  const visible = Math.min(images.length, ALBUM_MAX_VISIBLE);
+  const { ref: rowRef, slots } = useGallerySlots(images.length);
+  // 单行放得下全部就不出「+N」；放不下时末格缩略图盖「+N」（N 含这一张），点击进查看器看完整画廊
+  const visible = Math.min(images.length, Math.max(1, slots));
   const hidden = images.length - visible + 1;
   return (
     <>
@@ -330,23 +379,29 @@ function MessageAttachments({
           </button>
         </div>
       ) : images.length > 1 ? (
-        <div className={`gallery cols-${albumColumns(visible)}`}>
-          <div className="galleryGrid">
-            {images.slice(0, visible).map((att, index) => (
-              <button
-                key={att.id || index}
-                type="button"
-                data-image-index={index}
-                title={att.name || undefined}
-                onClick={() => open(index)}
-              >
-                <img src={att.url} alt={att.name || `图片 ${index + 1}`} />
-                {index === visible - 1 && hidden > 1 && (
-                  <span className="galleryMore">{`+${hidden}`}</span>
-                )}
-              </button>
-            ))}
-          </div>
+        <div ref={rowRef} className="gallery galleryRow">
+          {images.slice(0, visible).map((att, index) => (
+            <button
+              key={att.id || index}
+              type="button"
+              className="galleryThumb"
+              data-image-index={index}
+              aria-label={
+                index === visible - 1 && hidden > 1
+                  ? `打开完整画廊，共 ${images.length} 张图片`
+                  : undefined
+              }
+              title={att.name || undefined}
+              onClick={() =>
+                open(index === visible - 1 && hidden > 1 ? 0 : index)
+              }
+            >
+              <img src={att.url} alt={att.name || `图片 ${index + 1}`} />
+              {index === visible - 1 && hidden > 1 && (
+                <span className="galleryMore">{`+${hidden}`}</span>
+              )}
+            </button>
+          ))}
         </div>
       ) : null}
       {files.map(({ att, index }) =>
@@ -357,7 +412,7 @@ function MessageAttachments({
             data-file-index={index}
             title={att.path}
           >
-            <span className="fileOpen">
+            <span className="fileOpen" title={att.name || undefined}>
               <Icon name="folder" />
               <span className="grow">{att.name}</span>
             </span>
@@ -382,7 +437,7 @@ function MessageAttachments({
           <div key={att.id || index} className="row file" data-file-index={index}>
             <button
               type="button"
-              className="fileOpen"
+              className="fileOpen" title={att.name || undefined}
               onClick={() =>
                 onOpen(
                   [{ url: att.url!, kind: "video", name: att.name, path: att.path }],
@@ -435,7 +490,7 @@ function MessageAttachments({
           <div key={att.id || index} className="row file" data-file-index={index}>
             <button
               type="button"
-              className="fileOpen"
+              className="fileOpen" title={att.name || undefined}
               onClick={() =>
                 onOpen([{ url: att.url, kind: "pdf", name: att.name }], 0)
               }
@@ -475,7 +530,7 @@ function MessageAttachments({
           <div key={att.id || index} className="row file" data-file-index={index}>
             <button
               type="button"
-              className="fileOpen"
+              className="fileOpen" title={att.name || undefined}
               onClick={() =>
                 onOpen([{ url: att.url!, kind: "text", name: att.name, path: att.path }], 0)
               }
@@ -514,7 +569,7 @@ function MessageAttachments({
         ) : att.url ? (
           <div key={att.id || index} className="row file" data-file-index={index}>
             <a
-              className="fileOpen"
+              className="fileOpen" title={att.name || undefined}
               href={att.url}
               download={att.name}
             >
@@ -549,7 +604,7 @@ function MessageAttachments({
           </div>
         ) : (
           <div key={att.id || index} className="row file" data-file-index={index}>
-            <span className="fileOpen">
+            <span className="fileOpen" title={att.name || undefined}>
               <Icon name="file-text" />
               <span className="grow">{att.name}</span>
             </span>

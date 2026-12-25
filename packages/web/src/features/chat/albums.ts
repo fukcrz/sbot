@@ -1,7 +1,5 @@
 import type { Attachment, MessageView } from "../../types";
 
-/** 图集缩略图最多显示的张数；超出时末位那张盖「+N」 */
-export const ALBUM_MAX_VISIBLE = 8;
 /** 相邻的纯图片消息合并成一个图集的最大间隔（毫秒） */
 export const ALBUM_MERGE_GAP_MS = 5 * 60_000;
 
