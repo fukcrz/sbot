@@ -8,6 +8,7 @@ import type {
   FrpView,
   InheritDraft,
   LoginAction,
+  MessageNoteItem,
   MessageQuote,
   PreviewItem,
   ProviderAuthMethod,
@@ -316,8 +317,19 @@ export interface AppState {
   addBotDirs: (botId: string, dirs: { name: string; path: string }[]) => void;
   removeBotDir: (botId: string, index: number) => void;
   sendMessage: () => Promise<void>;
-  /** 把一个文档的多条批注作为一条用户消息发给 Bot，返回该消息 id */
-  sendDocQuote: (botId: string, docQuote: DocQuote) => Promise<string>;
+  /** 把一个文档的多条批注（可带整体回复文字）作为一条用户消息发给 Bot，返回该消息 id */
+  sendDocQuote: (botId: string, docQuote: DocQuote, text?: string) => Promise<string>;
+  /** 普通消息批注合并发送：批注 + 可选整体回复 + 可选附件一条发出，返回该消息 id */
+  sendMessageNotes: (
+    botId: string,
+    payload: {
+      text: string;
+      notes: MessageNoteItem[];
+      files: File[];
+      dirs: import("../types").DraftDir[];
+      requestId: string;
+    },
+  ) => Promise<string>;
   chooseAnswer: (
     botId: string,
     messageId: string,

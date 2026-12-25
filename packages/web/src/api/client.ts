@@ -520,11 +520,12 @@ export async function importArchive(
 export async function listMessages(
   server: ServerRef,
   botId: string,
-  options: { before?: string; around?: string; limit?: number } = {},
+  options: { before?: string; around?: string; after?: string; limit?: number } = {},
 ): Promise<MessagesPage> {
   const params = new URLSearchParams();
   if (options.before) params.set("before", options.before);
   if (options.around) params.set("around", options.around);
+  if (options.after) params.set("after", options.after);
   if (options.limit) params.set("limit", String(options.limit));
   const query = params.toString();
   return apiFetch(
@@ -604,6 +605,11 @@ const local: ServerRef = { id: "self", local: true };
 /** 直连后端的健康检查：版本号等运行时信息（免鉴权） */
 export async function getHealth(): Promise<HealthResponse> {
   return apiFetch<HealthResponse>(local, Routes.health);
+}
+
+/** 指定后端（本机或远程经代理）的健康检查与能力标识查询 */
+export async function getServerHealth(server: ServerRef): Promise<HealthResponse> {
+  return apiFetch<HealthResponse>(server, Routes.health);
 }
 
 export async function listServers(): Promise<ServerView[]> {

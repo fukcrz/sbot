@@ -7,6 +7,7 @@ import "./styles/usage.css";
 import "./styles/avatar.css";
 import "./styles/selection.css";
 import "./styles/docNotes.css";
+import "./styles/notesReader.css";
 import "./styles/desktop.css";
 import { installViewportFit } from "./lib/viewport";
 import { installZoomLock } from "./lib/zoomLock";

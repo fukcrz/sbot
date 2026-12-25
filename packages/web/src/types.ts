@@ -53,6 +53,7 @@ export type {
   LoginAction,
   MemoryFileView,
   MessageKind,
+  MessageNoteItem,
   MessageQuote,
   MessageRole,
   MessagesPage,

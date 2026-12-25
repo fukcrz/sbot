@@ -1,19 +1,17 @@
 import {
   useCallback,
   useEffect,
-  useId,
   useLayoutEffect,
   useRef,
   useState,
-  type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
   type RefObject,
 } from "react";
+import { createPortal } from "react-dom";
 import { useAppStore } from "../../store/appStore";
 import { Icon } from "../../components/Icon";
 import type { PreviewItem } from "../../types";
 import {
-  COMMENT_MAX_CHARS,
   NOTES_SEND_MAX,
   isTouchLayout,
   useDocNotes,
@@ -21,6 +19,9 @@ import {
   type DocDraft,
   type DocNoteView,
 } from "./docNotes";
+import { NoteEditor } from "../notes/NoteEditor";
+import { QuickNoteEditor } from "../notes/QuickNoteEditor";
+import { clearDialogFit, fitDialogToVisualViewport } from "../notes/noteViewport";
 
 /** 移动端弹层：收起态外露的把手高度，默认高度与上滑后高度占可视高度的比例 */
 const SHEET_PEEK = 64;
@@ -35,71 +36,7 @@ const PANEL_WIDTH = 340;
 /** 键盘弹起时查看器局部高度（clientHeight）低于该值视为极矮，收起非必要区域保证输入区完整可见 */
 const COMPACT_LOCAL_H = 320;
 
-/**
- * 移动端把 <dialog id="viewer"> 精确贴合 visual viewport（top 对齐可视区顶部、底边贴键盘上沿）。
- * 浏览器在键盘弹起时会缩 visualViewport 并平移 offsetTop（不同浏览器平移量不同），且 body 带 zoom，
- * 单纯写 calc(var(--app-top)/var(--scale)) 很容易算错。这里用 getBoundingClientRect 实测偏差线性修正内联 top/height，
- * 不管浏览器平移多少、zoom 是多少都收敛到可视区。
- */
-let dialogSlope: { key: string; top: number; height: number } | null = null;
-
-function calibrateDialog(dialog: HTMLElement) {
-  const zoomKey = getComputedStyle(document.documentElement).getPropertyValue("--scale") || "1";
-  if (dialogSlope && dialogSlope.key === zoomKey) return;
-  const prev = {
-    top: dialog.style.top,
-    height: dialog.style.height,
-    bottom: dialog.style.bottom,
-    margin: dialog.style.margin,
-  };
-  dialog.style.position = "fixed";
-  dialog.style.margin = "0px";
-  dialog.style.bottom = "auto";
-  dialog.style.top = "0px";
-  dialog.style.height = "100px";
-  const r0 = dialog.getBoundingClientRect();
-  dialog.style.top = "100px";
-  dialog.style.height = "200px";
-  const r1 = dialog.getBoundingClientRect();
-  dialog.style.top = prev.top;
-  dialog.style.height = prev.height;
-  dialog.style.bottom = prev.bottom;
-  dialog.style.margin = prev.margin;
-  dialogSlope = {
-    key: zoomKey,
-    top: Math.abs(r1.top - r0.top) > 1 ? (r1.top - r0.top) / 100 : 1,
-    height: Math.abs(r1.height - r0.height) > 1 ? (r1.height - r0.height) / 100 : 1,
-  };
-}
-
-function fitDialogToVisualViewport(dialog: HTMLElement) {
-  calibrateDialog(dialog);
-  const slope = dialogSlope!;
-  dialog.style.position = "fixed";
-  dialog.style.margin = "0px";
-  dialog.style.bottom = "auto";
-  for (let i = 0; i < 2; i++) {
-    const vv = window.visualViewport;
-    const targetH = vv ? vv.height : window.innerHeight;
-    // 目标是 visual viewport 的顶部与高度（vv.offsetTop 是相对布局视口的平移量），而不是布局视口的 0
-    const targetTop = vv ? vv.offsetTop : 0;
-    const r = dialog.getBoundingClientRect();
-    const curTop = parseFloat(dialog.style.top) || 0;
-    const curH = parseFloat(dialog.style.height) || targetH / slope.height;
-    const nextTop = curTop + (targetTop - r.top) / slope.top;
-    const nextH = curH + (targetH - r.height) / slope.height;
-    dialog.style.top = `${Math.round(nextTop * 100) / 100}px`;
-    dialog.style.height = `${Math.round(nextH * 100) / 100}px`;
-  }
-}
-
-function clearDialogFit(dialog: HTMLElement) {
-  dialog.style.top = "";
-  dialog.style.height = "";
-  dialog.style.bottom = "";
-  dialog.style.margin = "";
-}
-
+/** 弹层与键盘贴合的公共实现见 features/notes/noteViewport（文档与消息批注共用） */
 const STATUS_TEXT: Record<string, string> = {
   draft: "草稿",
   sending: "正在发送",
@@ -111,96 +48,7 @@ const STATUS_TEXT: Record<string, string> = {
 const statusOf = (note: DocNoteView) =>
   note.missing ? "原文已变化" : STATUS_TEXT[note.replied ? "replied" : note.status] ?? "";
 
-/** 桌面 Enter 提交、Shift+Enter 换行；移动端 Enter 只换行，提交走按钮 */
-function submitOnEnter(e: ReactKeyboardEvent<HTMLTextAreaElement>, submit: () => void) {
-  if (isTouchLayout()) return;
-  if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-    e.preventDefault();
-    submit();
-  }
-}
-
-function NoteEditor({
-  excerpt,
-  value,
-  autoFocus,
-  submitLabel,
-  onChange,
-  onSubmit,
-  onCancel,
-}: {
-  excerpt: string;
-  value: string;
-  autoFocus?: boolean;
-  submitLabel: string;
-  onChange: (value: string) => void;
-  onSubmit: (latest: string) => void;
-  onCancel: () => void;
-}) {
-  const ref = useRef<HTMLTextAreaElement>(null);
-  const id = useId();
-  useEffect(() => {
-    if (autoFocus) ref.current?.focus();
-  }, [autoFocus]);
-  // 整篇意见没有原文，评论必填；带原文的允许只选不评
-  const required = !excerpt;
-  const canSubmit = !required || !!value.trim();
-  return (
-    <div className="docNoteEditor">
-      {excerpt ? (
-        <div className="quote docNoteExcerpt">
-          <span className="quoteWho">原文</span>
-          <span className="quoteText">{excerpt}</span>
-        </div>
-      ) : (
-        <div className="docNoteWhole">整篇</div>
-      )}
-      <div className="docNoteField">
-        <label className="docNoteLabel" htmlFor={id}>
-          意见
-        </label>
-        <textarea
-          ref={ref}
-          id={id}
-          rows={2}
-          required={required}
-          placeholder="写下你的意见或问题"
-          maxLength={COMMENT_MAX_CHARS}
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
-          onKeyDown={(e) => submitOnEnter(e, () => onSubmit(ref.current?.value ?? value))}
-        />
-      </div>
-      <div className="docNoteActions">
-        <button
-          type="button"
-          className="secondary"
-          onPointerDown={(e) => e.preventDefault()}
-          onClick={() => {
-            // 先读输入框最新文字再收起键盘（避免组合输入最后一字还没进 state）与点击落空
-            ref.current?.blur();
-            onCancel();
-          }}
-        >
-          取消
-        </button>
-        <button
-          type="button"
-          className="primary"
-          disabled={!canSubmit}
-          onPointerDown={(e) => e.preventDefault()}
-          onClick={() => {
-            const latest = ref.current?.value ?? value;
-            ref.current?.blur();
-            onSubmit(latest);
-          }}
-        >
-          {submitLabel}
-        </button>
-      </div>
-    </div>
-  );
-}
+/** 小编辑器、Enter 提交与上限常量见 features/notes（文档与消息批注共用） */
 
 function NoteItem({
   note,
@@ -366,6 +214,13 @@ export function DocNotesPanel({
   const setSheet = useDocNotes((s) => s.setSheet);
   const sendDocQuote = useAppStore((s) => s.sendDocQuote);
   const showToast = useAppStore((s) => s.showToast);
+  const quick = useDocNotes((s) => s.quick);
+  const reply = useDocNotes((s) => s.reply[docKey] ?? "");
+  const setReply = useDocNotes((s) => s.setReply);
+  const setQuickComment = useDocNotes((s) => s.setQuickComment);
+  const cancelQuick = useDocNotes((s) => s.cancelQuick);
+  const addQuickNote = useDocNotes((s) => s.addQuickNote);
+  const [dialogEl, setDialogEl] = useState<HTMLElement | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const sheetRef = useRef<HTMLElement>(null);
   const drag = useRef<{ y: number; moved: boolean; prevClientY?: number } | null>(null);
@@ -377,11 +232,29 @@ export function DocNotesPanel({
   useEffect(() => {
     const onResize = () => setTouch(isTouchLayout());
     window.addEventListener("resize", onResize);
+    setDialogEl(document.getElementById("viewer"));
     return () => {
       window.removeEventListener("resize", onResize);
       if (typingTimer.current) clearTimeout(typingTimer.current);
     };
   }, []);
+
+  // 轻量编辑器打开时 Esc 只收编辑器；不往下触发面板或关闭查看器
+  const quickHere = quick && quick.key === docKey ? quick : null;
+  useEffect(() => {
+    if (!quickHere) return;
+    const onKeyDown = (e: globalThis.KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      if (document.querySelector("#dialog[open], #settingsModal[open], .docSelectMenu:popover-open")) return;
+      e.stopPropagation();
+      e.preventDefault();
+      const active = document.activeElement;
+      if (active instanceof HTMLElement && active.closest(".noteQuick")) active.blur();
+      useDocNotes.getState().cancelQuick();
+    };
+    document.addEventListener("keydown", onKeyDown, true);
+    return () => document.removeEventListener("keydown", onKeyDown, true);
+  }, [quickHere]);
 
   // 把弹层与查看器贴到 visual viewport：直接读写 DOM 样式（打字与键盘动画期间不走 React 重渲染，光标与草稿不受影响）
   const layoutArgs = useRef({ panelOpen, touch, typing, sheet });
@@ -568,24 +441,43 @@ export function DocNotesPanel({
         return;
       }
       const ids = list.map((note) => note.id);
+      const text = (useDocNotes.getState().reply[docKey] ?? "").trim();
       setStatus(docKey, ids, "sending");
       try {
-        const messageId = await sendDocQuote(botId, {
-          path: item.path || "",
-          name: item.name || "文档",
-          items: list.map((note) => ({ excerpt: note.excerpt, comment: note.comment })),
-        });
+        const messageId = await sendDocQuote(
+          botId,
+          {
+            path: item.path || "",
+            name: item.name || "文档",
+            items: list.map((note) => ({ excerpt: note.excerpt, comment: note.comment })),
+          },
+          text || undefined,
+        );
         setStatus(docKey, ids, "sent", messageId);
+        if ((useDocNotes.getState().reply[docKey] ?? "").trim() === text) setReply(docKey, "");
         showToast("已发送");
       } catch {
         setStatus(docKey, ids, "failed");
         showToast("发送失败");
       }
     },
-    [botId, docKey, item, sendDocQuote, setStatus, showToast],
+    [botId, docKey, item, sendDocQuote, setStatus, setReply, showToast],
   );
 
-  if (!panelOpen) return null;
+  const quickOverlay = quickHere ? (
+    <QuickNoteEditor
+      excerpt={quickHere.draft.excerpt}
+      value={quickHere.comment}
+      onChange={setQuickComment}
+      onSubmit={(latest) => addQuickNote(docKey, quickHere.draft, latest.trim())}
+      onCancel={cancelQuick}
+      dialog={dialogEl}
+      touch={touch}
+      anchor={quickHere.anchor}
+    />
+  ) : null;
+
+  if (!panelOpen) return quickOverlay;
 
   const draftNotes = notes.filter((note) => note.status === "draft");
   const sending = notes.some((note) => note.status === "sending");
@@ -722,6 +614,14 @@ export function DocNotesPanel({
       )}
       {(!typing || draftNotes.length > 0) && (
       <div className="docNotesFoot">
+        <textarea
+          className="docNotesReply"
+          rows={1}
+          aria-label="整体回复"
+          placeholder="整体回复"
+          value={reply}
+          onChange={(e) => setReply(docKey, e.target.value)}
+        />
         <button
           type="button"
           className="primary full"

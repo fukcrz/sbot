@@ -8,22 +8,14 @@ import { useRef } from "react";
 import { currentBot, useAppStore } from "../../store/appStore";
 import { plainText, uid } from "../../lib/utils";
 import type { MessageView, PreviewItem } from "../../types";
+import {
+  COMMENT_MAX_CHARS,
+  EXCERPT_MAX_CHARS,
+  NOTES_SEND_MAX,
+  isTouchLayout,
+} from "../notes/noteShared";
 
-/** 单条原文上限（字符），超出截断并提示；与后端 normalizeDocQuote 的上限一致 */
-export const EXCERPT_MAX_CHARS = 2000;
-/** 单条评论上限（字符），输入框直接限长，避免服务端截断丢内容；与后端一致 */
-export const COMMENT_MAX_CHARS = 4000;
-/** 一次合并发送的条数上限；超出不发送并提示；与后端一致 */
-export const NOTES_SEND_MAX = 50;
-
-/** 移动端布局：窄屏或触屏粗指针（与聊天输入框的移动端判定一致） */
-export function isTouchLayout(): boolean {
-  if (typeof window === "undefined") return false;
-  return (
-    window.innerWidth <= 720 ||
-    window.matchMedia("(hover: none) and (pointer: coarse)").matches
-  );
-}
+export { COMMENT_MAX_CHARS, EXCERPT_MAX_CHARS, NOTES_SEND_MAX, isTouchLayout };
 
 export type DocNoteStatus = "draft" | "sending" | "sent" | "failed";
 
@@ -59,11 +51,24 @@ export interface DocNoteView extends DocNote {
 
 export type DocSheet = "half" | "full";
 
+/** 选文后弹出的轻量批注草稿（尚未加入列表）：完成后立即收掉编辑器与键盘，不打开列表 */
+export interface DocQuick {
+  key: string;
+  draft: DocDraft;
+  comment: string;
+  /** 桌面贴选区摆放用的客户区矩形；触屏不用 */
+  anchor?: { left: number; right: number; top: number; bottom: number };
+}
+
 interface DocNotesState {
   notes: Record<string, DocNote[]>;
   panelOpen: boolean;
   /** 正在写的新批注（尚未加入列表，不留高亮） */
   pending: { key: string; draft: DocDraft; comment: string; focus?: boolean } | null;
+  /** 选文后进入的轻量编辑器：独立于列表面板，完成即收、键盘即收 */
+  quick: DocQuick | null;
+  /** 每个文档的「整体回复」文字（随批注合并发送，退出查看器保留） */
+  reply: Record<string, string>;
   /** 暂存的新批注：去编辑已有草稿时先把没写完的新批注收起来，编辑完恢复，不丢草稿 */
   stashedPending: { key: string; draft: DocDraft; comment: string } | null;
   /** 正在编辑的草稿 */
@@ -82,6 +87,13 @@ interface DocNotesState {
 
   openPanel: (key: string, draft?: DocDraft) => void;
   closePanel: () => void;
+  /** 选文后打开轻量批注编辑器（不打开列表面板） */
+  openQuick: (key: string, draft: DocDraft, anchor?: DocQuick["anchor"]) => void;
+  setQuickComment: (comment: string) => void;
+  cancelQuick: () => void;
+  /** 轻量编辑器点「完成」：加入草稿列表并收起编辑器，列表保持原来的开关状态 */
+  addQuickNote: (key: string, draft: DocDraft, comment: string) => void;
+  setReply: (key: string, text: string) => void;
   setPendingComment: (comment: string) => void;
   cancelPending: () => void;
   addNote: (key: string, draft: DocDraft, comment: string) => void;
@@ -113,6 +125,8 @@ export const useDocNotes = create<DocNotesState>()(
     notes: {},
     panelOpen: false,
     pending: null,
+    quick: null,
+    reply: {},
     stashedPending: null,
     editing: null,
     activeId: null,
@@ -127,6 +141,8 @@ export const useDocNotes = create<DocNotesState>()(
         s.panelOpen = true;
         s.editing = null;
         s.stashedPending = null;
+        // 主动打开管理面板时收起轻量编辑器（不同时占屏）
+        s.quick = null;
         if (!draft) {
           s.pending = null;
           return;
@@ -147,6 +163,46 @@ export const useDocNotes = create<DocNotesState>()(
         s.pending = null;
         s.stashedPending = null;
         s.editing = null;
+      }),
+    openQuick: (key, draft, anchor) =>
+      set((s) => {
+        // 轻量编辑器独立出现：收起管理面板（若开着），不新建列表
+        s.panelOpen = false;
+        s.editing = null;
+        s.stashedPending = null;
+        s.pending = null;
+        const prev =
+          s.quick &&
+          s.quick.key === key &&
+          s.quick.draft.offset === draft.offset &&
+          s.quick.draft.excerpt === draft.excerpt
+            ? s.quick.comment
+            : "";
+        s.quick = { key, draft, comment: prev, ...(anchor ? { anchor } : {}) };
+      }),
+    setQuickComment: (comment) =>
+      set((s) => {
+        if (s.quick) s.quick.comment = comment;
+      }),
+    cancelQuick: () =>
+      set((s) => {
+        s.quick = null;
+      }),
+    addQuickNote: (key, draft, comment) =>
+      set((s) => {
+        const note: DocNote = { id: uid(), ...draft, comment, status: "draft" };
+        const list = s.notes[key] ?? [];
+        const at = list.findIndex((item) => item.offset > note.offset);
+        if (at < 0) list.push(note);
+        else list.splice(at, 0, note);
+        s.notes[key] = list;
+        s.quick = null;
+        s.activeId = note.id;
+      }),
+    setReply: (key, text) =>
+      set((s) => {
+        if (s.reply[key] === text) return;
+        s.reply[key] = text;
       }),
     setPendingComment: (comment) =>
       set((s) => {
@@ -245,6 +301,7 @@ export const useDocNotes = create<DocNotesState>()(
     enterDoc: (key) =>
       set((s) => {
         if (s.pending && s.pending.key !== key) s.pending = null;
+        if (s.quick && s.quick.key !== key) s.quick = null;
         if (s.editing && s.editing.key !== key) s.editing = null;
       if (s.stashedPending && s.stashedPending.key !== key) s.stashedPending = null;
         s.activeId = null;

@@ -7,8 +7,7 @@ import type { ImageTarget } from "../../types";
 import { ViewerStage } from "./ViewerStage";
 import { ViewerTools } from "./ViewerTools";
 import { useViewerGestures } from "./useViewerGestures";
-import { docKey, isTouchLayout, useDocNotes } from "./docNotes";
-import { WHOLE_DOC } from "./DocNotesPanel";
+import { docKey, useDocNotes } from "./docNotes";
 import { TodoViewerButton } from "../todos/TodoViewerButton";
 
 export function Viewer() {
@@ -88,8 +87,9 @@ function ViewerDialog() {
     return () => {
       videoRef.current?.pause();
       audioRef.current?.pause();
-      // 关闭查看器时收起批注面板（草稿保留在内存里）
+      // 关闭查看器时收起批注面板与轻量编辑器（草稿保留在内存里）
       useDocNotes.getState().closePanel();
+      useDocNotes.getState().cancelQuick();
     };
   }, []);
 
@@ -148,10 +148,10 @@ function ViewerDialog() {
             aria-label="批注"
             aria-expanded={panelOpen}
             onClick={() => {
+              // 顶栏「批注」只负责展开/收起管理列表（用户主动查看）：不自动聚焦输入、不弹键盘
               const notes = useDocNotes.getState();
               if (notes.panelOpen) notes.closePanel();
-              // 桌面直接写整篇意见；触屏先出列表，避免一打开就弹键盘
-              else notes.openPanel(noteKey, isTouchLayout() ? undefined : WHOLE_DOC);
+              else notes.openPanel(noteKey);
             }}
           >
             <Icon name="pencil" />

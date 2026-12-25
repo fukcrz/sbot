@@ -1,0 +1,375 @@
+/* 普通消息批注：独立阅读页 (#notesReader)、轻量编辑器浮层、气泡批注卡片与整体回复输入 */
+
+/* 轻量批注编辑器：fixed 浮层，不占文档/消息流；触屏贴键盘上沿并限高内滚 */
+.noteQuick {
+  position: absolute;
+  z-index: 8;
+  width: min(420px, calc(100% - 16px));
+  max-height: 70%;
+  padding: 10px 12px;
+  border: 1px solid var(--stroke);
+  border-radius: 14px;
+  background: var(--card);
+  color: var(--ink);
+  box-shadow: 0 12px 38px #0007;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.noteQuick.touch {
+  left: 10px;
+  right: 10px;
+  width: auto;
+  bottom: max(10px, env(safe-area-inset-bottom));
+  max-height: 46%;
+}
+.noteQuick .docNoteEditor .quote.docNoteExcerpt {
+  color: var(--muted);
+}
+#viewer .noteQuick.docQuickNote {
+  color: var(--ink);
+}
+
+/* 独立阅读页：全屏弹层，内部只有只读消息流与按需出现的编辑器/管理面板 */
+#notesReader[open] {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  width: 100vw;
+  max-width: 100vw;
+  height: 100dvh;
+  max-height: none;
+  margin: 0;
+  border-radius: 0;
+  background: var(--base);
+  color: var(--ink);
+  overflow: hidden;
+}
+.notesHeader {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 56px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--line);
+  background: color-mix(in srgb, var(--panel) 92%, transparent);
+  backdrop-filter: blur(12px);
+  z-index: 3;
+}
+.notesHeader .ib {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  flex: none;
+}
+.notesHeader .ib:disabled {
+  opacity: 0.35;
+}
+.notesTitle {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 15px;
+  font-weight: 600;
+}
+#notesReader .notesNoteBtn {
+  position: relative;
+}
+#notesReader .notesNoteBtn[aria-expanded="true"] {
+  background: var(--hover);
+}
+#notesReader .docNoteBadge {
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #181521;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 17px;
+  text-align: center;
+}
+
+.notesStage {
+  position: relative;
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  -webkit-overflow-scrolling: touch;
+}
+.notesState {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 48px 16px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.notesMore {
+  padding: 8px 0;
+  color: var(--muted);
+  font-size: 12px;
+  text-align: center;
+}
+.notesStream {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: min(760px, calc(100% - 24px));
+  margin: 0 auto;
+  padding: 16px 12px 110px;
+}
+.notesMsg {
+  position: relative;
+  align-self: flex-start;
+  max-width: 88%;
+  padding: 10px 14px;
+  border-radius: 16px;
+  background: var(--bubble);
+  color: var(--ink);
+  font-size: 14px;
+  line-height: 1.55;
+}
+.notesMsg.out {
+  align-self: flex-end;
+  margin-left: auto;
+  background: var(--ink);
+  color: var(--side);
+}
+.notesMsg .noteTextBody {
+  user-select: text;
+  -webkit-user-select: text;
+  -webkit-touch-callout: default;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  min-width: 0;
+}
+.notesMsg .noteTextBody .md {
+  white-space: normal;
+}
+.notesMsg .noteTextBody .md > :first-child {
+  margin-top: 0;
+}
+.notesMsg .noteTextBody .md > :last-child {
+  margin-bottom: 0;
+}
+/* 已批注标记：贴在气泡左缘的非侵入色条，点它主动查看批注列表 */
+.notesMark {
+  position: absolute;
+  left: -10px;
+  top: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 5px;
+  height: 22px;
+  padding: 0 2px;
+  border-radius: 4px;
+  background: var(--accent);
+  color: #181521;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+  touch-action: manipulation;
+}
+.notesMsg.out .notesMark {
+  background: color-mix(in srgb, var(--side) 55%, transparent);
+  color: var(--ink);
+}
+.notesMsg[data-flash] {
+  animation: notesFlash 1.6s cubic-bezier(0.22, 0.61, 0.36, 1);
+}
+@keyframes notesFlash {
+  0%,
+  35% {
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 75%, transparent);
+  }
+  100% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 0%, transparent);
+  }
+}
+
+/* 阅读页里的选文操作条：贴在底部安全区上方（不依赖文档弹层的 --doc-sheet） */
+.docSelectBar.notesSelectBar {
+  bottom: max(16px, env(safe-area-inset-bottom) + 10px);
+}
+
+/* 管理面板复用文档批注面板的视觉；桌面贴右、触屏底部弹层 */
+#notesReader .docNotes {
+  top: 56px;
+  z-index: 6;
+}
+#notesReader .docNotes.sheet {
+  top: auto;
+  height: 46%;
+  max-height: 46%;
+}
+#notesReader .docNotesList {
+  padding-bottom: 6px;
+}
+#notesReader .docNotesInput {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.docNotesReply {
+  width: 100%;
+  min-height: 38px;
+  max-height: 96px;
+  padding: 7px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--card);
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 1.5;
+  resize: none;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.docNotesReply::placeholder {
+  color: var(--muted);
+}
+.notesFiles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.notesFile {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  padding: 3px 4px 3px 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--card);
+  font-size: 12px;
+}
+.notesFileName {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 180px;
+}
+.notesFile .ib {
+  width: 22px;
+  height: 22px;
+  min-height: 22px;
+  border-radius: 6px;
+}
+.notesAttachBtn {
+  min-height: 36px;
+  justify-content: flex-start;
+  padding: 4px 10px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.notesAttachBtn svg {
+  width: 15px;
+  height: 15px;
+}
+
+/* 消息气泡里的普通消息批注卡片：每条显示来源作者、原文摘要与意见，点击跳来源消息 */
+.msgNotes {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 6px;
+  min-width: 0;
+}
+.msgNote {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: color-mix(in srgb, currentColor 8%, transparent);
+  color: inherit;
+  font-size: 12px;
+  line-height: 1.45;
+  text-align: left;
+  white-space: normal;
+  min-width: 0;
+  touch-action: manipulation;
+  transition: background 0.15s ease;
+}
+@media (hover: hover) and (pointer: fine) {
+  .msgNote.clickable:hover {
+    background: color-mix(in srgb, currentColor 13%, transparent);
+  }
+}
+.msgNote.clickable:active {
+  background: color-mix(in srgb, currentColor 16%, transparent);
+}
+.msgNote.clickable:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.msgNoteWho {
+  font-size: 11px;
+  opacity: 0.62;
+}
+.msgNoteExcerpt {
+  opacity: 0.72;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.msgNoteComment {
+  font-size: 13px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* 移动端：输入框字号 ≥16px 防 iOS 自动缩放；按钮与列表项热区放大 */
+@media (max-width: 720px) {
+  /* 软键盘弹起时阅读页跟随可视视口（与 #viewer 同口径），轻量编辑器才贴键盘上沿、上半屏留上下文 */
+  #notesReader[open] {
+    inset: calc(var(--app-top, 0px) / var(--scale, 1)) 0 auto;
+    height: calc(var(--app-height, 100dvh) / var(--scale, 1));
+    margin: 0;
+  }
+  .docNotesReply {
+    font-size: 16px;
+    min-height: 42px;
+  }
+  .notesAttachBtn {
+    min-height: 44px;
+    font-size: 14px;
+  }
+  #notesReader .docNotesHead .ib {
+    width: 36px;
+    height: 36px;
+    min-height: 36px;
+  }
+  .notesStream {
+    width: calc(100% - 16px);
+    padding: 12px 8px 120px;
+  }
+  .notesMsg {
+    max-width: 92%;
+    font-size: 15px;
+  }
+  .notesMark {
+    min-width: 7px;
+    height: 26px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .notesMsg[data-flash] {
+    animation: none;
+  }
+}

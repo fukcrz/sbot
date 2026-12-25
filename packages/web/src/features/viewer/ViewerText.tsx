@@ -71,6 +71,10 @@ export function ViewerText({ item, botId }: { item: PreviewItem; botId: string }
   const [touch, setTouch] = useState(() => isTouchLayout());
   // 文本节点在包 mark 后会拆分：只在当前 DOM 上建一次索引并缓存，选区变化时复用
   const indexRef = useRef<{ body: HTMLElement; index: DocIndex } | null>(null);
+  // 选文时记下原文所在块元素与它在舞台可视区里的位置：键盘弹起期间让它留在上方可见，收起后回到原位
+  const anchorRef = useRef<{ el: HTMLElement; topInStage: number; dialogH: number } | null>(null);
+  const quickKey = useDocNotes((s) => (s.quick && s.quick.key === key ? s.quick.key : null));
+  const quickOpen = !!quickKey;
 
   useEffect(() => {
     const onResize = () => setTouch(isTouchLayout());
@@ -213,15 +217,102 @@ export function ViewerText({ item, botId }: { item: PreviewItem; botId: string }
   }, [docTick]);
 
   const startNote = useCallback(
-    (draft: DocDraft) => {
+    (draft: DocDraft, anchor?: Picked["anchor"]) => {
+      // 聚焦前记录原文块在舞台里的可视位置：完成后按它回到原位
+      const stage = stageRef.current;
+      const selection = window.getSelection();
+      const range = selection && selection.rangeCount > 0 ? selection.getRangeAt(0) : null;
+      const node = range
+        ? range.startContainer.nodeType === 3
+          ? range.startContainer.parentElement
+          : (range.startContainer as HTMLElement)
+        : null;
+      const block = node?.closest<HTMLElement>("p, pre, li, h1, h2, h3, h4, h5, h6, blockquote, td, th, dt, dd") ?? node;
+      if (stage && block && stage.contains(block)) {
+        anchorRef.current = {
+          el: block,
+          topInStage: block.getBoundingClientRect().top - stage.getBoundingClientRect().top,
+          dialogH: stage.closest<HTMLElement>("dialog")?.clientHeight ?? 0,
+        };
+      } else {
+        anchorRef.current = null;
+      }
       setPicked(null);
       window.getSelection()?.removeAllRanges();
-      // 同步渲染出输入框再聚焦：触屏上只有用户手势内的聚焦才会弹键盘
-      flushSync(() => useDocNotes.getState().openPanel(key, draft));
-      document.querySelector<HTMLTextAreaElement>(".docNotesInput textarea")?.focus();
+      // 同步渲染出轻量编辑器再聚焦：触屏上只有用户手势内的聚焦才会弹键盘；不打开列表面板
+      flushSync(() => useDocNotes.getState().openQuick(key, draft, anchor));
+      document.querySelector<HTMLTextAreaElement>("#viewer .noteQuick textarea")?.focus({ preventScroll: true });
     },
     [key],
   );
+
+  // 键盘弹起期间把原文块留在可视区上半（不被编辑器/键盘遮住）；收起后回到选文前的位置
+  useEffect(() => {
+    const stage = stageRef.current;
+    const anchor = anchorRef.current;
+    if (!stage || !touch) return;
+    const fit = () => {
+      const el = anchor?.el;
+      if (!el || !el.isConnected) return;
+      const stageRect = stage.getBoundingClientRect();
+      const top = el.getBoundingClientRect().top - stageRect.top;
+      if (top > stage.clientHeight * 0.42) stage.scrollTop += top - stage.clientHeight * 0.25;
+      else if (top < 0) stage.scrollTop += top - 8;
+    };
+    let raf = 0;
+    const schedule = () => {
+      if (raf) return;
+      raf = requestAnimationFrame(() => {
+        raf = 0;
+        fit();
+      });
+    };
+    if (quickOpen) {
+      const vv = window.visualViewport;
+      vv?.addEventListener("resize", schedule);
+      vv?.addEventListener("scroll", schedule);
+      window.addEventListener("resize", schedule);
+      schedule();
+      return () => {
+        if (raf) cancelAnimationFrame(raf);
+        vv?.removeEventListener("resize", schedule);
+        vv?.removeEventListener("scroll", schedule);
+        window.removeEventListener("resize", schedule);
+      };
+    }
+    // 刚收起：等键盘收回、弹层高度回到原值后把原文块放回选文前的可视位置
+    const snap = anchorRef.current;
+    anchorRef.current = null;
+    if (!snap || !snap.el.isConnected) return;
+    const dialog = stage.closest<HTMLElement>("dialog");
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const finish = () => {
+      if (cancelled) return;
+      const el = snap.el;
+      if (!el.isConnected) return;
+      const topNow = el.getBoundingClientRect().top - stage.getBoundingClientRect().top;
+      const delta = topNow - snap.topInStage;
+      if (Math.abs(delta) > 1) stage.scrollTop += delta;
+    };
+    const check = () => {
+      if (cancelled) return;
+      const h = dialog?.clientHeight ?? 0;
+      if (!dialog || Math.abs(h - snap.dialogH) <= 2) {
+        cancelAnimationFrame(raf);
+        finish();
+        return;
+      }
+      raf = requestAnimationFrame(check);
+    };
+    timer = setTimeout(finish, 600);
+    raf = requestAnimationFrame(check);
+    return () => {
+      cancelled = true;
+      if (timer) clearTimeout(timer);
+      cancelAnimationFrame(raf);
+    };
+  }, [quickOpen, touch]);
 
   // 点高亮 → 面板定位到该条；刚拖选完（选区还留着）时不把这次抬手当作点高亮
   const onBodyClick = useCallback((e: React.MouseEvent<HTMLDivElement>) => {
@@ -284,7 +375,7 @@ export function ViewerText({ item, botId }: { item: PreviewItem; botId: string }
                   type="button"
                   onPointerDown={(e) => e.preventDefault()}
                   onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => startNote(picked)}
+                  onClick={() => startNote(picked, picked.anchor)}
                 >
                   <Icon name="pencil" />
                   <span>批注</span>

@@ -1,4 +1,4 @@
-import type { Attachment, AttachmentInput, DocQuote, MessageQuote, MessageView } from "@sbot/protocol";
+import type { Attachment, AttachmentInput, DocQuote, MessageNoteItem, MessageQuote, MessageView } from "@sbot/protocol";
 import type { Bot, DraftDir, Server } from "../types";
 import type { StoreGet, StoreSet } from "./types";
 import {
@@ -50,7 +50,7 @@ function keepStreaming(bot: Bot, items: MessageView[]): MessageView[] {
   return bot.messages.filter((m) => m.streaming && !items.some((item) => item.id === m.id));
 }
 
-async function buildAttachments(
+export async function buildAttachments(
   server: Server,
   botId: string,
   files: File[],
@@ -265,13 +265,13 @@ export function createChatActions(set: StoreSet, get: StoreGet) {
     }
   };
 
-  /** 文档批注：一条消息只带 docQuote（正文为空、不带引用回复），发送成功后本地先插入这条消息 */
-  const sendDocQuote = async (botId: string, docQuote: DocQuote): Promise<string> => {
+  /** 文档批注：一条消息只带 docQuote 与可选的整体回复（text），发送成功后本地先插入这条消息 */
+  const sendDocQuote = async (botId: string, docQuote: DocQuote, text = ""): Promise<string> => {
     const located = locateBot(get(), botId);
     if (!located) throw new Error("Bot 不存在");
     const { server, serverId } = located;
     const response = await api.sendMessage(serverRef(server), botId, {
-      text: "",
+      text,
       docQuote,
       requestId: uid(),
     });
@@ -280,8 +280,62 @@ export function createChatActions(set: StoreSet, get: StoreGet) {
       time: new Date().toISOString(),
       role: "user",
       kind: "message",
-      text: "",
+      text,
       docQuote,
+    };
+    set((s) => {
+      const b = findBot(s, serverId, botId);
+      if (b && b.messagesLoaded && !b.hasNewer) {
+        upsertMessage(b, message);
+        updateLastMessage(b, message);
+      }
+    });
+    if (findBot(get(), serverId, botId)?.hasNewer) {
+      void fetchLatest(server, serverId, botId).catch(() => {});
+    } else {
+      void mergeLatest(serverId, botId);
+    }
+    return response.messageId;
+  };
+
+  /**
+   * 普通消息批注合并发送：批注（可跨多条消息）+ 可选整体回复 + 可选附件合成一条消息。
+   * 独立于主输入框草稿（不清 bot.draft / draftQuote / draftFiles），发送成功后本地先插入这条消息。
+   */
+  const sendMessageNotes = async (
+    botId: string,
+    payload: {
+      text: string;
+      notes: MessageNoteItem[];
+      files: File[];
+      dirs: DraftDir[];
+      requestId: string;
+    },
+  ): Promise<string> => {
+    const located = locateBot(get(), botId);
+    if (!located) throw new Error("Bot 不存在");
+    const { server, serverId } = located;
+    const { inputs, optimistic } = await buildAttachments(
+      server,
+      botId,
+      payload.files,
+      payload.dirs,
+      get().settings.copyFiles,
+    );
+    const response = await api.sendMessage(serverRef(server), botId, {
+      text: payload.text,
+      attachments: inputs.length ? inputs : undefined,
+      messageNotes: payload.notes,
+      requestId: payload.requestId,
+    });
+    const message: MessageView = {
+      id: response.messageId,
+      time: new Date().toISOString(),
+      role: "user",
+      kind: "message",
+      text: payload.text,
+      messageNotes: payload.notes,
+      ...(optimistic.length ? { attachments: optimistic } : {}),
     };
     set((s) => {
       const b = findBot(s, serverId, botId);
@@ -300,6 +354,7 @@ export function createChatActions(set: StoreSet, get: StoreGet) {
 
   return {
     sendDocQuote,
+    sendMessageNotes,
 
     setBotDraft: (botId: string, draft: string) =>
       set((s) => {
