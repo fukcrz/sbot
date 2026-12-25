@@ -100,16 +100,22 @@ function AttachmentTray({
   const removeBotDir = useAppStore((s) => s.removeBotDir);
   const draftFiles = bot?.draftFiles || [];
   const draftDirs = bot?.draftDirs || [];
+  // 仅展示分区：图片在上行、普通文件与目录在下行；发送与预览/移除仍用 draftFiles 原索引
+  const imageItems: { item: (typeof draftFiles)[number]; index: number }[] = [];
+  const fileItems: { item: (typeof draftFiles)[number]; index: number }[] = [];
+  draftFiles.forEach((item, index) => {
+    if (fileKind(item.file) === "image") imageItems.push({ item, index });
+    else fileItems.push({ item, index });
+  });
   return (
     <div
       id="attachmentTray"
       hidden={!draftFiles.length && !draftDirs.length}
     >
-      {bot &&
-        draftFiles.map((item, i) => {
-          const f = item.file;
-          const kind = fileKind(f);
-          if (kind === "image") {
+      {bot && imageItems.length > 0 && (
+        <div className="draftRow draftImageRow">
+          {imageItems.map(({ item, index: i }) => {
+            const f = item.file;
             return (
               <span className="draftImage" key={item.id}>
                 <button
@@ -131,58 +137,66 @@ function AttachmentTray({
                 </button>
               </span>
             );
-          }
-          const thumb = attachmentThumb(f, kind);
-          const body = (
-            <>
-              {thumb}
-              <span className="attachmentName">{f.name}</span>
-              <small className="attachmentSize">{formatFileSize(f.size)}</small>
-            </>
-          );
-          return (
-            <span className="attachmentChip" key={item.id}>
-              {kind ? (
+          })}
+        </div>
+      )}
+      {bot && (fileItems.length > 0 || draftDirs.length > 0) && (
+        <div className="draftRow draftFileRow">
+          {fileItems.map(({ item, index: i }) => {
+            const f = item.file;
+            const kind = fileKind(f);
+            const thumb = attachmentThumb(f, kind);
+            const body = (
+              <>
+                {thumb}
+                <span className="attachmentName">{f.name}</span>
+                <small className="attachmentSize">{formatFileSize(f.size)}</small>
+              </>
+            );
+            return (
+              <span className="attachmentChip" key={item.id}>
+                {kind ? (
+                  <button
+                    type="button"
+                    className="attachmentOpen"
+                    title={f.name}
+                    onClick={() => onOpen(i)}
+                  >
+                    {body}
+                  </button>
+                ) : (
+                  <span className="attachmentOpen" title={f.name}>
+                    {body}
+                  </span>
+                )}
                 <button
                   type="button"
-                  className="attachmentOpen"
-                  title={f.name}
-                  onClick={() => onOpen(i)}
+                  data-remove-attachment
+                  onClick={() => removeBotFile(bot.id, i)}
                 >
-                  {body}
+                  <Icon name="x" />
                 </button>
-              ) : (
-                <span className="attachmentOpen" title={f.name}>
-                  {body}
-                </span>
-              )}
+              </span>
+            );
+          })}
+          {draftDirs.map((dir, i) => (
+            <span className="attachmentChip dir" key={dir.id}>
+              <span className="attachmentOpen" title={dir.path}>
+                <Icon name="folder" />
+                <span className="attachmentName">{dir.name}</span>
+                <small className="attachmentSize">目录（仅引用路径，不复制）</small>
+              </span>
               <button
                 type="button"
                 data-remove-attachment
-                onClick={() => removeBotFile(bot.id, i)}
+                onClick={() => removeBotDir(bot.id, i)}
               >
                 <Icon name="x" />
               </button>
             </span>
-          );
-        })}
-      {bot &&
-        draftDirs.map((dir, i) => (
-          <span className="attachmentChip dir" key={dir.id}>
-            <span className="attachmentOpen" title={dir.path}>
-              <Icon name="folder" />
-              <span className="attachmentName">{dir.name}</span>
-              <small className="attachmentSize">目录（仅引用路径，不复制）</small>
-            </span>
-            <button
-              type="button"
-              data-remove-attachment
-              onClick={() => removeBotDir(bot.id, i)}
-            >
-              <Icon name="x" />
-            </button>
-          </span>
-        ))}
+          ))}
+        </div>
+      )}
     </div>
   );
 }
