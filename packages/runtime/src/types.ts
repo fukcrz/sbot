@@ -11,6 +11,7 @@ import type {
   CompactionOperationView,
   CompactionSource,
   CompactionStatusView,
+  DocQuote,
   MessageQuote,
   MessagesPage,
   MessageView,
@@ -83,6 +84,8 @@ export interface BotInputDraft {
   attachments?: Attachment[];
   /** 引用回复：被引用消息的作者与内容，随输入一起进模型上下文并落库 */
   quote?: MessageQuote;
+  /** 文档批注：用户对某个文档的多条批注（与 quote 不同时出现） */
+  docQuote?: DocQuote;
   /** 是否投影到用户可见消息列表；Worker 内部通信等为 false */
   visible: boolean;
   /** 唤醒标记文本（定时唤醒、启动检查、其他 Bot 消息） */
@@ -193,7 +196,7 @@ export interface BotRuntime {
   getRootCompactionStatus(): Promise<CompactionStatusView>;
   /** 候选或记忆状态变化后重发一次 compaction.updated */
   refreshRootCompactionStatus(): Promise<void>;
-  admitUserMessage(input: Pick<BotInputDraft, "text" | "attachments" | "quote" | "from" | "wake" | "requestId"> & { visible?: boolean }): Promise<{ messageId: string }>;
+  admitUserMessage(input: Pick<BotInputDraft, "text" | "attachments" | "quote" | "docQuote" | "from" | "wake" | "requestId"> & { visible?: boolean }): Promise<{ messageId: string }>;
   submitInput(input: BotInputDraft): Promise<{ submissionId: string; messageId?: string }>;
   /** 结构化提问（Bot 工具用），返回消息 id */
   appendQuestion(input: { question: string; choices: string[] }): Promise<{ messageId: string }>;

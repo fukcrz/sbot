@@ -1,7 +1,7 @@
 /** core 内部共享常量与纯函数 */
 import fs from "node:fs";
 import path from "node:path";
-import type { Attachment, CompactionThresholds, ProviderAuthMethod, QuestionTimeout } from "@sbot/protocol";
+import type { Attachment, CompactionThresholds, DocQuote, ProviderAuthMethod, QuestionTimeout } from "@sbot/protocol";
 import { MEMORY_CORE } from "../botData.ts";
 import { badRequest, listFilesRecursive } from "../util.ts";
 
@@ -14,6 +14,10 @@ export const QUESTION_TIMEOUT_MINUTES_MAX = 10080;
 export const QUOTE_MAX_CHARS = 2000;
 /** 侧栏最后消息预览上限（字符），超出部分截断加省略号 */
 export const PREVIEW_MAX_CHARS = 200;
+/** 文档批注：单条原文、单条评论与单次条数上限（超出部分截断，不拒绝） */
+export const DOC_QUOTE_EXCERPT_MAX_CHARS = 2000;
+export const DOC_QUOTE_COMMENT_MAX_CHARS = 4000;
+export const DOC_QUOTE_MAX_ITEMS = 50;
 
 /** 统一相对路径写法：反斜杠转 /、去掉开头 ./、去首尾空白 */
 export function normalizeRel(input: string): string {
@@ -61,7 +65,33 @@ export function validateQuestionTimeout(input: QuestionTimeout): QuestionTimeout
   return { minutes };
 }
 
-/** 侧栏消息预览：正文为空时退回附件文件名 */
-export function messagePreview(text: string, attachments?: Attachment[]): string {
-  return text.trim() !== "" ? text : (attachments ?? []).map((item) => item.name).join("、");
+/**
+ * 文档批注入参校验与归一：文件名必填、至少一条批注；原文、评论与条数按上限截断。
+ * 原文与评论都可以为空（整篇意见没有原文，只选不评没有评论），但不能同时为空。
+ */
+export function normalizeDocQuote(value: unknown): DocQuote {
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw badRequest("docQuote 必须是对象", "doc_quote_invalid");
+  const raw = value as { path?: unknown; name?: unknown; items?: unknown };
+  if (typeof raw.name !== "string" || raw.name.trim() === "") throw badRequest("docQuote.name 必须是非空字符串", "doc_quote_invalid");
+  if (raw.path !== undefined && typeof raw.path !== "string") throw badRequest("docQuote.path 必须是字符串", "doc_quote_invalid");
+  if (!Array.isArray(raw.items) || raw.items.length === 0) throw badRequest("docQuote.items 不能为空", "doc_quote_invalid");
+  const items = raw.items.slice(0, DOC_QUOTE_MAX_ITEMS).map((item) => {
+    if (!item || typeof item !== "object" || Array.isArray(item)) throw badRequest("docQuote.items 必须是对象数组", "doc_quote_invalid");
+    const entry = item as { excerpt?: unknown; comment?: unknown };
+    if (typeof entry.excerpt !== "string" || typeof entry.comment !== "string") {
+      throw badRequest("docQuote.items 的 excerpt 与 comment 必须是字符串", "doc_quote_invalid");
+    }
+    const excerpt = entry.excerpt.slice(0, DOC_QUOTE_EXCERPT_MAX_CHARS);
+    const comment = entry.comment.slice(0, DOC_QUOTE_COMMENT_MAX_CHARS);
+    if (excerpt.trim() === "" && comment.trim() === "") throw badRequest("批注的原文与评论不能同时为空", "doc_quote_invalid");
+    return { excerpt, comment };
+  });
+  return { path: typeof raw.path === "string" ? raw.path : "", name: raw.name, items };
+}
+
+/** 侧栏消息预览：正文为空时退回附件文件名，文档批注退回「批注：文件名」 */
+export function messagePreview(text: string, attachments?: Attachment[], docQuote?: DocQuote): string {
+  if (text.trim() !== "") return text;
+  if (docQuote) return `批注：${docQuote.name}`;
+  return (attachments ?? []).map((item) => item.name).join("、");
 }

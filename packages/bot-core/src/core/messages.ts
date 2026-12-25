@@ -1,13 +1,13 @@
 /** 消息、引用、附件与用量 */
 import fs from "node:fs";
 import path from "node:path";
-import type { AnswerQuestionRequest, Attachment, MessageQuote, MessagesPage, MessageView, SendMessageRequest, SendMessageResponse, UsageRange, UsageSummary } from "@sbot/protocol";
+import type { AnswerQuestionRequest, Attachment, DocQuote, MessageQuote, MessagesPage, MessageView, SendMessageRequest, SendMessageResponse, UsageRange, UsageSummary } from "@sbot/protocol";
 import { messageIdFor, type BotInputDraft } from "@sbot/runtime";
 import { writeBotJson, type StoredBot } from "../botData.ts";
 import type { UploadFileInput, RegisterFileRequest } from "../service.ts";
 import { badRequest, classifyKind, ensureDir, isFile, newId, notFound, resolveInside, resolveRealInside, sanitizeFileName } from "../util.ts";
 import type { Core } from "./types.ts";
-import { QUOTE_MAX_CHARS } from "./shared.ts";
+import { QUOTE_MAX_CHARS, normalizeDocQuote } from "./shared.ts";
 import { SCHEDULER_PRIORITY, type SchedulerPriority } from "../tasks.ts";
 
 function schedulerEventId(requestId: string): string {
@@ -18,11 +18,17 @@ export type SchedulerPayload = {
   text: string;
   attachments?: Attachment[];
   quote?: MessageQuote;
+  docQuote?: DocQuote;
   wake?: string;
   visible?: boolean;
   from?: "user" | "wake";
   peerOrigin?: BotInputDraft["peer"];
 };
+
+/** 批处理字符口径：正文 + 文档批注（批注消息正文为空，不能只按正文算体积） */
+function payloadChars(payload: SchedulerPayload): number {
+  return payload.text.length + (payload.docQuote ? JSON.stringify(payload.docQuote).length : 0);
+}
 
 export function encodeSchedulerPayload(source: string, payload: SchedulerPayload): string {
   return `${source}|payload:${Buffer.from(JSON.stringify(payload), "utf8").toString("base64url")}`;
@@ -34,7 +40,7 @@ export function decodeSchedulerPayload(source: string): { source: string } & Sch
   if (index < 0) return null;
   try {
     const payload = JSON.parse(Buffer.from(source.slice(index + marker.length), "base64url").toString("utf8")) as {
-      text?: unknown; attachments?: unknown; quote?: unknown; wake?: unknown; visible?: unknown; from?: unknown;
+      text?: unknown; attachments?: unknown; quote?: unknown; docQuote?: unknown; wake?: unknown; visible?: unknown; from?: unknown;
       peerOrigin?: { botId?: unknown; name?: unknown };
     };
     if (typeof payload.text !== "string") return null;
@@ -44,6 +50,7 @@ export function decodeSchedulerPayload(source: string): { source: string } & Sch
       text: payload.text,
       ...(Array.isArray(payload.attachments) ? { attachments: payload.attachments as Attachment[] } : {}),
       ...(payload.quote && typeof payload.quote === "object" ? { quote: payload.quote as MessageQuote } : {}),
+      ...(payload.docQuote && typeof payload.docQuote === "object" && !Array.isArray(payload.docQuote) ? { docQuote: payload.docQuote as DocQuote } : {}),
       ...(typeof payload.wake === "string" ? { wake: payload.wake } : {}),
       ...(typeof payload.visible === "boolean" ? { visible: payload.visible } : {}),
       ...(payload.from === "user" || payload.from === "wake" ? { from: payload.from } : {}),
@@ -104,9 +111,10 @@ export function createMessages(core: Core) {
         if (!payload) continue;
         const isUser = event.priority === "user";
         if (isUser && selected.some((item) => item.priority !== "user")) continue;
-        if (isUser && (selected.length >= USER_BATCH_MAX_COUNT || (selected.length > 0 && userChars + payload.text.length > USER_BATCH_MAX_CHARS))) break;
+        const chars = payloadChars(payload);
+        if (isUser && (selected.length >= USER_BATCH_MAX_COUNT || (selected.length > 0 && userChars + chars > USER_BATCH_MAX_CHARS))) break;
         selected.push(event);
-        if (isUser) userChars += payload.text.length;
+        if (isUser) userChars += chars;
         if (selected.length >= USER_BATCH_MAX_COUNT || userChars >= USER_BATCH_MAX_CHARS) break;
       }
       hasMore = pending.length > selected.length;
@@ -119,6 +127,7 @@ export function createMessages(core: Core) {
             text: payload.text,
             ...(payload.attachments ? { attachments: payload.attachments } : {}),
             ...(payload.quote ? { quote: payload.quote } : {}),
+            ...(payload.docQuote ? { docQuote: payload.docQuote } : {}),
             visible: true,
             from: payload.from,
             wake: payload.wake,
@@ -129,6 +138,7 @@ export function createMessages(core: Core) {
           text: payload.text,
           ...(payload.attachments ? { attachments: payload.attachments } : {}),
           ...(payload.quote ? { quote: payload.quote } : {}),
+          ...(payload.docQuote ? { docQuote: payload.docQuote } : {}),
           visible: payload.visible ?? true,
           from: payload.from ?? (payload.visible === false ? "wake" : "user"),
           ...(payload.wake ? { wake: payload.wake } : {}),
@@ -174,13 +184,13 @@ export function createMessages(core: Core) {
       if (item.priority !== "user") continue;
       const itemPayload = decodeSchedulerPayload(item.source);
       if (!itemPayload) continue;
-      userCharsThroughEvent += itemPayload.text.length;
+      userCharsThroughEvent += payloadChars(itemPayload);
       userCountThroughEvent += 1;
       if (item.id === input.eventId) break;
     }
     const immediate = event?.priority !== "user" || pending.some((item) => item.priority !== "user") ||
       userCountThroughEvent >= USER_BATCH_MAX_COUNT || userCharsThroughEvent >= USER_BATCH_MAX_CHARS ||
-      (payload?.text.length ?? 0) >= USER_BATCH_MAX_CHARS;
+      (payload ? payloadChars(payload) : 0) >= USER_BATCH_MAX_CHARS;
     scheduleDrain(input.botId, immediate);
   };
 
@@ -193,6 +203,7 @@ export function createMessages(core: Core) {
           text: payload.text,
           ...(payload.attachments ? { attachments: payload.attachments } : {}),
           ...(payload.quote ? { quote: payload.quote } : {}),
+          ...(payload.docQuote ? { docQuote: payload.docQuote } : {}),
           visible: true,
           from: payload.from,
           wake: payload.wake,
@@ -223,19 +234,22 @@ export function createMessages(core: Core) {
       const bot = core.readBot(botId);
       const text = typeof req.text === "string" ? req.text : "";
       const inputs = req.attachments ?? [];
-      if (text.trim() === "" && inputs.length === 0) throw badRequest("消息内容为空");
+      // 文档批注单独成一条消息：正文与附件都可以为空
+      const docQuote = req.docQuote === undefined ? undefined : normalizeDocQuote(req.docQuote);
+      if (text.trim() === "" && inputs.length === 0 && !docQuote) throw badRequest("消息内容为空");
       const attachments: Attachment[] = [];
       for (const input of inputs) {
         attachments.push(await core.resolveAttachmentInput(bot, input));
       }
-      const quote = await core.resolveQuote(botId, req.quoteMessageId, req.quoteAttachmentPath);
+      // 带文档批注时不解析引用回复：文件来源由 docQuote.path 承担
+      const quote = docQuote ? undefined : await core.resolveQuote(botId, req.quoteMessageId, req.quoteAttachmentPath);
       const requestId = req.requestId || newId("req_");
       await this.enqueueSchedulerEvent(botId, {
         requestId,
         type: "user_message",
         source: "user",
         priority: "user",
-        payload: { text, attachments, quote, visible: true, from: "user" },
+        payload: { text, attachments, quote, ...(docQuote ? { docQuote } : {}), visible: true, from: "user" },
       });
       return { accepted: true, messageId: messageIdFor(requestId) };
     },

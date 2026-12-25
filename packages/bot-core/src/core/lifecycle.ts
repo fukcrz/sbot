@@ -159,10 +159,10 @@ export function createLifecycle(core: Core) {
             .find(
               (item) =>
                 (item.role === "user" || (item.role === "bot" && !item.wake && !item.peer)) &&
-                (item.text.trim() !== "" || (item.attachments ?? []).length > 0),
+                (item.text.trim() !== "" || (item.attachments ?? []).length > 0 || !!item.docQuote),
             );
           if (last) {
-            const preview = messagePreview(last.text, last.attachments);
+            const preview = messagePreview(last.text, last.attachments, last.docQuote);
             core.setLastMessage(botId, { text: preview, time: last.time, out: last.role === "user" });
           }
         } catch (error) {
@@ -185,7 +185,7 @@ export function createLifecycle(core: Core) {
       if (event.type === "message.append" || event.type === "message.done") {
         const message = event.message;
         // 只带附件的消息也更新侧栏预览，用文件名代替正文；Bot 间协作记录不更新侧栏
-        const preview = messagePreview(message.text, message.attachments);
+        const preview = messagePreview(message.text, message.attachments, message.docQuote);
         const peer = message.role === "bot" && (!!message.wake || !!message.peer);
         if (message.role !== "system" && !peer && preview !== "") {
           core.setLastMessage(botId, {

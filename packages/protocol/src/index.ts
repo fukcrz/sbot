@@ -393,6 +393,22 @@ export interface MessageQuote {
   attachments?: QuotedAttachment[];
 }
 
+/** 文档批注里的一条：选中的原文（可为空，表示对整篇的意见）与用户的评论（可为空，表示只选不评） */
+export interface DocQuoteItem {
+  /** 选中的原文（纯文本，超 2000 字截断）；整篇意见时为空 */
+  excerpt: string;
+  /** 用户的评论或问题 */
+  comment: string;
+}
+
+/** 文档批注：用户对某个文档的多条批注合并成一条用户消息时随消息保存的结构化引用 */
+export interface DocQuote {
+  /** 文件路径，语义同 Attachment.path；无法取得路径时为空 */
+  path: string;
+  name: string;
+  items: DocQuoteItem[];
+}
+
 /** Bot 间消息：方向与对端 Bot，用于单行协作展示及未读/通知排除 */
 export interface MessagePeer {
   direction: "in" | "out";
@@ -409,6 +425,8 @@ export interface MessageView {
   wake?: string;
   peer?: MessagePeer;
   quote?: MessageQuote;
+  /** 文档批注（多条批注合并发送），与 quote 不同时出现 */
+  docQuote?: DocQuote;
   streaming?: boolean;
   /** 模型输出达到单次输出上限被截断 */
   truncated?: boolean;
@@ -450,6 +468,8 @@ export interface SendMessageRequest {
   quoteMessageId?: string;
   /** 只引用被引用消息里的这一个附件（附件 path），此时引用块不带原文 */
   quoteAttachmentPath?: string;
+  /** 文档批注：此时不解析 quoteMessageId / quoteAttachmentPath */
+  docQuote?: DocQuote;
   requestId?: string;
 }
 

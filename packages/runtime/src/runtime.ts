@@ -35,6 +35,7 @@ import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
 import type {
   Attachment,
   BotStatus,
+  DocQuote,
   MessageQuote,
   MessageView,
   MessagesPage,
@@ -870,7 +871,7 @@ export class Runtime implements BotRuntime {
   // Bot 主会话：输入与消息条目
   // ------------------------------------------------------------------
 
-  async admitUserMessage(input: Pick<BotInputDraft, "text" | "attachments" | "quote" | "from" | "wake" | "requestId">): Promise<{ messageId: string }> {
+  async admitUserMessage(input: Pick<BotInputDraft, "text" | "attachments" | "quote" | "docQuote" | "from" | "wake" | "requestId">): Promise<{ messageId: string }> {
     const root = this.requireRoot();
     const messageId = messageIdFor(input.requestId);
     // 入队预投影、并发重试和队列回放可能同时到达；查重和写入须在同一事务内。
@@ -888,6 +889,7 @@ export class Runtime implements BotRuntime {
         ...(input.from ? { from: input.from } : {}),
         ...(input.wake ? { wake: input.wake } : {}),
         ...(input.quote ? { quote: input.quote as unknown as JsonValue } : {}),
+        ...(input.docQuote ? { docQuote: input.docQuote as unknown as JsonValue } : {}),
         ...((input.attachments ?? []).length ? { attachments: input.attachments as unknown as JsonValue } : {}),
       } });
     }, ROOT);
@@ -903,8 +905,8 @@ export class Runtime implements BotRuntime {
     const label = internalLabelOf(input);
     // 内部输入的来源标记已含时间；普通用户消息与可见唤醒的时间行附在本次新输入的模型内容开头，不进 system。
     const content = label
-      ? buildUserContent(withInternalEventMarker(label, rawText), attachments, input.quote)
-      : withInputTime(buildUserContent(rawText, attachments, input.quote), input.from === "wake" ? "唤醒时间" : "消息时间");
+      ? buildUserContent(withInternalEventMarker(label, rawText), attachments, input.quote, input.docQuote)
+      : withInputTime(buildUserContent(rawText, attachments, input.quote, input.docQuote), input.from === "wake" ? "唤醒时间" : "消息时间");
     const kind = input.visible ? UserMessageEntry.kind : InternalInputEntry.kind;
     const messageId = input.visible ? messageIdFor(input.requestId) : undefined;
     const data = input.visible
@@ -916,6 +918,7 @@ export class Runtime implements BotRuntime {
           ...(input.wake ? { wake: input.wake } : {}),
           ...(input.peer ? { peer: input.peer as unknown as JsonValue } : {}),
           ...(input.quote ? { quote: input.quote as unknown as JsonValue } : {}),
+          ...(input.docQuote ? { docQuote: input.docQuote as unknown as JsonValue } : {}),
           ...(attachments.length ? { attachments: attachments as unknown as JsonValue } : {}),
         }
       : {
@@ -1825,8 +1828,9 @@ export function buildUserContent(
   text: string,
   attachments: Attachment[],
   quote?: MessageQuote,
+  docQuote?: DocQuote,
 ): unknown {
-  const quoteText = quote ? quoteTextFor(quote, text) : text;
+  const quoteText = docQuote ? docQuoteTextFor(docQuote, text) : quote ? quoteTextFor(quote, text) : text;
   if (!attachments || attachments.length === 0) return quoteText;
   const blocks: Array<Record<string, unknown>> = [];
   const refs: string[] = [];
@@ -1867,4 +1871,17 @@ function quoteTextFor(quote: MessageQuote, text: string): string {
   ].join("\n");
   const head = `用户引用了以下消息\n作者：${quote.role === "user" ? "用户" : "你（你自己之前说过的话）"}\n${lines}\n用户回复：\n${text}`;
   return head;
+}
+
+/** 文档批注的模型可见文本：文件与路径，每条批注的原文逐行加 `> ` 与用户意见；整篇意见没有原文。 */
+function docQuoteTextFor(docQuote: DocQuote, text: string): string {
+  const lines = ["用户批注了文档", `文件：${docQuote.name}`];
+  if (docQuote.path) lines.push(`路径：${docQuote.path}`);
+  docQuote.items.forEach((item, index) => {
+    lines.push(`批注 ${index + 1}`);
+    if (item.excerpt) lines.push("原文：", ...item.excerpt.split("\n").map((line) => `> ${line}`));
+    if (item.comment) lines.push(`意见：${item.comment}`);
+  });
+  if (text) lines.push("用户补充：", text);
+  return lines.join("\n");
 }

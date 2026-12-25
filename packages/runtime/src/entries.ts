@@ -2,7 +2,7 @@
 import type { JsonValue } from "@earendil-works/chord/json";
 import { defineEntry } from "@earendil-works/pi-durable";
 import type { EntryRecord } from "@earendil-works/pi-durable";
-import type { Attachment, MessageQuote, MessageView } from "@sbot/protocol";
+import type { Attachment, DocQuote, MessageQuote, MessageView } from "@sbot/protocol";
 import { ENTRY_KIND } from "./kinds.ts";
 import { isTruncatedContinuationText } from "./internal-input.ts";
 
@@ -23,6 +23,8 @@ export type UserMessageData = {
   attachments?: JsonValue;
   /** 引用回复：被引用消息的 id、作者与摘要（已落库，展示时不再回查） */
   quote?: JsonValue;
+  /** 文档批注：文件与每条批注的原文、评论（已落库，展示时不再回查） */
+  docQuote?: JsonValue;
   /** 发送时预分配的消息 id（与 POST /messages 返回值一致，requestId 去重时稳定） */
   messageId?: string;
 };
@@ -275,6 +277,7 @@ export function projectEntry(
         ...(peer ? { peer: { direction: "in" as const, botId: peer.botId, name: peer.name } } : {}),
         ...(attachments ? { attachments } : {}),
         ...(data?.quote && !Array.isArray(data.quote) ? { quote: data.quote as unknown as MessageQuote } : {}),
+        ...(data?.docQuote && !Array.isArray(data.docQuote) ? { docQuote: data.docQuote as unknown as DocQuote } : {}),
       };
     }
     case ENTRY_KIND.user: {
