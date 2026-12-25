@@ -2,7 +2,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { defineExtension, defineTool, section, type Extension, type ToolRegistration } from "@earendil-works/pi-durable";
-import { arr, num, obj, opt, str } from "@earendil-works/pi-schema";
+import { arr, bool, num, obj, opt, str } from "@earendil-works/pi-schema";
 import { THINKING_LEVELS, type StoredBot } from "./botData.ts";
 import type { CompactionOperationView } from "@sbot/protocol";
 import type { CoreHost } from "./host.ts";
@@ -174,6 +174,15 @@ function enumValue<T extends readonly string[]>(value: string, values: T, name: 
   return value as T[number];
 }
 
+const MATTER_EVENT_PAYLOAD_MARK = "|payload:";
+const MATTER_LIST_EVENT_LIMIT = 20;
+
+/** 展示用事件来源：去掉调度事件 source 附带的 base64url 负载；存储与回放仍用原文。 */
+function readableEventSource(source: string): string {
+  const index = source.indexOf(MATTER_EVENT_PAYLOAD_MARK);
+  return index < 0 ? source : source.slice(0, index);
+}
+
 function memoryTools(host: CoreHost, botId: string): ToolRegistration[] {
   const run = async <T>(operation: () => Promise<T> | T) => {
     try {
@@ -202,13 +211,14 @@ function memoryTools(host: CoreHost, botId: string): ToolRegistration[] {
     }),
     defineTool({
       name: "memory_write",
-      description: "原子写入或改名后写入长期记忆 Markdown 文件；只接受相对 .md 路径。不要写入密码、口令、密钥、Token 等敏感凭据。",
+      description: "原子写入或改名后写入长期记忆 Markdown 文件；只接受相对 .md 路径。不要写入密码、口令、密钥、Token 等敏感凭据。成功只返回文件名与字符数，不回传记忆内容；要看内容用 memory_read。",
       parameters: obj({ name: str(), content: str(), oldName: opt(str()) }),
-      execute: async (args) => run(() => host.saveMemory(botId, {
-        name: args.name.trim(),
-        content: args.content,
-        ...(args.oldName?.trim() ? { oldName: args.oldName.trim() } : {}),
-      })),
+      execute: async (args) => run(async () => {
+        const name = args.name.trim();
+        const oldName = args.oldName?.trim() || undefined;
+        await host.saveMemory(botId, { name, content: args.content, ...(oldName ? { oldName } : {}) });
+        return { name, ...(oldName && oldName !== name ? { oldName } : {}), chars: args.content.length };
+      }),
     }),
     defineTool({
       name: "memory_delete",
@@ -230,9 +240,32 @@ function matterTools(host: CoreHost, botId: string): ToolRegistration[] {
   return [
     defineTool({
       name: "matter_list",
-      description: "列出当前 Bot 的全部事项（含已结束）、目标版本、状态和待决定项。status 取值：active（进行中）/ waiting_user（待用户决定或外部条件）/ blocked（已阻塞）/ reviewing（验收中）/ ready_to_deliver（待交付）/ delivered（已交付，已关闭）/ cancelled（已取消，已关闭）。",
-      parameters: obj({}),
-      execute: async () => run(() => host.listMatterState(botId)),
+      description: "列出当前 Bot 的事项、目标版本、状态、待决定项与交付物。默认只含未结事项（delivered/cancelled 不含；includeClosed=true 才含）及其交付物；事件只给未处理（pending/processing）中最近的 eventLimit 条（默认 20，0 为不含事件；includeClosed=true 时含已处理事件，同样受 eventLimit 限制），事件 source 只留来源前缀、不输出 |payload: 后的编码负载。返回值 omitted 写明省略了什么、各多少条；被省略的数据仍在持久记录里。",
+      parameters: obj({ includeClosed: opt(bool()), eventLimit: opt(num()) }),
+      execute: async (args) => run(() => {
+        const state = host.listMatterState(botId);
+        const includeClosed = args.includeClosed === true;
+        const eventLimit = args.eventLimit === undefined ? MATTER_LIST_EVENT_LIMIT : Math.max(0, Math.floor(args.eventLimit));
+        const isClosed = (status: string) => status === "delivered" || status === "cancelled";
+        const matters = includeClosed ? state.matters : state.matters.filter((item) => !isClosed(item.status));
+        const deliverableIds = new Set(matters.flatMap((item) => item.deliverableRefs));
+        const deliverables = state.deliverables.filter((item) => deliverableIds.has(item.id));
+        const scopedEvents = includeClosed ? state.events : state.events.filter((item) => item.handledStatus !== "handled");
+        const keptEvents = eventLimit === 0 ? [] : scopedEvents.slice(-eventLimit);
+        return {
+          matters,
+          events: keptEvents.map((item) => ({ ...item, source: readableEventSource(item.source) })),
+          deliverables,
+          nextSequence: state.nextSequence,
+          omitted: {
+            closedMatters: state.matters.length - matters.length,
+            closedMatterDeliverables: state.deliverables.length - deliverables.length,
+            eventsByStatus: state.events.length - scopedEvents.length,
+            eventsByLimit: scopedEvents.length - keptEvents.length,
+            eventSourcePayload: "事件 source 的 payload 编码负载已省略（存储未改动）",
+          },
+        };
+      }),
     }),
     defineTool({
       name: "matter_create",
