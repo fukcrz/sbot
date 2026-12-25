@@ -28,12 +28,77 @@ const SHEET_HALF = 0.4;
 const SHEET_FULL = 0.86;
 /** 拖动超过这个距离（px）才算拖拽而不是点击 */
 const DRAG_SLOP = 6;
-/** 软键盘弹起时弹层顶离可视区上沿的距离（px） */
-const SHEET_KEYBOARD_GAP = 8;
 /** 输入框失焦后多久让弹层回落（毫秒）：要晚于手指抬起触发的那次点击 */
 const TYPING_SETTLE_MS = 350;
 /** 桌面面板宽度 */
 const PANEL_WIDTH = 340;
+/** 键盘弹起时查看器局部高度（clientHeight）低于该值视为极矮，收起非必要区域保证输入区完整可见 */
+const COMPACT_LOCAL_H = 320;
+
+/**
+ * 移动端把 <dialog id="viewer"> 精确贴合 visual viewport（top 对齐可视区顶部、底边贴键盘上沿）。
+ * 浏览器在键盘弹起时会缩 visualViewport 并平移 offsetTop（不同浏览器平移量不同），且 body 带 zoom，
+ * 单纯写 calc(var(--app-top)/var(--scale)) 很容易算错。这里用 getBoundingClientRect 实测偏差线性修正内联 top/height，
+ * 不管浏览器平移多少、zoom 是多少都收敛到可视区。
+ */
+let dialogSlope: { key: string; top: number; height: number } | null = null;
+
+function calibrateDialog(dialog: HTMLElement) {
+  const zoomKey = getComputedStyle(document.documentElement).getPropertyValue("--scale") || "1";
+  if (dialogSlope && dialogSlope.key === zoomKey) return;
+  const prev = {
+    top: dialog.style.top,
+    height: dialog.style.height,
+    bottom: dialog.style.bottom,
+    margin: dialog.style.margin,
+  };
+  dialog.style.position = "fixed";
+  dialog.style.margin = "0px";
+  dialog.style.bottom = "auto";
+  dialog.style.top = "0px";
+  dialog.style.height = "100px";
+  const r0 = dialog.getBoundingClientRect();
+  dialog.style.top = "100px";
+  dialog.style.height = "200px";
+  const r1 = dialog.getBoundingClientRect();
+  dialog.style.top = prev.top;
+  dialog.style.height = prev.height;
+  dialog.style.bottom = prev.bottom;
+  dialog.style.margin = prev.margin;
+  dialogSlope = {
+    key: zoomKey,
+    top: Math.abs(r1.top - r0.top) > 1 ? (r1.top - r0.top) / 100 : 1,
+    height: Math.abs(r1.height - r0.height) > 1 ? (r1.height - r0.height) / 100 : 1,
+  };
+}
+
+function fitDialogToVisualViewport(dialog: HTMLElement) {
+  calibrateDialog(dialog);
+  const slope = dialogSlope!;
+  dialog.style.position = "fixed";
+  dialog.style.margin = "0px";
+  dialog.style.bottom = "auto";
+  for (let i = 0; i < 2; i++) {
+    const vv = window.visualViewport;
+    const targetH = vv ? vv.height : window.innerHeight;
+    // 目标是 visual viewport 的顶部与高度（vv.offsetTop 是相对布局视口的平移量），而不是布局视口的 0
+    const targetTop = vv ? vv.offsetTop : 0;
+    const r = dialog.getBoundingClientRect();
+    const curTop = parseFloat(dialog.style.top) || 0;
+    const curH = parseFloat(dialog.style.height) || targetH / slope.height;
+    const nextTop = curTop + (targetTop - r.top) / slope.top;
+    const nextH = curH + (targetH - r.height) / slope.height;
+    dialog.style.top = `${Math.round(nextTop * 100) / 100}px`;
+    dialog.style.height = `${Math.round(nextH * 100) / 100}px`;
+  }
+}
+
+function clearDialogFit(dialog: HTMLElement) {
+  dialog.style.top = "";
+  dialog.style.height = "";
+  dialog.style.bottom = "";
+  dialog.style.margin = "";
+}
 
 const STATUS_TEXT: Record<string, string> = {
   draft: "草稿",
@@ -69,7 +134,7 @@ function NoteEditor({
   autoFocus?: boolean;
   submitLabel: string;
   onChange: (value: string) => void;
-  onSubmit: () => void;
+  onSubmit: (latest: string) => void;
   onCancel: () => void;
 }) {
   const ref = useRef<HTMLTextAreaElement>(null);
@@ -103,14 +168,33 @@ function NoteEditor({
           maxLength={COMMENT_MAX_CHARS}
           value={value}
           onChange={(e) => onChange(e.target.value)}
-          onKeyDown={(e) => submitOnEnter(e, onSubmit)}
+          onKeyDown={(e) => submitOnEnter(e, () => onSubmit(ref.current?.value ?? value))}
         />
       </div>
       <div className="docNoteActions">
-        <button type="button" className="secondary" onClick={onCancel}>
+        <button
+          type="button"
+          className="secondary"
+          onPointerDown={(e) => e.preventDefault()}
+          onClick={() => {
+            // 先读输入框最新文字再收起键盘（避免组合输入最后一字还没进 state）与点击落空
+            ref.current?.blur();
+            onCancel();
+          }}
+        >
           取消
         </button>
-        <button type="button" className="primary" disabled={!canSubmit} onClick={onSubmit}>
+        <button
+          type="button"
+          className="primary"
+          disabled={!canSubmit}
+          onPointerDown={(e) => e.preventDefault()}
+          onClick={() => {
+            const latest = ref.current?.value ?? value;
+            ref.current?.blur();
+            onSubmit(latest);
+          }}
+        >
           {submitLabel}
         </button>
       </div>
@@ -205,7 +289,7 @@ function NoteItem({
             autoFocus
             submitLabel="保存"
             onChange={setEditingComment}
-            onSubmit={saveEditing}
+            onSubmit={(latest) => saveEditing(latest)}
             onCancel={cancelEditing}
           />
         </div>
@@ -272,7 +356,6 @@ export function DocNotesPanel({
   const editing = useDocNotes((s) => s.editing);
   const activeId = useDocNotes((s) => s.activeId);
   const sheet = useDocNotes((s) => s.sheet);
-  const sheetPx = useDocNotes((s) => s.sheetPx);
   const notes = useResolvedNotes(docKey);
   const closePanel = useDocNotes((s) => s.closePanel);
   const setPendingComment = useDocNotes((s) => s.setPendingComment);
@@ -281,12 +364,11 @@ export function DocNotesPanel({
   const setStatus = useDocNotes((s) => s.setStatus);
   const setActive = useDocNotes((s) => s.setActive);
   const setSheet = useDocNotes((s) => s.setSheet);
-  const setSheetPx = useDocNotes((s) => s.setSheetPx);
   const sendDocQuote = useAppStore((s) => s.sendDocQuote);
   const showToast = useAppStore((s) => s.showToast);
   const listRef = useRef<HTMLDivElement>(null);
   const sheetRef = useRef<HTMLElement>(null);
-  const drag = useRef<{ y: number; moved: boolean } | null>(null);
+  const drag = useRef<{ y: number; moved: boolean; prevClientY?: number } | null>(null);
   const [touch, setTouch] = useState(() => isTouchLayout());
   // 弹层里的输入框聚焦时（软键盘弹起）：弹层升到可视高度，列表让位给输入区
   const [typing, setTyping] = useState(false);
@@ -301,63 +383,147 @@ export function DocNotesPanel({
     };
   }, []);
 
-  // 可视高度换算到查看器内的 CSS 像素（body 上有界面缩放）
-  const visibleHeight = () => {
-    const style = getComputedStyle(document.documentElement);
-    const height = parseFloat(style.getPropertyValue("--app-height")) || window.innerHeight;
-    const scale = parseFloat(style.getPropertyValue("--scale")) || 1;
-    return height / scale;
-  };
-  const heightFor = useCallback(
-    (mode: "half" | "full") => Math.round(visibleHeight() * (mode === "full" ? SHEET_FULL : SHEET_HALF)),
-    [],
-  );
+  // 把弹层与查看器贴到 visual viewport：直接读写 DOM 样式（打字与键盘动画期间不走 React 重渲染，光标与草稿不受影响）
+  const layoutArgs = useRef({ panelOpen, touch, typing, sheet });
+  layoutArgs.current = { panelOpen, touch, typing, sheet };
+  const dragHeight = useRef<number | null>(null);
+  const applyLayoutRef = useRef<() => void>(() => {});
 
-  // 弹层高度跟随可视视口（键盘弹起时变矮），输入区始终贴可视底部
   useLayoutEffect(() => {
     const root = document.documentElement;
-    if (!panelOpen || !touch) {
-      setSheetPx(0);
+    const sheetEl = sheetRef.current;
+    const dialog = sheetEl?.closest<HTMLElement>("dialog") ?? null;
+    const stage = stageRef.current;
+
+    if (!panelOpen || !touch || !sheetEl || !dialog) {
+      applyLayoutRef.current = () => {};
       root.style.removeProperty("--doc-sheet");
+      if (stage) stage.style.paddingBottom = "";
+      if (dialog) clearDialogFit(dialog);
       return;
     }
-    const apply = () => {
-      const px = typing
-        ? Math.max(SHEET_PEEK + 150, visibleHeight() - SHEET_KEYBOARD_GAP)
-        : heightFor(useDocNotes.getState().sheet);
-      setSheetPx(px);
-      root.style.setProperty("--doc-sheet", `${px}px`);
-    };
-    apply();
-    const vv = window.visualViewport;
-    vv?.addEventListener("resize", apply);
-    vv?.addEventListener("scroll", apply);
-    return () => {
-      vv?.removeEventListener("resize", apply);
-      vv?.removeEventListener("scroll", apply);
-      root.style.removeProperty("--doc-sheet");
-    };
-  }, [panelOpen, touch, sheet, typing, setSheetPx, heightFor]);
 
-  // 面板打开时文档舞台让出空间：桌面卡片变窄不被遮，移动端底部留出弹层高度
+    applyLayoutRef.current = apply;
+    function apply() {
+      if (!sheetEl || !dialog) return;
+      const { typing: requestedTyping, sheet: mode } = layoutArgs.current;
+      const vvNow = window.visualViewport;
+      // 视觉上的输入态同时取决于输入框聚焦（requestedTyping）与可视视口确实被键盘压缩；
+      // 手势收起键盘但焦点仍在输入框时自动回落弹层；不改写 React typing 状态，避免键盘动画首帧把它误关掉。
+      const viewportShrunk = !vvNow || vvNow.height < window.innerHeight - 80;
+      const isTyping = requestedTyping && viewportShrunk;
+      fitDialogToVisualViewport(dialog);
+      const parentLocalH = dialog.clientHeight || Math.round(window.innerHeight);
+
+      if (isTyping) {
+        // 输入态：弹层铺满键盘上方整个可视区域，输入区与添加/取消固定在底部贴键盘上沿
+        sheetEl.style.top = "4px";
+        sheetEl.style.bottom = "0px";
+        sheetEl.style.height = "auto";
+      } else {
+      sheetEl.style.top = "auto";
+        sheetEl.style.bottom = "0px";
+        let h = dragHeight.current ?? Math.round(parentLocalH * (mode === "full" ? SHEET_FULL : SHEET_HALF));
+        // 非键盘态下展开列表内联编辑时：弹层高度尽量容纳编辑器与「取消/保存」，键盘收起后也能直接点按
+        const inlineEditor = sheetEl.querySelector<HTMLElement>(".docNotesList .docNoteEditor");
+        if (inlineEditor) {
+          const headH = sheetEl.querySelector<HTMLElement>(".docNotesHead")?.offsetHeight ?? 46;
+          const footH = (sheetEl.querySelector<HTMLElement>(".docNotesFoot") as HTMLElement | null)?.offsetHeight ?? 0;
+          h = Math.min(Math.round(parentLocalH * SHEET_FULL), Math.max(h, inlineEditor.offsetHeight + headH + footH + 28));
+        }
+        sheetEl.style.height = `${h}px`;
+      }
+
+      sheetEl.classList.toggle("typing", isTyping);
+      sheetEl.dataset.compact = parentLocalH < COMPACT_LOCAL_H ? "true" : "false";
+      root.style.setProperty("--doc-sheet", `${sheetEl.offsetHeight}px`);
+      if (stage) {
+        stage.style.paddingBottom = isTyping
+          ? ""
+          : `${Math.round(sheetEl.getBoundingClientRect().height)}px`;
+      }
+
+      // 键盘高度变化后兜底：列表内联编辑的编辑器若被键盘挡住，只调整列表自身的 scrollTop（不滚动外层对话框）
+      const active = document.activeElement;
+      if (active instanceof HTMLTextAreaElement && sheetEl.contains(active) && isTyping) {
+        const box = active.closest<HTMLElement>(".docNoteEditor") ?? active;
+        const listEl = box.closest<HTMLElement>(".docNotesList");
+        if (listEl && listEl.contains(box)) {
+          const lr = listEl.getBoundingClientRect();
+          const br = box.getBoundingClientRect();
+          if (br.top < lr.top + 6) listEl.scrollTop -= Math.ceil(lr.top + 6 - br.top);
+          else if (br.bottom > lr.bottom - 6) listEl.scrollTop += Math.ceil(br.bottom - (lr.bottom - 6));
+        }
+      } else if (active instanceof HTMLTextAreaElement && sheetEl.contains(active)) {
+        const box = active.closest<HTMLElement>(".docNoteEditor") ?? active;
+        const listEl = box.closest<HTMLElement>(".docNotesList");
+        if (listEl && listEl.contains(box)) {
+          const lr = listEl.getBoundingClientRect();
+          const br = box.getBoundingClientRect();
+          if (br.top < lr.top + 4) listEl.scrollTop -= Math.ceil(lr.top + 4 - br.top);
+          if (br.bottom > lr.bottom - 4) listEl.scrollTop += Math.ceil(br.bottom - (lr.bottom - 4));
+        }
+      }
+    }
+
+    apply();
+    let raf = 0;
+    const schedule = () => {
+      if (!raf) {
+        raf = requestAnimationFrame(() => {
+          raf = 0;
+          apply();
+        });
+      }
+    };
+    const vv = window.visualViewport;
+    vv?.addEventListener("resize", schedule);
+    vv?.addEventListener("scroll", schedule);
+    window.addEventListener("resize", schedule);
+
+    return () => {
+      if (raf) cancelAnimationFrame(raf);
+      vv?.removeEventListener("resize", schedule);
+      vv?.removeEventListener("scroll", schedule);
+      window.removeEventListener("resize", schedule);
+      applyLayoutRef.current = () => {};
+      root.style.removeProperty("--doc-sheet");
+      if (stage) stage.style.paddingBottom = "";
+      clearDialogFit(dialog);
+    };
+  }, [panelOpen, touch, typing, sheet, stageRef]);
+
+  // 面板关闭或切到非触屏时立即收起输入态并让聚焦的输入框失焦，键盘自然收起
+  useEffect(() => {
+    if (panelOpen && touch) return;
+    if (typingTimer.current) {
+      clearTimeout(typingTimer.current);
+      typingTimer.current = null;
+    }
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && active.closest(".docNotes")) active.blur();
+    if (typing) setTyping(false);
+  }, [panelOpen, touch, typing]);
+
+  // 桌面打开右侧固定面板时文档舞台右侧让出 340px，卡片变窄不被遮（移动端底部留白由上方布局 effect 管理）
   useLayoutEffect(() => {
     const stage = stageRef.current;
     if (!stage) return;
     stage.style.paddingRight = panelOpen && !touch ? `${PANEL_WIDTH}px` : "";
-    stage.style.paddingBottom = panelOpen && touch ? `${sheetPx}px` : "";
     return () => {
       stage.style.paddingRight = "";
-      stage.style.paddingBottom = "";
     };
-  }, [panelOpen, touch, sheetPx, stageRef]);
+  }, [panelOpen, touch, stageRef]);
 
   // 没有在写也没有在编辑时立即让弹层回落（不等失焦延时）
   useEffect(() => {
     if (pending || editing) return;
-    if (typingTimer.current) clearTimeout(typingTimer.current);
-    typingTimer.current = null;
-    setTyping(false);
-  }, [pending, editing]);
+    if (typingTimer.current) {
+      clearTimeout(typingTimer.current);
+      typingTimer.current = null;
+    }
+    if (typing) setTyping(false);
+  }, [pending, editing, typing]);
 
   // 条目进入编辑时把它滚进可视区
   useEffect(() => {
@@ -425,46 +591,54 @@ export function DocNotesPanel({
   const sending = notes.some((note) => note.status === "sending");
   const pendingHere = pending && pending.key === docKey ? pending : null;
 
-  const submitPending = () => {
+  const submitPending = (latest: string) => {
     if (!pendingHere) return;
-    addNote(docKey, pendingHere.draft, pendingHere.comment.trim());
+    addNote(docKey, pendingHere.draft, latest.trim());
   };
 
-  // 弹层把手：上滑到近全屏、下滑收起、轻点切换
+  // 弹层把手：上滑到近全屏、下滑收起、轻点切换（拖拽中直接写 DOM 高度，松手后按档位吸附）
   const onHandleDown = (e: ReactPointerEvent<HTMLButtonElement>) => {
     e.currentTarget.setPointerCapture(e.pointerId);
     drag.current = { y: e.clientY, moved: false };
+    dragHeight.current = sheetRef.current?.offsetHeight ?? null;
   };
   const onHandleMove = (e: ReactPointerEvent<HTMLButtonElement>) => {
     const d = drag.current;
-    if (!d) return;
+    const sheetEl = sheetRef.current;
+    if (!d || !sheetEl) return;
     const delta = e.clientY - d.y;
     if (!d.moved && Math.abs(delta) < DRAG_SLOP) return;
     d.moved = true;
-    const current = sheetRef.current?.offsetHeight ?? 0;
-    setSheetPx(Math.max(SHEET_PEEK, Math.min(heightFor("full"), current - delta)));
-    d.y = e.clientY;
+    const parentH = sheetEl.closest<HTMLElement>("dialog")?.clientHeight || sheetEl.offsetHeight || 600;
+    // 用自上次移动以来的位移增量推高/拉低，平滑跟手
+    const step = d.prevClientY !== undefined ? d.prevClientY - e.clientY : delta;
+    d.prevClientY = e.clientY;
+    const h = Math.max(SHEET_PEEK, Math.min(Math.round(parentH * SHEET_FULL), (dragHeight.current ?? sheetEl.offsetHeight) + step));
+    dragHeight.current = h;
+    sheetEl.style.height = `${h}px`;
+    if (stageRef.current) stageRef.current.style.paddingBottom = `${sheetEl.getBoundingClientRect().height}px`;
+    document.documentElement.style.setProperty("--doc-sheet", `${sheetEl.offsetHeight}px`);
   };
   const onHandleUp = () => {
     const d = drag.current;
     drag.current = null;
+    dragHeight.current = null;
+    const parentH = sheetRef.current?.closest<HTMLElement>("dialog")?.clientHeight || sheetRef.current?.offsetHeight || 600;
+    const h = sheetRef.current?.offsetHeight ?? parentH * SHEET_HALF;
     if (!d?.moved) {
       setSheet(useDocNotes.getState().sheet === "full" ? "half" : "full");
+      requestAnimationFrame(() => applyLayoutRef.current());
       return;
     }
-    const h = sheetRef.current?.offsetHeight ?? 0;
-    const full = heightFor("full");
-    const half = heightFor("half");
-    if (h > (full + half) / 2) setSheet("full");
-    else if (h < half * 0.6) closePanel();
-    else setSheet("half");
+    if (h < parentH * SHEET_HALF * 0.6) closePanel();
+    else setSheet(h > parentH * ((SHEET_FULL + SHEET_HALF) / 2) ? "full" : "half");
+    requestAnimationFrame(() => applyLayoutRef.current());
   };
 
   return (
     <aside
-      className={`docNotes${touch ? " sheet" : ""}`}
+      className={`docNotes${touch ? " sheet" : ""}${touch && typing ? " typing" : ""}`}
       ref={sheetRef}
-      style={touch ? { height: `${sheetPx}px` } : undefined}
       aria-label="批注"
       onFocusCapture={(e) => {
         // 只认输入框的聚焦：点按钮也会聚焦，不能因此改变弹层高度（布局一动，按下的按钮会从手指下移开）
@@ -479,6 +653,9 @@ export function DocNotesPanel({
         if (typingTimer.current) clearTimeout(typingTimer.current);
         typingTimer.current = setTimeout(() => {
           typingTimer.current = null;
+          // 焦点落到了面板内另一个输入框（比如切换编辑另一条）时不退出输入态
+          const active = document.activeElement;
+          if (active instanceof HTMLTextAreaElement && sheetRef.current?.contains(active)) return;
           setTyping(false);
         }, TYPING_SETTLE_MS);
       }}
@@ -518,13 +695,14 @@ export function DocNotesPanel({
           />
         ))}
       </div>
+      {(pendingHere || !editing) && (
       <div className="docNotesInput">
         {pendingHere ? (
           <NoteEditor
             key={`${pendingHere.draft.offset}:${pendingHere.draft.excerpt.length}`}
             excerpt={pendingHere.draft.excerpt}
             value={pendingHere.comment}
-            autoFocus
+            autoFocus={pendingHere.focus !== false}
             submitLabel="添加"
             onChange={setPendingComment}
             onSubmit={submitPending}
@@ -541,6 +719,8 @@ export function DocNotesPanel({
           </button>
         )}
       </div>
+      )}
+      {(!typing || draftNotes.length > 0) && (
       <div className="docNotesFoot">
         <button
           type="button"
@@ -551,6 +731,7 @@ export function DocNotesPanel({
           {sending ? "正在发送" : `发送 ${draftNotes.length} 条`}
         </button>
       </div>
+      )}
     </aside>
   );
 }

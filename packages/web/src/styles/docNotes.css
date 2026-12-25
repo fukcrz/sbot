@@ -71,6 +71,7 @@ mark.docMark[data-active] {
   background: var(--panel);
   color: var(--ink);
   font-size: 13px;
+  overflow: hidden;
   user-select: none;
   -webkit-user-select: none;
   animation: docNotesIn 0.18s ease-out;
@@ -82,10 +83,14 @@ mark.docMark[data-active] {
   }
 }
 .docNotes.sheet {
-  /* 软键盘弹起时布局视口不变：弹层贴到可视视口底部（与查看器同一套 --app-height / --app-top / --scale） */
-  inset: auto 0 calc(100dvh - (var(--app-height, 100dvh) + var(--app-top, 0px)) / var(--scale, 1)) 0;
+  /* 位置与高度由组件按已贴合 visual viewport 的 #viewer 实测写入（left/right/bottom 固定贴底） */
+  top: auto;
+  left: 0;
+  right: 0;
+  bottom: 0;
   width: auto;
-  max-height: calc((var(--app-height, 100dvh) - 8px) / var(--scale, 1));
+  height: 40%;
+  max-height: none;
   border-left: 0;
   border-top: 1px solid var(--stroke);
   border-radius: 18px 18px 0 0;
@@ -127,7 +132,7 @@ mark.docMark[data-active] {
   font-weight: 600;
 }
 .docNotesList {
-  flex: 1;
+  flex: 1 1 0;
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -225,7 +230,8 @@ mark.docMark[data-active] {
   color: var(--accent);
 }
 .docNotesInput {
-  flex: none;
+  flex: 0 0 auto;
+  min-height: 0;
   padding: 10px 12px;
   border-top: 1px solid var(--line);
 }
@@ -238,15 +244,32 @@ mark.docMark[data-active] {
 .docNoteEditor {
   display: flex;
   flex-direction: column;
+  min-height: 0;
   gap: 8px;
 }
+/* 输入态原文预览限高并优先让位，长选区也不能把输入框与添加/取消挤出可视区 */
 .docNoteEditor .quote.docNoteExcerpt {
+  flex: 0 1 auto;
+  min-height: 0;
+  max-height: 78px;
   margin: 0;
+  overflow: hidden;
   color: var(--muted);
+}
+.docNoteEditor .quote.docNoteExcerpt .quoteText {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.docNoteEditor .docNoteWhole {
+  flex: none;
 }
 .docNoteField {
   display: flex;
+  flex: 0 1 auto;
   flex-direction: column;
+  min-height: 0;
   gap: 4px;
 }
 .docNoteLabel {
@@ -260,6 +283,7 @@ mark.docMark[data-active] {
   color: var(--red);
 }
 .docNoteEditor textarea {
+  flex: 0 1 auto;
   height: auto;
   min-height: 62px;
   max-height: 160px;
@@ -272,32 +296,82 @@ mark.docMark[data-active] {
 }
 .docNoteActions {
   display: flex;
+  flex: none;
   justify-content: flex-end;
   gap: 8px;
+}
+.docNoteActions button {
+  flex: none;
+  white-space: nowrap;
+}
+
+/* 软键盘弹起的输入态：收起把手、压紧头部，把键盘上方的空间留给输入框与「添加/取消」 */
+.docNotes.typing .docSheetHandle {
+  display: none;
+}
+.docNotes.typing .docNotesHead {
+  height: 40px;
+  min-height: 40px;
+}
+.docNotes.typing .docNoteEditor textarea {
+  min-height: 46px;
+  max-height: 132px;
+}
+.docNotes.typing .docNotesFoot {
+  flex: none;
+  padding: 8px 12px;
+}
+/* 可视高度极矮（键盘占比大或横屏）时：再收掉发送栏与标签，优先保证输入、光标与添加/取消完整可见可点 */
+.docNotes[data-compact="true"] .docNotesFoot {
+  display: none;
+}
+.docNotes[data-compact="true"] .docNoteLabel {
+  display: none;
+}
+.docNotes[data-compact="true"] .docNoteExcerpt {
+  max-height: 40px;
 }
 
 /* 移动端：选区出现后贴在屏幕底部的操作条（避开系统选区菜单与安全区） */
 .docSelectBar {
   position: fixed;
-  left: 50%;
+  /* left/right 同时设 0 再用 max-content + auto margin 居中：避开 left:50% 只剩半屏 shrink-to-fit 宽度导致文字竖排 */
+  left: 0;
+  right: 0;
+  width: max-content;
+  max-width: calc(100vw / var(--scale, 1) - 24px);
+  margin: 0 auto;
   /* 批注弹层打开时让到弹层上方，不盖住「发送」 */
   bottom: calc(var(--doc-sheet, 0px) + max(14px, env(safe-area-inset-bottom)));
   z-index: 4;
   display: flex;
+  flex-wrap: nowrap;
   gap: 8px;
   padding: 6px;
   border: 1px solid var(--stroke);
   border-radius: 999px;
   background: var(--card);
   box-shadow: 0 12px 38px #0007;
-  transform: translateX(-50%);
-  animation: docSheetIn 0.16s ease-out;
+  white-space: nowrap;
+  animation: docSelectBarIn 0.16s ease-out;
+}
+@keyframes docSelectBarIn {
+  from {
+    opacity: 0;
+  }
 }
 .docSelectBar button {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
   min-height: 44px;
-  padding: 0 20px;
+  padding: 0 18px;
   border-radius: 999px;
   font-size: 14px;
+  white-space: nowrap;
+  word-break: keep-all;
 }
 
 /* 消息气泡里的批注卡片 */
@@ -349,8 +423,7 @@ mark.docMark[data-active] {
 }
 @media (prefers-reduced-motion: reduce) {
   .docNotes,
-  .docNotes.sheet,
-  .docSelectBar {
+  .docNotes.sheet {
     animation: none;
   }
 }

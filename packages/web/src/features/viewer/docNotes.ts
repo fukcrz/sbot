@@ -63,7 +63,9 @@ interface DocNotesState {
   notes: Record<string, DocNote[]>;
   panelOpen: boolean;
   /** 正在写的新批注（尚未加入列表，不留高亮） */
-  pending: { key: string; draft: DocDraft; comment: string } | null;
+  pending: { key: string; draft: DocDraft; comment: string; focus?: boolean } | null;
+  /** 暂存的新批注：去编辑已有草稿时先把没写完的新批注收起来，编辑完恢复，不丢草稿 */
+  stashedPending: { key: string; draft: DocDraft; comment: string } | null;
   /** 正在编辑的草稿 */
   editing: { key: string; id: string; comment: string } | null;
   /** 面板与文档互相定位的当前批注 */
@@ -86,7 +88,7 @@ interface DocNotesState {
   startEditing: (key: string, id: string) => void;
   setEditingComment: (comment: string) => void;
   cancelEditing: () => void;
-  saveEditing: () => void;
+  saveEditing: (latest?: string) => void;
   removeNote: (key: string, id: string) => void;
   setStatus: (key: string, ids: string[], status: DocNoteStatus, messageId?: string) => void;
   setActive: (id: string | null, source: "doc" | "list") => void;
@@ -111,6 +113,7 @@ export const useDocNotes = create<DocNotesState>()(
     notes: {},
     panelOpen: false,
     pending: null,
+    stashedPending: null,
     editing: null,
     activeId: null,
     docTick: 0,
@@ -123,12 +126,26 @@ export const useDocNotes = create<DocNotesState>()(
       set((s) => {
         s.panelOpen = true;
         s.editing = null;
-        s.pending = draft ? { key, draft, comment: "" } : null;
+        s.stashedPending = null;
+        if (!draft) {
+          s.pending = null;
+          return;
+        }
+        // 同一处原文重新点「批注」时保留写到一半的评论（比如收起键盘后重新选中）
+        const prev =
+          s.pending &&
+          s.pending.key === key &&
+          s.pending.draft.offset === draft.offset &&
+          s.pending.draft.excerpt === draft.excerpt
+            ? s.pending.comment
+            : "";
+        s.pending = { key, draft, comment: prev, focus: true };
       }),
     closePanel: () =>
       set((s) => {
         s.panelOpen = false;
         s.pending = null;
+        s.stashedPending = null;
         s.editing = null;
       }),
     setPendingComment: (comment) =>
@@ -155,6 +172,7 @@ export const useDocNotes = create<DocNotesState>()(
       set((s) => {
         const note = s.notes[key]?.find((item) => item.id === id);
         if (!note || note.status !== "draft") return;
+        if (s.pending && s.pending.key === key) s.stashedPending = s.pending;
         s.pending = null;
         s.editing = { key, id, comment: note.comment };
       }),
@@ -165,16 +183,25 @@ export const useDocNotes = create<DocNotesState>()(
     cancelEditing: () =>
       set((s) => {
         s.editing = null;
+        if (s.stashedPending) {
+          s.pending = { ...s.stashedPending, focus: false };
+          s.stashedPending = null;
+        }
       }),
-    saveEditing: () =>
+    saveEditing: (latest) =>
       set((s) => {
         const editing = s.editing;
         const note = editing && s.notes[editing.key]?.find((item) => item.id === editing.id);
-        // 整篇意见没有原文，评论不能为空；带原文的允许只选不评
         if (!editing || !note) return;
-        if (!note.excerpt && !editing.comment.trim()) return;
-        note.comment = editing.comment.trim();
+        const text = (latest ?? editing.comment).trim();
+        // 整篇意见没有原文，评论不能为空；带原文的允许只选不评
+        if (!note.excerpt && !text) return;
+        note.comment = text;
         s.editing = null;
+        if (s.stashedPending) {
+          s.pending = { ...s.stashedPending, focus: false };
+          s.stashedPending = null;
+        }
       }),
     removeNote: (key, id) =>
       set((s) => {
@@ -219,6 +246,7 @@ export const useDocNotes = create<DocNotesState>()(
       set((s) => {
         if (s.pending && s.pending.key !== key) s.pending = null;
         if (s.editing && s.editing.key !== key) s.editing = null;
+      if (s.stashedPending && s.stashedPending.key !== key) s.stashedPending = null;
         s.activeId = null;
         s.missing = {};
       }),
