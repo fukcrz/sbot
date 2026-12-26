@@ -45,7 +45,7 @@ npm run desktop:build
 
 ## 自动更新
 
-- 仅打包态启用（`app.isPackaged`）；启动后 3 秒静默 `checkForUpdates()`，之后每 30 分钟检查。`autoDownload = false`、`autoInstallOnAppQuit = false`：发现新版本只记 `update.available`，仅由「空闲自动安装」（设置中默认关，`desktop-update.json` 的 `autoInstallIdle`）或本机明确指令触发下载与安装。
+- 仅打包态启用（`app.isPackaged`）；启动后 3 秒静默 `checkForUpdates()`，之后每 30 分钟检查（只在 `downloading` 时跳过，就绪时仍检查；发现与就绪版本不同的更高版本会重新下载）。`autoDownload = false`、`autoInstallOnAppQuit = false` 关闭库内置自动下载与退出时自动安装；发现可用版本后主进程在 `update-available` 仍主动 `downloadUpdate()` 后台下载（同一目标版本已在下载/就绪时跳过重复，与设置是否开启无关），但不会自动安装。安装只由「空闲自动安装」（设置中默认关，`desktop-update.json` 的 `autoInstallIdle`）或本机明确指令触发。
 - 更新状态通过 `update:status` IPC 推给主窗口：左下角「设置」上方显示更新入口（下载中 `正在更新 0.1.x` + 百分比 + 进度条、已就绪 `更新已就绪 0.1.x`、失败 `更新失败`），点击经 `update:show-window` 打开更新窗口；更新窗口仍展示更新说明与三态版式。
 - 空闲自动安装：每 5 秒采样，后端经私有 token 通道 `GET /__desktop/update/idle` 报告各 Bot 根会话/运行中 Worker/压缩/待执行调度为空闲（归档 Bot 不计），渲染层 `update:draft-state-query` / `update:draft-state-reply` 回报无未发草稿/附件/引用/发送中；连续 60 秒空闲后复核再 `quitAndInstall(true, true)`。
 - 立即更新指令：本机客户端本机服务会话输入整条 `/update-restart`（或「更新并重启」「立即更新重启」「请帮我更新重启」等固定短句，整条精确匹配、无附件/目录/引用），不发送为聊天消息。主进程校验可信主窗口 sender、主 frame、渲染层 `nativeEvent.isTrusted`（`payload.trusted`）、窗口聚焦、`powerMonitor.getSystemIdleTime() <= 5`、`payload.local`、白名单命令，任一不满足即拒绝并提示；通过后不等空闲、不看草稿，就绪则立即安装，否则置 `immediateUpdateIntent`，下载完成后自动安装；无更新时提示「当前已是最新版本，未重启」。远程聊天/模型文本不会进入该路径。
