@@ -5,7 +5,6 @@ export type AuthGateState =
   | { kind: "checking" }
   | { kind: "ready" }
   | { kind: "login"; status: AuthStatus }
-  | { kind: "https"; status: AuthStatus }
   | { kind: "locked"; status: AuthStatus }
   | { kind: "error"; message: string };
 
@@ -25,7 +24,6 @@ function subscribe(listener: () => void): () => void {
 function gateFromStatus(status: AuthStatus): AuthGateState {
   if (!status.required || status.authenticated) return { kind: "ready" };
   if (status.mode === "locked") return { kind: "locked", status };
-  if (!status.secure) return { kind: "https", status };
   return { kind: "login", status };
 }
 
@@ -64,16 +62,11 @@ export async function loginWithPassword(password: string, remember: boolean): Pr
   });
   if (!response.ok) {
     let message = "登录失败";
-    let code = "";
     try {
-      const body = (await response.json()) as { error?: string; code?: string };
+      const body = (await response.json()) as { error?: string };
       message = body?.error || message;
-      code = body?.code || "";
     } catch {
       // 非 JSON 错误响应
-    }
-    if (response.status === 426 || code === "HTTPS_REQUIRED") {
-      await refreshAuthGate();
     }
     throw new Error(message);
   }

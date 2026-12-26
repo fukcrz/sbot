@@ -396,7 +396,8 @@ export class AuthService {
     const principal = this.authenticate(req, querySecret);
     const method = principal?.method ?? (admin ? "desktop" : "open");
     const mode = this.mode;
-    const canLogin = transport.secure && (mode === "password" || mode === "environment");
+    // HTTP 与 HTTPS 均可登录；secure 仅表示传输是否加密，HTTPS 下 Cookie 才带 Secure。
+    const canLogin = mode === "password" || mode === "environment";
     return {
       required: this.authRequired,
       mode,

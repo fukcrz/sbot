@@ -178,7 +178,7 @@ function Workspace() {
   );
 }
 
-/** 访问门禁：未认证时只渲染登录/HTTPS 指引，业务界面与数据装载在认证后才挂载。 */
+/** 访问门禁：未认证时只渲染登录或锁定提示，业务界面与数据装载在认证后才挂载。 */
 export default function App() {
   const gate = useAuthGate();
   useEffect(() => {

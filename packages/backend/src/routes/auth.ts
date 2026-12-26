@@ -40,9 +40,6 @@ export function registerAuthRoutes(app: FastifyInstance, auth: AuthService): voi
       throw new AuthError(403, "请从当前页面登录", "CROSS_ORIGIN");
     }
     requireJson(req);
-    if (!auth.isSecureRequest(req)) {
-      throw new AuthError(426, "请通过 HTTPS 打开后再登录", "HTTPS_REQUIRED");
-    }
     const body = (req.body && typeof req.body === "object" ? req.body : {}) as { password?: unknown; remember?: unknown };
     try {
       const result = await auth.login(body.password, body.remember === true, req);

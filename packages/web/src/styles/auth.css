@@ -75,13 +75,6 @@
   font-size: 13px;
   line-height: 1.5;
 }
-.authHttps {
-  padding: 10px 12px;
-  border-radius: 10px;
-  background: var(--bg, #111214);
-  overflow-wrap: anywhere;
-  font-size: 13px;
-}
 .authPending {
   color: var(--muted, #9aa0a6);
 }
