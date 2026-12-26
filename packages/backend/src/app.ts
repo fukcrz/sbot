@@ -22,7 +22,7 @@ import { FrpService } from "./frp.ts";
 import { registerFrpRoutes } from "./routes/frp.ts";
 import { registerDesktopUpdateRoutes } from "./desktopUpdate.ts";
 
-export const VERSION = process.env.SBOT_VERSION || "0.1.17";
+export const VERSION = process.env.SBOT_VERSION || "0.1.18";
 export const DEFAULT_PORT = 7268;
 /** 旧版本默认端口：仅用于启动时把指向旧本机地址的服务器记录迁移到当前本机地址 */
 export const LEGACY_DEFAULT_PORT = 37459;
