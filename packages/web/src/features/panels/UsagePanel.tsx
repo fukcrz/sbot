@@ -3,21 +3,49 @@ import { useAppStore, currentBot } from "../../store/appStore";
 import { CustomSelect } from "../../components/CustomSelect";
 import type { Bot, SelectOption, UsageRange, UsageSourceFilter } from "../../types";
 
-/** 将用量记录里的实际调用标识映射为界面上的「供应商名/模型名」 */
-function usageModelLabel(bot: Bot, providerKey: string, modelKey: string) {
-  const raw = `${providerKey}/${modelKey}`;
-  if (!bot.providers.length) return raw;
+/** 把用量记录里的 provider 标识对应当前 Bot 的供应商配置（兼容 Bot 前缀与历史 key） */
+function findUsageProvider(bot: Bot, providerKey: string) {
+  if (!bot.providers.length) return undefined;
   const id = providerKey.includes(":")
     ? providerKey.slice(providerKey.lastIndexOf(":") + 1)
     : providerKey;
-  const provider = bot.providers.find(
-    (item) => item.id === providerKey || item.id === id,
-  );
-  if (!provider) return raw;
+  return bot.providers.find((item) => item.id === providerKey || item.id === id);
+}
+
+/**
+ * 供应商筛选的显示名：优先当前 Bot 的供应商名称，无法映射时保留原始标识；
+ * 同名供应商附加原始标识区分，底层筛选值仍是原始 provider 标识。
+ */
+function usageProviderLabel(bot: Bot, providerKey: string, allKeys: string[]) {
+  const base = (key: string) => findUsageProvider(bot, key)?.name?.trim() || key;
+  const name = base(providerKey);
+  const sameName = allKeys.filter((key) => key !== providerKey && base(key) === name);
+  if (!sameName.length) return name;
+  // 同名供应商附加原始标识尾数区分；从 4 位起逐位加长直到在重名组内唯一
+  const group = [providerKey, ...sameName];
+  let length = 4;
+  while (
+    length < providerKey.length &&
+    group.some((key) => key !== providerKey && key.slice(-length) === providerKey.slice(-length))
+  ) {
+    length += 1;
+  }
+  return `${name}（…${providerKey.slice(-length)}）`;
+}
+
+/** 将用量记录里的实际调用标识映射为界面上的「供应商名/模型名」 */
+function usageModelLabel(
+  bot: Bot,
+  providerKey: string,
+  modelKey: string,
+  allProviderKeys: string[],
+) {
+  const provider = findUsageProvider(bot, providerKey);
+  if (!provider) return `${providerKey}/${modelKey}`;
   const model = provider.models.find(
     (item) => item.model === modelKey || item.id === modelKey,
   );
-  return `${provider.name}/${model?.name || modelKey}`;
+  return `${usageProviderLabel(bot, providerKey, allProviderKeys)}/${model?.name || modelKey}`;
 }
 
 const rangeOptions: SelectOption[] = [
@@ -98,7 +126,9 @@ export function UsagePanel() {
       : knownProviders;
   const providerOptions: SelectOption[] = [
     ["", "全部供应商"],
-    ...providerKeys.map((key): SelectOption => [key, key]),
+    ...providerKeys.map(
+      (key): SelectOption => [key, usageProviderLabel(bot, key, providerKeys)],
+    ),
   ];
 
   const toolbar = (
@@ -335,7 +365,7 @@ export function UsagePanel() {
             <div className="usageRow" key={`${m.provider}/${m.model}`}>
               <div className="usageRowHead">
                 <span className="usageModelName">
-                  {usageModelLabel(bot, m.provider, m.model)}
+                  {usageModelLabel(bot, m.provider, m.model, summary.providers)}
                 </span>
                 <strong>
                   {formatToken(m.input + m.output + m.cacheRead + m.cacheWrite)}
