@@ -127,6 +127,7 @@ export function createMessages(core: Core) {
         if (selected.length >= USER_BATCH_MAX_COUNT || userChars >= USER_BATCH_MAX_CHARS) break;
       }
       hasMore = pending.length > selected.length;
+      const admitted: Array<{ eventId: string; input: BotInputDraft; requestId: string }> = [];
       for (const event of selected) {
         const payload = decodeSchedulerPayload(event.source);
         if (!payload) continue;
@@ -144,20 +145,27 @@ export function createMessages(core: Core) {
             requestId,
           });
         }
-        await core.runtimeOf(botId).submitInput({
-          text: payload.text,
-          ...(payload.attachments ? { attachments: payload.attachments } : {}),
-          ...(payload.quote ? { quote: payload.quote } : {}),
-          ...(payload.docQuote ? { docQuote: payload.docQuote } : {}),
-          ...(payload.messageNotes ? { messageNotes: payload.messageNotes } : {}),
-          visible: payload.visible ?? true,
-          from: payload.from ?? (payload.visible === false ? "wake" : "user"),
-          ...(payload.wake ? { wake: payload.wake } : {}),
-          ...(payload.peerOrigin ? { peer: payload.peerOrigin } : {}),
+        admitted.push({
+          eventId: event.id,
           requestId,
-          ...(payload.visible !== false ? { admitted: true } : {}),
+          input: {
+            text: payload.text,
+            ...(payload.attachments ? { attachments: payload.attachments } : {}),
+            ...(payload.quote ? { quote: payload.quote } : {}),
+            ...(payload.docQuote ? { docQuote: payload.docQuote } : {}),
+            ...(payload.messageNotes ? { messageNotes: payload.messageNotes } : {}),
+            visible: payload.visible ?? true,
+            from: payload.from ?? (payload.visible === false ? "wake" : "user"),
+            ...(payload.wake ? { wake: payload.wake } : {}),
+            ...(payload.peerOrigin ? { peer: payload.peerOrigin } : {}),
+            requestId,
+            ...(payload.visible !== false ? { admitted: true } : {}),
+          },
         });
-        await core.updateMatterEvent(botId, event.id, "handled");
+      }
+      if (admitted.length > 0) {
+        await core.runtimeOf(botId).submitInputBatch(admitted.map((item) => item.input));
+        for (const item of admitted) await core.updateMatterEvent(botId, item.eventId, "handled");
       }
     } catch {
       if (!retryTimers.has(botId)) {

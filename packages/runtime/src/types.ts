@@ -202,6 +202,8 @@ export interface BotRuntime {
   getRootCompactionStatus(): Promise<CompactionStatusView>;
   admitUserMessage(input: Pick<BotInputDraft, "text" | "attachments" | "quote" | "docQuote" | "messageNotes" | "from" | "wake" | "requestId"> & { visible?: boolean }): Promise<{ messageId: string }>;
   submitInput(input: BotInputDraft): Promise<{ submissionId: string; messageId?: string }>;
+  /** 一次事务准入同批尚未提交的输入，并在空闲时只启动一次运行；逐条保留 entry、requestId 幂等与顺序。 */
+  submitInputBatch(inputs: BotInputDraft[]): Promise<Array<{ submissionId: string; messageId?: string }>>;
   /** 结构化提问（Bot 工具用），返回消息 id */
   appendQuestion(input: { question: string; choices: string[] }): Promise<{ messageId: string }>;
   /** 提问超时分钟数（只影响之后发出的提问） */

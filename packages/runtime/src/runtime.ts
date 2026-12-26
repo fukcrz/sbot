@@ -9,7 +9,9 @@ import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite
 import {
   AgentDoc,
   ConversationIdle,
+  GenerationTask,
   Harness,
+  InboxDoc,
   LiveDoc,
   ProviderDoc,
   defineDoc,
@@ -895,8 +897,8 @@ export class Runtime implements BotRuntime {
     return { messageId };
   }
 
-  async submitInput(input: BotInputDraft): Promise<{ submissionId: string; messageId?: string }> {
-    const root = this.requireRoot();
+  /** 把调用方的输入组装成模型内容与 entry；单条提交与批量准入共用同一口径。 */
+  private prepareInput(input: BotInputDraft) {
     const attachments = input.attachments ?? [];
     // 内部输入进入模型上下文的文本开头带来源标记；用户消息与唤醒输入不标记。
     // 标记只进 model content，entry kind/data 与投影（用户可见文本）保持不变。
@@ -908,10 +910,11 @@ export class Runtime implements BotRuntime {
       : withInputTime(buildUserContent(rawText, attachments, input.quote, input.docQuote, input.messageNotes), input.from === "wake" ? "唤醒时间" : "消息时间");
     const kind = input.visible ? UserMessageEntry.kind : InternalInputEntry.kind;
     const messageId = input.visible ? messageIdFor(input.requestId) : undefined;
+    const time = Date.now();
     const data = input.visible
       ? {
           text: input.text ?? "",
-          time: Date.now(),
+          time,
           ...(messageId ? { messageId } : {}),
           ...(input.from ? { from: input.from } : {}),
           ...(input.wake ? { wake: input.wake } : {}),
@@ -923,28 +926,115 @@ export class Runtime implements BotRuntime {
         }
       : {
           from: input.from ?? "system",
-          time: Date.now(),
+          time,
           ...(input.peer ? { peerOrigin: input.peer as unknown as JsonValue } : {}),
         };
+    // 已 admission 的可见消息已经写成 sbot.user_message（立即显示），这里只承载模型输入；
+    // 不能省略 entry：pi-durable 缺省回退为 `pi.user`，会被投影成第二条可见用户消息。
+    const entry = input.admitted
+      ? { kind: AdmittedUserInputEntry.kind, data: { time, ...(messageId ? { messageId } : {}) } }
+      : { kind, data };
+    return { input, content, time, messageId, entry };
+  }
+
+  async submitInput(input: BotInputDraft): Promise<{ submissionId: string; messageId?: string }> {
+    const root = this.requireRoot();
+    const prepared = this.prepareInput(input);
     const submission = await root.submit(
       {
         type: "input",
-        content: content as never,
+        content: prepared.content as never,
         ...(input.requestId ? { requestId: input.requestId } : {}),
         // 中止只停当前轮：排队中的输入（含用户消息与内部输入）一律保留，不随中止撤回，
         // 由 abortRoot 在轮次结束后接着起新一轮处理。
         onAbort: "keep" as const,
-        // 已 admission 的可见消息已经写成 sbot.user_message（立即显示），这里只承载模型输入；
-        // 不能省略 entry：pi-durable 缺省回退为 `pi.user`，会被投影成第二条可见用户消息。
-        entry: input.admitted
-          ? { kind: AdmittedUserInputEntry.kind, data: { time: Date.now(), ...(messageId ? { messageId } : {}) } }
-          : { kind, data },
+        entry: prepared.entry,
       },
       ROOT,
     );
     const submissionId = String(submission.id);
     this.submissionOrigins.set(submissionId, input.peer ? { ...input.peer } : "user");
-    return { submissionId, ...(messageId ? { messageId } : {}) };
+    return { submissionId, ...(prepared.messageId ? { messageId: prepared.messageId } : {}) };
+  }
+
+  async submitInputBatch(inputs: BotInputDraft[]): Promise<Array<{ submissionId: string; messageId?: string }>> {
+    if (inputs.length === 0) return [];
+    const root = this.requireRoot();
+    const prepared = inputs.map((input) => this.prepareInput(input));
+    type BatchResult = { fallback: true } | { fallback?: false; ids: Array<{ submissionId: string; messageId?: string }>; created: Set<string> };
+    // 事务内一次性检查所有 requestId，再把缺失输入逐条落成独立 entry、同一运行承接。
+    // 已有提交（并发重试/崩溃回放）原样返回，不重复写 entry，也不重复起轮。
+    const result = await root.commit<BatchResult>(async (tx) => {
+      const existing = new Map<number, string>();
+      for (let index = 0; index < prepared.length; index += 1) {
+        const requestId = prepared[index].input.requestId;
+        if (!requestId) continue;
+        const record = await tx.submissionByRequest(root.id, requestId);
+        if (!record) continue;
+        if (record.type !== "input") {
+          throw new Error(`Request ${requestId} already identifies a submission of type ${record.type}`);
+        }
+        existing.set(index, String(record.id));
+      }
+      const live = await tx.doc(LiveDoc, root.id);
+      const inbox = await tx.doc(InboxDoc, root.id);
+      const missing = prepared.map((_, index) => index).filter((index) => !existing.has(index));
+      if (missing.length === 0) {
+        return {
+          ids: prepared.map((item, index) => ({
+            submissionId: existing.get(index)!,
+            ...(item.messageId ? { messageId: item.messageId } : {}),
+          })),
+          created: new Set<string>(),
+        };
+      }
+      // 忙碌或已有队列时沿用 pi-durable 的排队边界，不越过既有运行/续轮语义。
+      if (live.run !== undefined || inbox.items.length > 0) return { fallback: true };
+      const createdIds = new Map<number, string>();
+      const runInputs = [];
+      let first: EntryRecord["id"] | undefined;
+      for (const index of missing) {
+        const item = prepared[index];
+        const entry = await tx.appendEntry(root.id, {
+          kind: item.entry.kind,
+          data: item.entry.data,
+          model: [{ role: "user", content: item.content as never, timestamp: item.time }],
+        });
+        const submission = await tx.createSubmission({
+          conversationId: root.id,
+          ...(item.input.requestId ? { requestId: item.input.requestId } : {}),
+          type: "input",
+          status: "placed",
+          entry: entry.id,
+        });
+        const submissionId = String(submission.id);
+        createdIds.set(index, submissionId);
+        runInputs.push(submission.id);
+        first ??= entry.id;
+      }
+      const taskId = await tx.createTask(GenerationTask, {}, { ownership: { kind: "conversation" }, conversationId: root.id });
+      live.run = { taskId, inputs: runInputs, turns: 0, ...(first ? { first } : {}) };
+      delete live.runFailure;
+      return {
+        ids: prepared.map((item, index) => ({
+          submissionId: createdIds.get(index) ?? existing.get(index)!,
+          ...(item.messageId ? { messageId: item.messageId } : {}),
+        })),
+        created: new Set(createdIds.values()),
+      };
+    }, ROOT);
+    if (result.fallback) {
+      const ids: Array<{ submissionId: string; messageId?: string }> = [];
+      for (const input of inputs) ids.push(await this.submitInput(input));
+      return ids;
+    }
+    for (let index = 0; index < prepared.length; index += 1) {
+      const submissionId = result.ids[index].submissionId;
+      if (!result.created.has(submissionId)) continue;
+      const peer = prepared[index]?.input.peer;
+      this.submissionOrigins.set(submissionId, peer ? { botId: peer.botId, name: peer.name } : "user");
+    }
+    return result.ids;
   }
 
   async appendQuestion(input: { question: string; choices: string[] }): Promise<{ messageId: string }> {
