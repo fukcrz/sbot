@@ -25,8 +25,8 @@ import { clearDialogFit, fitDialogToVisualViewport } from "../notes/noteViewport
 
 /** 移动端弹层：收起态外露的把手高度，默认高度与上滑后高度占可视高度的比例 */
 const SHEET_PEEK = 64;
-const SHEET_HALF = 0.4;
-const SHEET_FULL = 0.86;
+const SHEET_HALF = 0.6;
+const SHEET_FULL = 0.92;
 /** 拖动超过这个距离（px）才算拖拽而不是点击 */
 const DRAG_SLOP = 6;
 /** 输入框失焦后多久让弹层回落（毫秒）：要晚于手指抬起触发的那次点击 */
@@ -216,7 +216,9 @@ export function DocNotesPanel({
   const showToast = useAppStore((s) => s.showToast);
   const quick = useDocNotes((s) => s.quick);
   const reply = useDocNotes((s) => s.reply[docKey] ?? "");
+  const replyOpen = useDocNotes((s) => !!s.replyOpen[docKey]);
   const setReply = useDocNotes((s) => s.setReply);
+  const setReplyOpen = useDocNotes((s) => s.setReplyOpen);
   const setQuickComment = useDocNotes((s) => s.setQuickComment);
   const cancelQuick = useDocNotes((s) => s.cancelQuick);
   const addQuickNote = useDocNotes((s) => s.addQuickNote);
@@ -396,7 +398,9 @@ export function DocNotesPanel({
       typingTimer.current = null;
     }
     if (typing) setTyping(false);
-  }, [pending, editing, typing]);
+    // 只在「在写/在编辑」结束的那次切换里回落；不能把 typing 放进依赖，否则回复输入框聚焦后 setTyping(true) 会立刻被这次 effect 清掉
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pending, editing]);
 
   // 条目进入编辑时把它滚进可视区
   useEffect(() => {
@@ -454,14 +458,17 @@ export function DocNotesPanel({
           text || undefined,
         );
         setStatus(docKey, ids, "sent", messageId);
-        if ((useDocNotes.getState().reply[docKey] ?? "").trim() === text) setReply(docKey, "");
+        if ((useDocNotes.getState().reply[docKey] ?? "").trim() === text) {
+          setReply(docKey, "");
+          setReplyOpen(docKey, false);
+        }
         showToast("已发送");
       } catch {
         setStatus(docKey, ids, "failed");
         showToast("发送失败");
       }
     },
-    [botId, docKey, item, sendDocQuote, setStatus, setReply, showToast],
+    [botId, docKey, item, sendDocQuote, setStatus, setReply, setReplyOpen, showToast],
   );
 
   const quickOverlay = quickHere ? (
@@ -482,6 +489,9 @@ export function DocNotesPanel({
   const draftNotes = notes.filter((note) => note.status === "draft");
   const sending = notes.some((note) => note.status === "sending");
   const pendingHere = pending && pending.key === docKey ? pending : null;
+  // 整篇意见：没有原文的待写草稿（或正在编辑的整篇草稿）
+  const wholeOpen = !!pendingHere && !pendingHere.draft.excerpt;
+  const editingWhole = !!editing && editing.key === docKey && !notes.find((n) => n.id === editing.id)?.excerpt;
 
   const submitPending = (latest: string) => {
     if (!pendingHere) return;
@@ -587,49 +597,64 @@ export function DocNotesPanel({
           />
         ))}
       </div>
-      {(pendingHere || !editing) && (
-      <div className="docNotesInput">
-        {pendingHere ? (
-          <NoteEditor
-            key={`${pendingHere.draft.offset}:${pendingHere.draft.excerpt.length}`}
-            excerpt={pendingHere.draft.excerpt}
-            value={pendingHere.comment}
-            autoFocus={pendingHere.focus !== false}
-            submitLabel="添加"
-            onChange={setPendingComment}
-            onSubmit={submitPending}
-            onCancel={cancelPending}
+      {(pendingHere || editingWhole) && (
+        <div className="docNotesInput">
+          {pendingHere && (
+            <NoteEditor
+              key={`${pendingHere.draft.offset}:${pendingHere.draft.excerpt.length}`}
+              excerpt={pendingHere.draft.excerpt}
+              value={pendingHere.comment}
+              autoFocus={pendingHere.focus !== false}
+              submitLabel="添加"
+              onChange={setPendingComment}
+              onSubmit={submitPending}
+              onCancel={cancelPending}
+            />
+          )}
+        </div>
+      )}
+      {(!typing || (!pendingHere && !editing)) && (
+      <div className="docNotesFoot">
+        {replyOpen && (
+          <textarea
+            className="docNotesReply"
+            rows={1}
+            aria-label="整体回复"
+            placeholder="整体回复"
+            value={reply}
+            onChange={(e) => setReply(docKey, e.target.value)}
           />
-        ) : (
+        )}
+        <div className="docNotesRow">
           <button
             type="button"
-            className="secondary full"
-            onClick={() => useDocNotes.getState().openPanel(docKey, WHOLE_DOC)}
+            className="secondary"
+            aria-pressed={wholeOpen || editingWhole}
+            onClick={() => {
+              if (wholeOpen) cancelPending();
+              else if (editingWhole) useDocNotes.getState().cancelEditing();
+              else useDocNotes.getState().openPanel(docKey, WHOLE_DOC);
+            }}
           >
-            <Icon name="pencil" />
-            <span>整篇意见</span>
+            整篇意见
           </button>
-        )}
-      </div>
-      )}
-      {(!typing || draftNotes.length > 0) && (
-      <div className="docNotesFoot">
-        <textarea
-          className="docNotesReply"
-          rows={1}
-          aria-label="整体回复"
-          placeholder="整体回复"
-          value={reply}
-          onChange={(e) => setReply(docKey, e.target.value)}
-        />
-        <button
-          type="button"
-          className="primary full"
-          disabled={!draftNotes.length || sending}
-          onClick={() => void send(draftNotes)}
-        >
-          {sending ? "正在发送" : `发送 ${draftNotes.length} 条`}
-        </button>
+          <button
+            type="button"
+            className="secondary"
+            aria-pressed={replyOpen}
+            onClick={() => setReplyOpen(docKey, !replyOpen)}
+          >
+            整体回复
+          </button>
+          <button
+            type="button"
+            className="primary"
+            disabled={!draftNotes.length || sending}
+            onClick={() => void send(draftNotes)}
+          >
+            {sending ? "正在发送" : `发送 ${draftNotes.length} 条`}
+          </button>
+        </div>
       </div>
       )}
     </aside>

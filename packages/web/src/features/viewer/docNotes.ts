@@ -69,6 +69,8 @@ interface DocNotesState {
   quick: DocQuick | null;
   /** 每个文档的「整体回复」文字（随批注合并发送，退出查看器保留） */
   reply: Record<string, string>;
+  /** 整体回复输入框是否展开（按文档记，默认收起，避免固定区挤掉批注列表） */
+  replyOpen: Record<string, boolean>;
   /** 暂存的新批注：去编辑已有草稿时先把没写完的新批注收起来，编辑完恢复，不丢草稿 */
   stashedPending: { key: string; draft: DocDraft; comment: string } | null;
   /** 正在编辑的草稿 */
@@ -94,6 +96,7 @@ interface DocNotesState {
   /** 轻量编辑器点「完成」：加入草稿列表并收起编辑器，列表保持原来的开关状态 */
   addQuickNote: (key: string, draft: DocDraft, comment: string) => void;
   setReply: (key: string, text: string) => void;
+  setReplyOpen: (key: string, open: boolean) => void;
   setPendingComment: (comment: string) => void;
   cancelPending: () => void;
   addNote: (key: string, draft: DocDraft, comment: string) => void;
@@ -127,6 +130,7 @@ export const useDocNotes = create<DocNotesState>()(
     pending: null,
     quick: null,
     reply: {},
+    replyOpen: {},
     stashedPending: null,
     editing: null,
     activeId: null,
@@ -203,6 +207,10 @@ export const useDocNotes = create<DocNotesState>()(
       set((s) => {
         if (s.reply[key] === text) return;
         s.reply[key] = text;
+      }),
+    setReplyOpen: (key, open) =>
+      set((s) => {
+        s.replyOpen[key] = open;
       }),
     setPendingComment: (comment) =>
       set((s) => {

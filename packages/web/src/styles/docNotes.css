@@ -89,7 +89,7 @@ mark.docMark[data-active] {
   right: 0;
   bottom: 0;
   width: auto;
-  height: 40%;
+  height: 60%;
   max-height: none;
   border-left: 0;
   border-top: 1px solid var(--stroke);
@@ -240,8 +240,29 @@ mark.docMark[data-active] {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 10px 12px max(12px, env(safe-area-inset-bottom));
+  padding: 10px 12px max(12px, var(--safe-b, env(safe-area-inset-bottom, 0px)));
   border-top: 1px solid var(--line);
+}
+/* 底栏一行开关：[整篇意见][整体回复][发送 N 条]（整篇/整体回复按需展开，平时只占一行，把空间留给列表） */
+.docNotesRow {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+}
+.docNotesRow .secondary {
+  flex: none;
+  white-space: nowrap;
+  padding: 4px 11px;
+}
+.docNotesRow .secondary[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  color: var(--accent);
+}
+.docNotesRow .primary {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
 }
 .docNoteEditor {
   display: flex;
@@ -323,9 +344,23 @@ mark.docMark[data-active] {
   flex: none;
   padding: 8px 12px;
 }
-/* 可视高度极矮（键盘占比大或横屏）时：再收掉发送栏与标签，优先保证输入、光标与添加/取消完整可见可点 */
-.docNotes[data-compact="true"] .docNotesFoot {
+/* 输入态：列表保留可读高度（不因输入区变大而塔掉） */
+.docNotes.sheet.typing .docNotesList {
+  min-height: 60px;
+}
+.docNotes.sheet.typing .docNotesFoot {
+  padding: 8px 12px calc(8px + var(--safe-b, env(safe-area-inset-bottom, 0px)));
+}
+.docNotes.sheet.typing .docNotesRow button {
+  min-height: 42px;
+}
+/* 可视高度极矮（键盘占比大或横屏）时：收起非输入态底栏与标签，优先保证输入、光标与添加/取消完整可见可点 */
+.docNotes[data-compact="true"]:not(.typing) .docNotesFoot {
   display: none;
+}
+.docNotes[data-compact="true"] .docNotesReply {
+  min-height: 32px;
+  max-height: 54px;
 }
 .docNotes[data-compact="true"] .docNoteLabel {
   display: none;
@@ -421,6 +456,9 @@ mark.docMark[data-active] {
   }
   .docNotesFoot .primary {
     min-height: 46px;
+  }
+  .docNotesRow .secondary {
+    min-height: 44px;
   }
 }
 @media (prefers-reduced-motion: reduce) {

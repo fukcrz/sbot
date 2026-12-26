@@ -73,6 +73,8 @@ export function ViewerText({ item, botId }: { item: PreviewItem; botId: string }
   const indexRef = useRef<{ body: HTMLElement; index: DocIndex } | null>(null);
   // 选文时记下原文所在块元素与它在舞台可视区里的位置：键盘弹起期间让它留在上方可见，收起后回到原位
   const anchorRef = useRef<{ el: HTMLElement; topInStage: number; dialogH: number } | null>(null);
+  // 最近一次选文所在的块：手机上点工具条时系统选区可能已收起，锚点取它
+  const pickedBlockRef = useRef<HTMLElement | null>(null);
   const quickKey = useDocNotes((s) => (s.quick && s.quick.key === key ? s.quick.key : null));
   const quickOpen = !!quickKey;
 
@@ -128,6 +130,12 @@ export function ViewerText({ item, botId }: { item: PreviewItem; botId: string }
     if (!found) return;
     const clipped = clipExcerpt(found);
     const rect = range.getBoundingClientRect();
+    // 记下选文所在的块：即使之后选区被系统收起，点工具条时仍能把它留在编辑器上方可见
+    const startNode = range.startContainer;
+    const startEl = startNode.nodeType === Node.TEXT_NODE ? startNode.parentElement : (startNode as HTMLElement);
+    const pickedBlock =
+      startEl?.closest<HTMLElement>("p, pre, li, h1, h2, h3, h4, h5, h6, blockquote, td, th, dt, dd") ?? startEl;
+    if (pickedBlock && body.contains(pickedBlock)) pickedBlockRef.current = pickedBlock;
     setPicked({
       ...clipped,
       // 桌面贴选区上方；移动端放在屏幕底部，避开系统选区菜单
@@ -227,7 +235,10 @@ export function ViewerText({ item, botId }: { item: PreviewItem; botId: string }
           ? range.startContainer.parentElement
           : (range.startContainer as HTMLElement)
         : null;
-      const block = node?.closest<HTMLElement>("p, pre, li, h1, h2, h3, h4, h5, h6, blockquote, td, th, dt, dd") ?? node;
+      const block =
+        node?.closest<HTMLElement>("p, pre, li, h1, h2, h3, h4, h5, h6, blockquote, td, th, dt, dd") ??
+        node ??
+        pickedBlockRef.current;
       if (stage && block && stage.contains(block)) {
         anchorRef.current = {
           el: block,
@@ -254,6 +265,9 @@ export function ViewerText({ item, botId }: { item: PreviewItem; botId: string }
     const fit = () => {
       const el = anchor?.el;
       if (!el || !el.isConnected) return;
+      // 选文靠近文末时底部没有多余内容可滚：给舞台临时让出编辑器高度，才能把原文块抬到编辑器上方
+      const qh = document.querySelector<HTMLElement>("#viewer .noteQuick")?.offsetHeight ?? 0;
+      stage.style.paddingBottom = qh ? `${Math.round(qh + 16)}px` : "";
       const stageRect = stage.getBoundingClientRect();
       const top = el.getBoundingClientRect().top - stageRect.top;
       if (top > stage.clientHeight * 0.42) stage.scrollTop += top - stage.clientHeight * 0.25;
@@ -281,6 +295,7 @@ export function ViewerText({ item, botId }: { item: PreviewItem; botId: string }
       };
     }
     // 刚收起：等键盘收回、弹层高度回到原值后把原文块放回选文前的可视位置
+    stage.style.paddingBottom = "";
     const snap = anchorRef.current;
     anchorRef.current = null;
     if (!snap || !snap.el.isConnected) return;
