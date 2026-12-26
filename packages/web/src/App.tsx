@@ -7,7 +7,6 @@ import { Panel } from "./features/panels/Panel";
 import { DialogHost } from "./features/DialogHost";
 import { SettingsModal } from "./features/settings/SettingsModal";
 import { Viewer } from "./features/viewer/Viewer";
-import { ChatNotesReader } from "./features/chat/notes/ChatNotesReader";
 import { useMessageNotes } from "./features/chat/notes/messageNotesStore";
 import { Toast } from "./components/Toast";
 import { ContextMenu } from "./features/sidebar/ContextMenu";
@@ -99,12 +98,13 @@ function Workspace() {
     const onKeyDown = (e: KeyboardEvent) => {
       if (
         document.querySelector(
-          "#dialog[open], #settingsModal[open], #notesReader[open], .customSelect.open",
+          "#dialog[open], #settingsModal[open], .customSelect.open",
         )
       )
         return;
-      // 普通消息批注阅读页打开期间：Esc 交给它自己的对话框分层收口，其他全局快捷键不穿透
-      if (useMessageNotes.getState().reader) return;
+      // 消息批注轻量编辑器打开期间：Esc 交给它分层收起，其他全局快捷键不穿透
+      const notesNow = useMessageNotes.getState();
+      if (notesNow.quick) return;
       const store = useAppStore.getState();
       if (e.altKey && ["ArrowUp", "ArrowDown"].includes(e.key)) {
         e.preventDefault();
@@ -170,7 +170,6 @@ function Workspace() {
       <DialogHost />
       <SettingsModal />
       <Viewer />
-      <ChatNotesReader />
       <ContextMenu />
       <WindowControls />
       <Toast />

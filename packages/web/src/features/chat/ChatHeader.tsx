@@ -3,6 +3,8 @@ import { Avatar } from "../../components/Avatar";
 import { Icon } from "../../components/Icon";
 import type { Bot } from "../../types";
 import { sessionTodos } from "../todos/todos";
+import { useMessageNotes } from "./notes/messageNotesStore";
+import { toggleChatNotesPanel } from "./notes/actions";
 
 export function ChatHeader({ bot }: { bot: Bot | null }) {
   const panelPath = useAppStore((s) => s.panelPath);
@@ -14,6 +16,10 @@ export function ChatHeader({ bot }: { bot: Bot | null }) {
     const server = s.servers.find((item) => item.id === s.currentServerId);
     return bot ? sessionTodos(s.todos, server?.id ?? "", bot.id).length : 0;
   });
+  const notesCount = useMessageNotes((s) =>
+    bot ? (s.bots[bot.id]?.notes ?? []).filter((n) => n.status !== "sent").length : 0,
+  );
+  const notesOpen = useMessageNotes((s) => (bot ? !!s.bots[bot.id]?.panelOpen : false));
 
   return (
     <header>
@@ -37,6 +43,16 @@ export function ChatHeader({ bot }: { bot: Bot | null }) {
         </button>
       )}
       <span className="grow" />
+      <button
+        className="ib chatOnly notesEntry"
+        title="批注"
+        aria-label="批注"
+        aria-expanded={notesOpen}
+        onClick={() => bot && toggleChatNotesPanel(bot.id)}
+      >
+        <Icon name="pencil" />
+        {notesCount > 0 && <span className="notesBadge">{notesCount}</span>}
+      </button>
       <button
         className="ib chatOnly todoEntry"
         title="待办"

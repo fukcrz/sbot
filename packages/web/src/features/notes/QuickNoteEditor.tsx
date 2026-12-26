@@ -1,12 +1,14 @@
-import { useLayoutEffect, useRef } from "react";
-import { NoteEditor } from "./NoteEditor";
+import { useCallback, useId, useLayoutEffect, useRef, useState } from "react";
+import { COMMENT_MAX_CHARS } from "./noteShared";
+import { submitOnEnter } from "./NoteEditor";
 import { fitDialogToVisualViewport, clearDialogFit } from "./noteViewport";
 import type { MenuAnchor } from "../../components/ActionMenu";
 
 /**
- * 选文后出现的轻量批注编辑器（fixed 浮层，不占文档/消息流，不给舞台加 paddingBottom）。
- * 触屏：把所在 <dialog> 贴合 visualViewport，编辑器贴键盘上沿并限高内滚，上方继续显示原文上下文；
- * 桌面：贴选区下方（放不下翻到上方），宽度限制在 420px 内。
+ * 选文后出现的轻量批注编辑器（不占文档/消息流）：
+ * 顶部「取消 / 批注 / 完成」常驻，不随内容滚动，短视口（软键盘上方）也完整可点；
+ * 中部滚动区：原文引用最多两行，点一下展开/收起；意见输入框随内容增高（有上限）。
+ * 触屏：把所在 <dialog> 贴合 visualViewport，贴键盘上沿；桌面：贴选区下方（放不下翻到上方）。
  * 组件卸载即消失；提交/取消由调用方先 blur 再卸载输入框以收起软键盘。
  */
 export function QuickNoteEditor({
@@ -33,6 +35,35 @@ export function QuickNoteEditor({
   className?: string;
 }) {
   const boxRef = useRef<HTMLDivElement>(null);
+  const taRef = useRef<HTMLTextAreaElement>(null);
+  const id = useId();
+  const [expanded, setExpanded] = useState(false);
+  // 整篇意见没有原文，评论必填；带原文的允许只选不评
+  const required = !excerpt;
+  const canSubmit = !required || !!value.trim();
+
+  // 同步聚焦（放在 layout effect 里，配合调用方 flushSync 仍算用户手势，手机才会弹键盘）
+  useLayoutEffect(() => {
+    taRef.current?.focus({ preventScroll: true });
+  }, []);
+
+  // 输入自增高度，超出上限后输入框内部滚动
+  useLayoutEffect(() => {
+    const ta = taRef.current;
+    if (!ta) return;
+    ta.style.height = "auto";
+    ta.style.height = `${Math.min(ta.scrollHeight, 132)}px`;
+  }, [value]);
+
+  const submit = useCallback(() => {
+    const latest = taRef.current?.value ?? value;
+    taRef.current?.blur();
+    onSubmit(latest);
+  }, [onSubmit, value]);
+  const cancel = useCallback(() => {
+    taRef.current?.blur();
+    onCancel();
+  }, [onCancel]);
 
   useLayoutEffect(() => {
     if (!touch || !dialog) return;
@@ -88,18 +119,63 @@ export function QuickNoteEditor({
   return (
     <div
       ref={boxRef}
-      className={`noteQuick docQuickNote${touch ? " touch" : ""}${className ? ` ${className}` : ""}`}
+      className={`noteQuick${touch ? " touch" : ""}${className ? ` ${className}` : ""}`}
       role="dialog"
       aria-label="批注"
     >
-      <NoteEditor
-        excerpt={excerpt}
-        value={value}
-        submitLabel="完成"
-        onChange={onChange}
-        onSubmit={onSubmit}
-        onCancel={onCancel}
-      />
+      <div className="qbody">
+        {excerpt ? (
+          <div
+            className={`qex${expanded ? " open" : ""}`}
+            role="button"
+            tabIndex={0}
+            aria-expanded={expanded}
+            title={expanded ? "收起原文" : "展开原文"}
+            onClick={() => setExpanded((v) => !v)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                setExpanded((v) => !v);
+              }
+            }}
+          >
+            {excerpt}
+          </div>
+        ) : (
+          <div className="qwhole">整篇</div>
+        )}
+        <label className="qLabel" htmlFor={id} hidden>
+          意见
+        </label>
+        <textarea
+          ref={taRef}
+          id={id}
+          rows={2}
+          required={required}
+          placeholder="写下你的意见或问题"
+          aria-label="意见"
+          maxLength={COMMENT_MAX_CHARS}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          onKeyDown={(e) =>
+            submitOnEnter(e, submit)
+          }
+        />
+      </div>
+      <div className="qfoot">
+        <button type="button" className="qcancel" onPointerDown={(e) => e.preventDefault()} onClick={cancel}>
+          取消
+        </button>
+        <button
+          type="button"
+          className="qdone"
+          disabled={!canSubmit}
+          onPointerDown={(e) => e.preventDefault()}
+          onClick={submit}
+        >
+          完成
+        </button>
+      </div>
     </div>
   );
 }

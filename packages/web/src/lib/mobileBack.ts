@@ -1,6 +1,7 @@
-import { useAppStore } from "../store/appStore";
+import { currentBot, useAppStore } from "../store/appStore";
 import { useDocNotes } from "../features/viewer/docNotes";
 import { useMessageNotes } from "../features/chat/notes/messageNotesStore";
+import { exitNotesMode } from "../features/chat/notes/actions";
 import type { AppState } from "../store/types";
 
 /**
@@ -25,10 +26,36 @@ function onChatEntry(): boolean {
   return state?.sbotMobile === CHAT_ENTRY;
 }
 
+/** 当前会话上的消息批注浮层：轻量编辑器、列表、原地编辑、批注模式（逐层返回） */
+function chatNotesLayers(): {
+  botId: string | undefined;
+  quick: boolean;
+  editing: boolean;
+  panelOpen: boolean;
+  mode: boolean;
+} {
+  const s = useAppStore.getState();
+  const n = useMessageNotes.getState();
+  const botId = currentBot(s)?.id;
+  const b = botId ? n.bots[botId] : undefined;
+  return {
+    botId,
+    quick: !!n.quick && n.quick.botId === botId,
+    editing: !!b?.editing,
+    panelOpen: !!b?.panelOpen,
+    mode: !!b?.mode,
+  };
+}
+
+function hasChatNotesOverlay(): boolean {
+  const c = chatNotesLayers();
+  return c.quick || c.editing || c.panelOpen || c.mode;
+}
+
 function hasOverlay(s: AppState): boolean {
   return (
     !!s.viewer ||
-    !!useMessageNotes.getState().reader ||
+    hasChatNotesOverlay() ||
     s.settingsOpen ||
     !!s.modal ||
     !!s.contextMenu ||
@@ -87,19 +114,21 @@ export function installMobileBack(): () => void {
       const notes = useDocNotes.getState();
       if (notes.panelOpen) notes.closePanel();
       else s.closeViewer();
-    } else if (msgNotes.reader) {
-      // 普通消息批注阅读页分层收口：输入编辑器 → 管理列表 → 阅读页；草稿保留
+    } else if (hasChatNotesOverlay()) {
+      // 消息批注分层收口：编辑器 → 列表内编辑 → 批注列表 → 批注模式；草稿保留
+      const layers = chatNotesLayers();
+      const botId = layers.botId;
       const active = document.activeElement;
-      if (msgNotes.quick) {
+      if (layers.quick) {
         if (active instanceof HTMLElement) active.blur();
         msgNotes.cancelQuick();
-      } else if (msgNotes.editing) {
+      } else if (botId && layers.editing) {
         if (active instanceof HTMLElement) active.blur();
-        msgNotes.cancelEditing();
-      } else if (msgNotes.reader.panelOpen) {
-        msgNotes.setPanelOpen(false);
-      } else {
-        msgNotes.closeReader();
+        msgNotes.cancelEditing(botId);
+      } else if (botId && layers.panelOpen) {
+        msgNotes.setPanelOpen(botId, false);
+      } else if (botId && layers.mode) {
+        exitNotesMode(botId);
       }
     } else if (s.settingsOpen) s.closeSettings();
     else if (s.contextMenu) s.closeContextMenu();

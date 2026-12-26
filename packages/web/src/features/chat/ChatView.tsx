@@ -4,6 +4,9 @@ import { ChatHeader } from "./ChatHeader";
 import { ChatComposer } from "./ChatComposer";
 import { MessageLog } from "./MessageLog";
 import { useChatScroll, useFileIntake } from "./useChatUi";
+import { useMessageNotes } from "./notes/messageNotesStore";
+import { ChatNotesLayer } from "./notes/ChatNotesLayer";
+import { exitNotesMode, openNotesPanel } from "./notes/actions";
 
 export function ChatView() {
   const bot = useAppStore(currentBot) ?? null;
@@ -30,10 +33,33 @@ export function ChatView() {
     if (bot.hasNewer) void returnToLatest(bot.id);
     else scrollToBottom();
   };
+  const botId = bot?.id;
+  const notesMode = useMessageNotes((s) => (botId ? (s.bots[botId]?.mode ?? false) : false));
+  const selBlocked = useMessageNotes((s) => (botId ? (s.bots[botId]?.selBlocked ?? false) : false));
+  const pendingNotes = useMessageNotes((s) =>
+    botId ? (s.bots[botId]?.notes ?? []).filter((n) => n.status !== "sent").length : 0,
+  );
+  const notesPanelOpen = useMessageNotes((s) => (botId ? (s.bots[botId]?.panelOpen ?? false) : false));
+  const quickOpen = useMessageNotes((s) => !!s.quick && s.quick.botId === botId);
+  // 底部入口：有草稿且没在看列表/写意见时出现（只是入口，不自动展开列表）
+  const showDock = !!bot && pendingNotes > 0 && !notesPanelOpen && !quickOpen;
 
   return (
-    <main>
+    <main className={notesMode ? "notes-mode" : undefined}>
       <ChatHeader bot={bot} />
+      {bot && notesMode && (
+        <div className="notesModeBar" role="status">
+          <Icon name="pencil" />
+          <span className="notesModeText grow">
+            {selBlocked
+              ? "这里放不下入口，滚动后再选"
+              : "批注模式 · 选字后点「批注」，可连续选"}
+          </span>
+          <button type="button" className="secondary" onClick={() => exitNotesMode(bot.id)}>
+            退出
+          </button>
+        </div>
+      )}
       <MessageLog
         bot={bot}
         servers={servers}
@@ -61,6 +87,14 @@ export function ChatView() {
         <Icon name="upload" />
         <span>{bot ? `松开添加到 ${bot.name}` : "松开添加"}</span>
       </div>
+      {bot && showDock && (
+        <div className="notesDock" id="notesDock">
+          <span className="notesDockSum">{`已写 ${pendingNotes} 条批注`}</span>
+          <button type="button" className="primary" onClick={() => openNotesPanel(bot.id)}>
+            查看并发送
+          </button>
+        </div>
+      )}
       {bot?.archivedAt ? (
         <div id="archivedBar" className="archivedBar">
           <span className="grow">{bot.inheritPending ? "已归档 · 历史只读 · 继承有更新" : "已归档 · 历史只读"}</span>
@@ -70,6 +104,16 @@ export function ChatView() {
         </div>
       ) : (
         <ChatComposer bot={bot} onBeforeSend={follow} />
+      )}
+      {bot && (
+        <ChatNotesLayer
+          bot={bot}
+          onSent={() => {
+            follow();
+            if (bot.hasNewer) void returnToLatest(bot.id);
+            else scrollToBottom();
+          }}
+        />
       )}
     </main>
   );

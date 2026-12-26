@@ -1,4 +1,5 @@
 import {
+  memo,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -6,6 +7,7 @@ import {
   type MouseEvent,
   type PointerEvent,
   type ReactNode,
+  type RefObject,
 } from "react";
 import { useAppStore } from "../../store/appStore";
 import { Icon, type IconName } from "../../components/Icon";
@@ -16,6 +18,11 @@ import type { MessageMenuState } from "./useMessageInteractions";
 import { Markdown } from "./Markdown";
 import { isAnnotatableMessage } from "./notes/annotatable";
 import { MessageNotesBlock } from "./notes/MessageNotesBlock";
+import { clearNoteMarks, wrapMessageMarks } from "./notes/noteText";
+import { focusChatNote } from "./notes/actions";
+import { NOTE_STATUS_TEXT, type OrderedNote } from "./notes/messageNotesStore";
+import { buildIndex } from "../viewer/docText";
+import { isTouchLayout } from "../notes/noteShared";
 import { formatDateTime, isTextFileName, plainText } from "../../lib/utils";
 import { galleryImagesOf, type AlbumImage, type AlbumInfo } from "./albums";
 import { attachmentTodoSource, messageTodoSource } from "../todos/todos";
@@ -182,7 +189,7 @@ export function MessageMenu({
   botId: string;
   onCopy: () => void;
   onReply: () => void;
-  /** 进入普通消息批注阅读页（仅普通可批注文本消息提供） */
+  /** 进入消息批注模式（移动端长按菜单；普通可批注消息提供） */
   onAnnotate?: () => void;
   canOpenFolder: boolean;
   onOpenFolder: (path: string) => void;
@@ -256,7 +263,7 @@ export function MessageMenu({
               <span>引用回复</span>
             </button>
           )}
-          {onAnnotate && isAnnotatableMessage(menu.message) && (
+          {onAnnotate && isTouchLayout() && isAnnotatableMessage(menu.message) && (
             <button
               type="button"
               onClick={() => {
@@ -279,6 +286,29 @@ export function MessageMenu({
     </ActionMenu>
   );
 }
+
+/** 用户自己的纯文本消息：只把文字交给 DOM，重渲染时不重建文本节点，保住批注高亮与选区 */
+const EMPTY_NOTES: OrderedNote[] = [];
+const UserText = memo(function UserText({ text }: { text: string }) {
+  return <>{text}</>;
+});
+
+/** 普通消息正文的轻量包装：重渲染时不重建正文，避免清除就地高亮与正在拖选的选区 */
+const MsgBody = memo(function MsgBody({
+  role,
+  text,
+  bodyRef,
+}: {
+  role: "user" | "bot";
+  text: string;
+  bodyRef: RefObject<HTMLDivElement | null>;
+}) {
+  return (
+    <div className="msgBody" ref={bodyRef}>
+      {role === "user" ? <UserText text={text} /> : <Markdown text={text} />}
+    </div>
+  );
+});
 
 /** 文档批注消息气泡：文件名 + 每条批注的原文与评论（纯展示） */
 function DocQuoteBlock({ docQuote }: { docQuote: DocQuote }) {
@@ -876,6 +906,9 @@ export interface MessageItemProps {
   onPointerCancel: (e: PointerEvent<HTMLElement>) => void;
   onPointerMove: (e: PointerEvent<HTMLElement>) => void;
   onContextMenu: (e: MouseEvent<HTMLElement>) => void;
+  /** 当前消息上的批注（已按对话顺序编号）与其就地高亮/角标 */
+  notes?: OrderedNote[];
+  activeNoteId?: string | null;
   onCopy: () => void;
   onReply: (() => void) | null;
   /** 文件行引用回复：只引用该文件 */
@@ -900,6 +933,8 @@ export function MessageItem({
   onPointerCancel,
   onPointerMove,
   onContextMenu,
+  notes,
+  activeNoteId,
   onCopy,
   onReply,
   onReplyFile,
@@ -931,6 +966,48 @@ export function MessageItem({
     <MessageTools onCopy={onCopy} onReply={onReply} />
   ) : null;
   const hasTextBubble = chat && (!!m.text || !!m.docQuote || !!m.messageNotes?.length);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const noteItems = notes ?? EMPTY_NOTES;
+  // 原文高亮：按归一文本偏移把正文包进 <mark class="mk">（同段多处/重叠合并为一个 mark，角标如 3+4）
+  useLayoutEffect(() => {
+    const body = bodyRef.current;
+    if (!body) return;
+    clearNoteMarks(body);
+    if (!noteItems.length) return;
+    const index = buildIndex(body);
+    wrapMessageMarks(
+      body,
+      index,
+      noteItems.map((n) => ({
+        id: n.id,
+        number: n.number,
+        status: n.status,
+        start: n.start,
+        end: n.end,
+      })),
+    );
+  }, [m.id, m.text, noteItems]);
+  // 当前批注的高亮加 active（只改属性，不重包）
+  useLayoutEffect(() => {
+    const body = bodyRef.current;
+    if (!body) return;
+    for (const mark of Array.from(body.querySelectorAll<HTMLElement>("mark.mk"))) {
+      const ids = (mark.dataset.notes ?? "").split(",");
+      if (activeNoteId && ids.includes(activeNoteId)) mark.setAttribute("data-active", "");
+      else mark.removeAttribute("data-active");
+    }
+  }, [activeNoteId, m.text, noteItems]);
+  // 点原文高亮：打开批注列表并定位到该条（正在拖选时不算点击）
+  const onBubbleClick = (e: MouseEvent<HTMLDivElement>) => {
+    const bubble = e.currentTarget;
+    const target = e.target as HTMLElement;
+    const mark = target.closest?.<HTMLElement>("mark.mk");
+    if (!mark || !bubble.contains(mark)) return;
+    const sel = window.getSelection();
+    if (sel && !sel.isCollapsed && sel.anchorNode && bubble.contains(sel.anchorNode)) return;
+    const first = mark.dataset.notes?.split(",")[0];
+    if (first) focusChatNote(bot.id, first, { openPanel: true });
+  };
   // 并入前一条图集的消息：只留一个零高度节点，供跳转定位与数据索引，不显示内容
   if (album.role === "member")
     return (
@@ -992,18 +1069,60 @@ export function MessageItem({
                 {peerMessage ? (
                   <PeerMessage wake={peerWake} text={m.text} />
                 ) : (
-                  <div className="bubble">
+                  <div className="bubble" onClick={onBubbleClick}>
                     {m.quote && <QuoteBlock quote={m.quote} botId={bot.id} />}
                     {m.docQuote && <DocQuoteBlock docQuote={m.docQuote} />}
                     {m.messageNotes?.length ? (
                       <MessageNotesBlock notes={m.messageNotes} botId={bot.id} />
                     ) : null}
-                    {m.text ? (m.role === "user" ? m.text : <Markdown text={m.text} />) : null}
+                    {m.text ? (
+                      <MsgBody
+                        role={m.role === "user" ? "user" : "bot"}
+                        text={m.text}
+                        bodyRef={bodyRef}
+                      />
+                    ) : null}
                   </div>
                 )}
                 {chat && tools}
               </div>
             </div>
+            {noteItems.length > 0 && !peerMessage && (
+              <>
+                <div className="notesIn">
+                  {noteItems.map((n) => (
+                    <button
+                      key={n.id}
+                      type="button"
+                      className="inote"
+                      data-note={n.id}
+                      data-status={n.status}
+                      data-active={activeNoteId === n.id ? "" : undefined}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        focusChatNote(bot.id, n.id, { openPanel: true });
+                      }}
+                    >
+                      <span className="n">{n.number}</span>
+                      <span className={`txt${n.comment ? "" : " none"}`}>
+                        {n.comment || "只选了原文，未写意见"}
+                      </span>
+                      <span className="st">{NOTE_STATUS_TEXT[n.status]}</span>
+                    </button>
+                  ))}
+                </div>
+                <div className="notesFoot">
+                  <button
+                    type="button"
+                    className="notesChip"
+                    onClick={() => focusChatNote(bot.id, noteItems[0].id, { openPanel: true })}
+                  >
+                    <Icon name="pencil" />
+                    <span>{`${noteItems.length} 条批注`}</span>
+                  </button>
+                </div>
+              </>
+            )}
             {m.truncated && (
               <div className="truncatedNote">输出被截断，内容不完整</div>
             )}

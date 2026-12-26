@@ -2704,7 +2704,7 @@ footer {
     width: 27px;
     height: 27px;
   }
-  dialog:not(#viewer):not(#settingsModal):not(#notesReader) {
+  dialog:not(#viewer):not(#settingsModal) {
     width: min(500px, calc(100vw - 20px));
     max-height: 94dvh;
   }

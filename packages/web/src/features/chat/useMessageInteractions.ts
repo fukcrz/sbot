@@ -11,6 +11,7 @@ import { copyText } from "../../lib/clipboard";
 import { imageQuoteOf } from "../../lib/imageQuote";
 import { galleryImagesOf, type AlbumImage } from "./albums";
 import { attachmentTodoSource } from "../todos/todos";
+import { useMessageNotes } from "./notes/messageNotesStore";
 import type {
   Attachment,
   Bot,
@@ -24,6 +25,8 @@ const QUOTE_PREVIEW_MAX = 200;
 const LONG_PRESS_MS = 500;
 /** 按住期间位移超过该距离（px）即视为滚动或拖选，取消长按 */
 const PRESS_SLOP = 10;
+/** 批注界面元素：不参与消息长按/右键菜单（原文高亮 mark 除外，它仍是消息正文） */
+const ANS_PICK_IGNORE = ".notesIn, .notesFoot, .notesChip, .notesSelbar, .notesPanel, .notesQuick";
 
 export interface MessageMenuAnchor {
   left: number;
@@ -209,6 +212,10 @@ export function useMessageInteractions(
     stopPress();
     // 鼠标不做长按（桌面走右键菜单）
     if (e.pointerType === "mouse" || e.button !== 0) return;
+    // 批注模式内长按交给系统选字（不弹自定义菜单、不加 .pressing 禁选字）；批注卡片/输入区不参与长按
+    const botId = bot?.id;
+    if (botId && useMessageNotes.getState().bots[botId]?.mode) return;
+    if (e.target instanceof Element && e.target.closest(ANS_PICK_IGNORE)) return;
     if (!operationable(message)) return;
     const element = e.currentTarget;
     const fileRow = fileRowIn(element, e.target);
@@ -241,6 +248,10 @@ export function useMessageInteractions(
     message: MessageView,
     e: MouseEvent<HTMLElement>,
   ) => {
+    // 批注模式内交系统选字/菜单；批注列表、编辑器、就地批注条不弹消息菜单
+    const botId = bot?.id;
+    if (botId && useMessageNotes.getState().bots[botId]?.mode) return;
+    if (e.target instanceof Element && e.target.closest(ANS_PICK_IGNORE)) return;
     e.preventDefault();
     // 触屏长按也会触发 contextmenu，由长按计时统一处理
     if (press.current) return;

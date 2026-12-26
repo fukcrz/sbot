@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useMemo,
   useState,
   type MouseEvent,
   type PointerEvent,
@@ -22,7 +23,8 @@ import {
 } from "./useMessageInteractions";
 import { albumsOf, galleryImagesOf, type AlbumImage, type AlbumInfo } from "./albums";
 import { attachmentTodoSource } from "../todos/todos";
-import { useMessageNotes } from "./notes/messageNotesStore";
+import { useMessageNotes, orderNotes, type MessageNoteDraft, type OrderedNote } from "./notes/messageNotesStore";
+import { enterNotesMode } from "./notes/actions";
 import type {
   Attachment,
   Bot,
@@ -30,6 +32,8 @@ import type {
   PreviewItem,
   Server,
 } from "../../types";
+
+const EMPTY_NOTE_LIST: MessageNoteDraft[] = [];
 
 export function MessageLog({
   bot,
@@ -63,6 +67,8 @@ export function MessageLog({
     if (!ok) showToast("文件不存在");
   };
   const albums = albumsOf(messages);
+  const botNotes = useMessageNotes((s) => (bot ? s.bots[bot.id]?.notes : undefined)) ?? EMPTY_NOTE_LIST;
+  const activeNoteId = useMessageNotes((s) => (bot ? (s.bots[bot.id]?.activeId ?? null) : null));
   const galleryOf = (message: MessageView): AlbumImage[] => {
     const info = albums[messages.indexOf(message)];
     return info?.role === "lead"
@@ -142,6 +148,8 @@ export function MessageLog({
             onChooseAnswer={(messageId, choice) =>
               void chooseAnswer(bot.id, messageId, choice)
             }
+            notes={botNotes}
+            activeNoteId={activeNoteId}
             canOpenFolder={canOpenFolder}
             onOpenFolder={(path) => void openFolder(path)}
           />
@@ -182,9 +190,7 @@ export function MessageLog({
                 ? quoteFile(menu.message, menu.file)
                 : quoteMessage(menu.message)
           }
-          onAnnotate={
-            bot ? () => useMessageNotes.getState().openReader(bot.id, menu.message.id) : undefined
-          }
+          onAnnotate={bot ? () => enterNotesMode(bot.id) : undefined}
           canOpenFolder={canOpenFolder}
           onOpenFolder={(path) => void openFolder(path)}
           onPreview={() => {
@@ -245,6 +251,8 @@ function MessageList({
   onChooseAnswer,
   canOpenFolder,
   onOpenFolder,
+  notes,
+  activeNoteId,
 }: {
   bot: Bot;
   serverId: string;
@@ -263,7 +271,19 @@ function MessageList({
   onChooseAnswer: (messageId: string, choice: string) => void;
   canOpenFolder: boolean;
   onOpenFolder: (path: string) => void;
+  notes: MessageNoteDraft[];
+  activeNoteId: string | null;
 }) {
+  const ordered = useMemo(() => orderNotes(notes, messages), [notes, messages]);
+  const byMessage = useMemo(() => {
+    const map = new Map<string, OrderedNote[]>();
+    for (const n of ordered) {
+      const list = map.get(n.messageId);
+      if (list) list.push(n);
+      else map.set(n.messageId, [n]);
+    }
+    return map;
+  }, [ordered]);
   return (
     <>
       <div className="stamp">{dayStamp(messages[0].time)}</div>
@@ -295,6 +315,8 @@ function MessageList({
             onReplyFile={canQuoteMessage(m) ? (att) => quoteFile(m, att) : null}
             onOpenViewer={openViewerItems}
             onChooseAnswer={onChooseAnswer}
+            notes={byMessage.get(m.id)}
+            activeNoteId={activeNoteId}
             canOpenFolder={canOpenFolder}
             onOpenFolder={onOpenFolder}
           />

@@ -1,124 +1,160 @@
 /**
- * 普通消息批注的内存草稿与阅读页状态（刷新丢失，与文档批注一致）：
- * 按 Bot 保存待发送批注、整体回复与待发附件；阅读页只用草稿与当前选择，不改主聊天页的状态。
+ * 普通消息批注的内存状态（刷新丢失，与文档批注一致）：直接在聊天界面原位批注。
+ * 按 botId 保存批注（草稿/发送中/失败/已发送）、整体回复、待发附件与列表面板开关；
+ * 轻量编辑器（quick）是全局单例，带 botId。不读写主聊天窗口与输入框草稿。
  */
 import { create } from "zustand";
 import { uid } from "../../../lib/utils";
-import type { DraftDir, DraftFile } from "../../../types";
+import type { DraftDir, DraftFile, MessageView } from "../../../types";
 import type { MenuAnchor } from "../../../components/ActionMenu";
 
-/** 单条消息批注草稿（与后端 MessageNoteItem 对应；role 由来源消息决定，发送前由服务端复核） */
+export type ChatNoteStatus = "draft" | "sending" | "failed" | "sent";
+
+/** 单条消息批注（与后端 MessageNoteItem 对应；start/end 是原文在消息正文归一文本里的偏移） */
 export interface MessageNoteDraft {
   id: string;
   messageId: string;
   role: "user" | "bot";
   excerpt: string;
   comment: string;
-  status: "draft" | "sending" | "failed";
+  start: number;
+  end: number;
+  status: ChatNoteStatus;
+  seq: number;
 }
 
-/** 选文后打开的轻量编辑器草稿 */
-export interface ReaderQuick {
+/** 带序号的消息批注视图（按对话顺序编号） */
+export interface OrderedNote extends MessageNoteDraft {
+  number: number;
+}
+
+/** 选文后打开的轻量编辑器 */
+export interface ChatQuick {
   botId: string;
   messageId: string;
   role: "user" | "bot";
+  start: number;
+  end: number;
   excerpt: string;
   comment: string;
-  /** 桌面贴选区摆放用的客户区矩形；触屏不用 */
+  /** 桌面贴选区摆放用的客户区矩形；触屏不用（贴底部） */
   anchor?: MenuAnchor;
 }
 
-/** 阅读页（独立只读批注界面）开关：只有用户主动点菜单「批注」才打开 */
-export interface NotesReaderState {
-  botId: string;
-  anchorMessageId: string;
-  /** 管理列表/整体回复/发送面板：只有用户点顶栏角标或已批注标记才展开 */
+export interface ChatNotesBotState {
+  notes: MessageNoteDraft[];
+  reply: string;
+  replyOpen: boolean;
+  files: DraftFile[];
+  dirs: DraftDir[];
   panelOpen: boolean;
-  /** 面板里当前定位/高亮的草稿 */
+  /** 移动端底部弹层档位 */
+  sheet: "half" | "full";
   activeId: string | null;
+  /** 移动端消息批注模式（长按菜单进入，之后交给系统选字可连续选） */
+  mode: boolean;
+  /** 选区悬浮条放不下（不牺牲系统选字，仅模式条提示） */
+  selBlocked: boolean;
+  sending: boolean;
+  editing: { id: string; comment: string } | null;
+  lastAttempt?: { sig: string; requestId: string };
 }
 
-interface MessageNotesState {
-  /** 按 botId 保存尚未发送的批注草稿 */
-  drafts: Record<string, MessageNoteDraft[]>;
-  /** 按 botId 保存整体回复文字 */
-  reply: Record<string, string>;
-  /** 按 botId 保存阅读页里待发的附件（文件与目录） */
-  files: Record<string, DraftFile[]>;
-  dirs: Record<string, DraftDir[]>;
-  /** 正在阅读页写的一条新批注（未加入列表） */
-  quick: ReaderQuick | null;
-  /** 面板内编辑已有草稿 */
-  editing: { botId: string; id: string; comment: string } | null;
-  reader: NotesReaderState | null;
-  /** 合并发送中（防重入） */
-  sending: boolean;
-  /** 最近一次发送失败时的快照签名与 requestId：内容不变时重试复用同一 requestId（服务端幂等） */
-  lastAttempt: Record<string, { sig: string; requestId: string } | undefined>;
+/** 批注状态文案（列表卡片、就地批注条共用） */
+export const NOTE_STATUS_TEXT: Record<ChatNoteStatus, string> = {
+  draft: "草稿",
+  sending: "正在发送",
+  failed: "发送失败",
+  sent: "已发送",
+};
 
-  openReader: (botId: string, anchorMessageId: string) => void;
-  closeReader: () => void;
-  setPanelOpen: (open: boolean) => void;
-  setActiveDraft: (id: string | null) => void;
+export const emptyBotState = (): ChatNotesBotState => ({
+  notes: [],
+  reply: "",
+  replyOpen: false,
+  files: [],
+  dirs: [],
+  panelOpen: false,
+  sheet: "half",
+  activeId: null,
+  mode: false,
+  selBlocked: false,
+  sending: false,
+  editing: null,
+});
+
+/** 稳定引用：没改过的 bot 使用同一空状态，避免选择器每次返回新对象 */
+export const EMPTY_BOT_STATE: ChatNotesBotState = emptyBotState();
+
+export type ChatNotesPatch = Partial<ChatNotesBotState>;
+
+interface MessageNotesState {
+  bots: Record<string, ChatNotesBotState>;
+  quick: ChatQuick | null;
+  seq: number;
+
+  patchBot: (botId: string, patch: ChatNotesPatch) => void;
   /** 选文入口：打开轻量编辑器（不打开列表） */
-  openQuick: (input: Omit<ReaderQuick, "comment">) => void;
+  openQuick: (input: Omit<ChatQuick, "comment">) => void;
   setQuickComment: (comment: string) => void;
   cancelQuick: () => void;
   /** 轻量编辑器点「完成」：加入草稿并收起编辑器，列表保持原来的状态 */
   addQuickDraft: (comment: string) => string | null;
+  setActive: (botId: string, id: string | null) => void;
+  setPanelOpen: (botId: string, open: boolean) => void;
+  togglePanel: (botId: string) => void;
+  setSheet: (botId: string, sheet: "half" | "full") => void;
+  setMode: (botId: string, mode: boolean) => void;
+  setSelBlocked: (botId: string, blocked: boolean) => void;
   startEditing: (botId: string, id: string) => void;
-  setEditingComment: (comment: string) => void;
-  cancelEditing: () => void;
-  saveEditing: (latest?: string) => void;
-  removeDraft: (botId: string, id: string) => void;
+  setEditingComment: (botId: string, comment: string) => void;
+  cancelEditing: (botId: string) => void;
+  saveEditing: (botId: string, latest?: string) => void;
+  removeNote: (botId: string, id: string) => void;
   setReply: (botId: string, text: string) => void;
+  setReplyOpen: (botId: string, open: boolean) => void;
   addFiles: (botId: string, files: File[]) => void;
   removeFile: (botId: string, id: string) => void;
-  clearAttachments: (botId: string) => void;
-  setDraftStatus: (botId: string, ids: string[], status: MessageNoteDraft["status"]) => void;
-  /** 发送成功：只移除本次发走的条目，期间新增的草稿与改写过的整体回复保留 */
-  commitSent: (botId: string, sent: { ids: string[]; text: string; files: string[] }) => void;
-  setSending: (sending: boolean) => void;
+  setSending: (botId: string, sending: boolean) => void;
+  setStatus: (botId: string, ids: string[], status: ChatNoteStatus) => void;
   setLastAttempt: (botId: string, sig: string, requestId: string | undefined) => void;
-  /** 发送失败：本次发走的批注标为失败保留在原位，整体回复与附件未被清空，供修改后重发 */
-  restoreAttempt: (botId: string, sent: { notes: MessageNoteDraft[]; text: string }) => void;
+  /** 发送成功：本次条目标记「已发送」保留（原文高亮继续显示），整体回复与附件清空 */
+  commitSent: (botId: string, sent: { ids: string[]; text: string; touch: boolean }) => void;
+  /** 发送失败：本次条目置「发送失败」留在原位，整体回复与附件未被清空，供修改后重发 */
+  restoreAttempt: (botId: string, sent: { ids: string[]; text: string }) => void;
 }
 
-export const useMessageNotes = create<MessageNotesState>()((set, get) => ({
-  drafts: {},
-  reply: {},
-  files: {},
-  dirs: {},
-  quick: null,
-  editing: null,
-  reader: null,
-  sending: false,
-  lastAttempt: {},
+/** 按消息在窗口中的先后 + 原文偏移 + 加入顺序排序并编号 */
+export function orderNotes(notes: MessageNoteDraft[], messages: MessageView[] = []): OrderedNote[] {
+  const order = new Map(messages.map((m, i) => [m.id, i]));
+  return [...notes]
+    .sort((a, b) => {
+      const ia = order.get(a.messageId) ?? Number.MAX_SAFE_INTEGER;
+      const ib = order.get(b.messageId) ?? Number.MAX_SAFE_INTEGER;
+      return ia - ib || a.start - b.start || a.seq - b.seq;
+    })
+    .map((note, i) => ({ ...note, number: i + 1 }));
+}
 
-  openReader: (botId, anchorMessageId) =>
-    set({
-      reader: { botId, anchorMessageId, panelOpen: false, activeId: null },
-      quick: null,
-      editing: null,
+export const pendingNotes = (notes: MessageNoteDraft[]) =>
+  notes.filter((n) => n.status !== "sent");
+
+export const useMessageNotes = create<MessageNotesState>()((set, get) => ({
+  bots: {},
+  quick: null,
+  seq: 1,
+
+  patchBot: (botId, patch) =>
+    set((s) => {
+      const cur = s.bots[botId] ?? EMPTY_BOT_STATE;
+      return { bots: { ...s.bots, [botId]: { ...cur, ...patch } } };
     }),
-  closeReader: () => set({ reader: null, quick: null, editing: null }),
-  setPanelOpen: (open) =>
-    set((s) => (s.reader ? { reader: { ...s.reader, panelOpen: open }, editing: null } : {})),
-  setActiveDraft: (id) => set((s) => (s.reader ? { reader: { ...s.reader, activeId: id } } : {})),
   openQuick: (input) =>
     set((s) => {
-      const prev =
-        s.quick &&
-        s.quick.botId === input.botId &&
-        s.quick.messageId === input.messageId &&
-        s.quick.excerpt === input.excerpt
-          ? s.quick.comment
-          : "";
-      // 轻量编辑器打开时收起管理面板（若开着）
+      const cur = s.bots[input.botId] ?? EMPTY_BOT_STATE;
       return {
-        quick: { ...input, comment: prev },
-        editing: null,
-        ...(s.reader ? { reader: { ...s.reader, panelOpen: false } } : {}),
+        quick: { ...input, comment: "" },
+        bots: { ...s.bots, [input.botId]: { ...cur, panelOpen: false, editing: null } },
       };
     }),
   setQuickComment: (comment) =>
@@ -126,112 +162,126 @@ export const useMessageNotes = create<MessageNotesState>()((set, get) => ({
   cancelQuick: () => set({ quick: null }),
   addQuickDraft: (comment) => {
     const s = get();
-    const quick = s.quick;
-    if (!quick) return null;
+    const q = s.quick;
+    if (!q) return null;
     const id = uid();
-    const draft: MessageNoteDraft = {
+    const cur = s.bots[q.botId] ?? EMPTY_BOT_STATE;
+    const note: MessageNoteDraft = {
       id,
-      messageId: quick.messageId,
-      role: quick.role,
-      excerpt: quick.excerpt,
+      messageId: q.messageId,
+      role: q.role,
+      excerpt: q.excerpt,
       comment: comment.trim(),
+      start: q.start,
+      end: q.end,
       status: "draft",
+      seq: s.seq,
     };
-    const list = s.drafts[quick.botId] ?? [];
-    set({
-      drafts: { ...s.drafts, [quick.botId]: [...list, draft] },
-      quick: null,
-      reader: s.reader ? { ...s.reader, activeId: id } : s.reader,
-    });
-    return id;
+    return (
+      set({
+        seq: s.seq + 1,
+        quick: null,
+        bots: {
+          ...s.bots,
+          [q.botId]: { ...cur, notes: [...cur.notes, note], activeId: id },
+        },
+      }),
+      id
+    );
   },
+  setActive: (botId, id) => get().patchBot(botId, { activeId: id }),
+  setPanelOpen: (botId, open) =>
+    get().patchBot(botId, {
+      panelOpen: open,
+      editing: open ? (get().bots[botId]?.editing ?? null) : null,
+      ...(open ? { sheet: "half" as const } : {}),
+    }),
+  togglePanel: (botId) => {
+    const cur = get().bots[botId] ?? EMPTY_BOT_STATE;
+    get().setPanelOpen(botId, !cur.panelOpen);
+  },
+  setSheet: (botId, sheet) => get().patchBot(botId, { sheet }),
+  setMode: (botId, mode) => get().patchBot(botId, { mode, selBlocked: false }),
+  setSelBlocked: (botId, selBlocked) =>
+    set((s) => {
+      const cur = s.bots[botId] ?? EMPTY_BOT_STATE;
+      if (cur.selBlocked === selBlocked) return {};
+      return { bots: { ...s.bots, [botId]: { ...cur, selBlocked } } };
+    }),
   startEditing: (botId, id) => {
-    const note = (get().drafts[botId] ?? []).find((item) => item.id === id);
-    if (!note || note.status === "sending") return;
-    set({ editing: { botId, id, comment: note.comment }, quick: null });
+    const cur = get().bots[botId] ?? EMPTY_BOT_STATE;
+    const note = cur.notes.find((n) => n.id === id);
+    if (!note || note.status === "sending" || note.status === "sent") return;
+    get().patchBot(botId, { editing: { id, comment: note.comment }, activeId: id });
   },
-  setEditingComment: (comment) =>
-    set((s) => (s.editing ? { editing: { ...s.editing, comment } } : {})),
-  cancelEditing: () => set({ editing: null }),
-  saveEditing: (latest) =>
+  setEditingComment: (botId, comment) =>
     set((s) => {
-      const editing = s.editing;
-      if (!editing) return {};
-      const list = (s.drafts[editing.botId] ?? []).map((item) =>
-        item.id === editing.id
-          ? { ...item, comment: (latest ?? editing.comment).trim() }
-          : item,
-      );
-      return { drafts: { ...s.drafts, [editing.botId]: list }, editing: null };
+      const cur = s.bots[botId] ?? EMPTY_BOT_STATE;
+      if (!cur.editing) return {};
+      return { bots: { ...s.bots, [botId]: { ...cur, editing: { ...cur.editing, comment } } } };
     }),
-  removeDraft: (botId, id) =>
-    set((s) => {
-      const list = (s.drafts[botId] ?? []).filter((item) => item.id !== id);
-      return {
-        drafts: { ...s.drafts, [botId]: list },
-        editing: s.editing?.botId === botId && s.editing.id === id ? null : s.editing,
-        reader: s.reader?.activeId === id ? { ...s.reader, activeId: null } : s.reader,
-      };
-    }),
-  setReply: (botId, text) =>
-    set((s) => {
-      if ((s.reply[botId] ?? "") === text) return {};
-      return { reply: { ...s.reply, [botId]: text } };
-    }),
-  addFiles: (botId, files) =>
-    set((s) => ({
-      files: {
-        ...s.files,
-        [botId]: [...(s.files[botId] ?? []), ...files.map((file) => ({ id: uid(), file }))],
-      },
-    })),
-  removeFile: (botId, id) =>
-    set((s) => ({ files: { ...s.files, [botId]: (s.files[botId] ?? []).filter((item) => item.id !== id) } })),
-  clearAttachments: (botId) =>
-    set((s) => ({ files: { ...s.files, [botId]: [] }, dirs: { ...s.dirs, [botId]: [] } })),
-  setDraftStatus: (botId, ids, status) =>
-    set((s) => ({
-      drafts: {
-        ...s.drafts,
-        [botId]: (s.drafts[botId] ?? []).map((item) =>
-          ids.includes(item.id) ? { ...item, status } : item,
-        ),
-      },
-    })),
-  commitSent: (botId, sent) =>
-    set((s) => {
-      const drafts = (s.drafts[botId] ?? []).filter((item) => !sent.ids.includes(item.id));
-      const files = (s.files[botId] ?? []).filter((item) => !sent.files.includes(item.id));
-      const reply = s.reply[botId] ?? "";
-      const nextReply = reply.trim() === sent.text ? "" : reply;
-      return {
-        drafts: { ...s.drafts, [botId]: drafts },
-        files: { ...s.files, [botId]: files },
-        reply: { ...s.reply, [botId]: nextReply },
-        sending: false,
-        lastAttempt: { ...s.lastAttempt, [botId]: undefined },
-      };
-    }),
-  setSending: (sending) => set({ sending }),
+  cancelEditing: (botId) => get().patchBot(botId, { editing: null }),
+  saveEditing: (botId, latest) => {
+    const cur = get().bots[botId] ?? EMPTY_BOT_STATE;
+    const editing = cur.editing;
+    if (!editing) return;
+    const notes = cur.notes.map((n) =>
+      n.id === editing.id ? { ...n, comment: (latest ?? editing.comment).trim() } : n,
+    );
+    get().patchBot(botId, { notes, editing: null });
+  },
+  removeNote: (botId, id) => {
+    const cur = get().bots[botId] ?? EMPTY_BOT_STATE;
+    get().patchBot(botId, {
+      notes: cur.notes.filter((n) => n.id !== id),
+      editing: cur.editing?.id === id ? null : cur.editing,
+      activeId: cur.activeId === id ? null : cur.activeId,
+    });
+  },
+  setReply: (botId, text) => get().patchBot(botId, { reply: text }),
+  setReplyOpen: (botId, replyOpen) => get().patchBot(botId, { replyOpen }),
+  addFiles: (botId, files) => {
+    const cur = get().bots[botId] ?? EMPTY_BOT_STATE;
+    get().patchBot(botId, {
+      files: [...cur.files, ...files.map((file) => ({ id: uid(), file }))],
+    });
+  },
+  removeFile: (botId, id) => {
+    const cur = get().bots[botId] ?? EMPTY_BOT_STATE;
+    get().patchBot(botId, { files: cur.files.filter((f) => f.id !== id) });
+  },
+  setSending: (botId, sending) => get().patchBot(botId, { sending }),
+  setStatus: (botId, ids, status) => {
+    const cur = get().bots[botId] ?? EMPTY_BOT_STATE;
+    get().patchBot(botId, {
+      notes: cur.notes.map((n) => (ids.includes(n.id) ? { ...n, status } : n)),
+    });
+  },
   setLastAttempt: (botId, sig, requestId) =>
-    set((s) => ({
-      lastAttempt: {
-        ...s.lastAttempt,
-        [botId]: requestId ? { sig, requestId } : undefined,
-      },
-    })),
-  restoreAttempt: (botId, sent) =>
-    set((s) => {
-      const sentIds = new Set(sent.notes.map((item) => item.id));
-      const drafts = (s.drafts[botId] ?? []).map((item) =>
-        sentIds.has(item.id) ? { ...item, status: "failed" as const } : item,
-      );
-      const reply = s.reply[botId] ?? "";
-      const nextReply = reply.trim() === "" ? sent.text : reply;
-      return {
-        drafts: { ...s.drafts, [botId]: drafts },
-        reply: { ...s.reply, [botId]: nextReply },
-        sending: false,
-      };
-    }),
+    get().patchBot(botId, { lastAttempt: requestId ? { sig, requestId } : undefined }),
+  commitSent: (botId, sent) => {
+    const cur = get().bots[botId] ?? EMPTY_BOT_STATE;
+    const ids = new Set(sent.ids);
+    get().patchBot(botId, {
+      notes: cur.notes.map((n) => (ids.has(n.id) ? { ...n, status: "sent" } : n)),
+      reply: cur.reply.trim() === sent.text ? "" : cur.reply,
+      replyOpen: false,
+      files: [],
+      dirs: [],
+      sending: false,
+      lastAttempt: undefined,
+      activeId: null,
+      editing: null,
+      ...(sent.touch ? { panelOpen: false } : {}),
+    });
+  },
+  restoreAttempt: (botId, sent) => {
+    const cur = get().bots[botId] ?? EMPTY_BOT_STATE;
+    const ids = new Set(sent.ids);
+    get().patchBot(botId, {
+      notes: cur.notes.map((n) => (ids.has(n.id) ? { ...n, status: "failed" } : n)),
+      reply: cur.reply.trim() === "" ? sent.text : cur.reply,
+      sending: false,
+    });
+  },
 }));

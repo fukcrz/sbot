@@ -27,15 +27,14 @@ export function computeDesktopDraftState(): { hasDraft: boolean; localBotId: str
   }
 
   const notes = useMessageNotes.getState();
-  if (
-    notes.sending ||
-    notes.quick ||
-    notes.editing ||
-    Object.values(notes.drafts).some((list) => list.length > 0) ||
-    Object.values(notes.reply).some((text) => (text || "").trim().length > 0) ||
-    Object.values(notes.files).some((list) => list.length > 0) ||
-    Object.values(notes.dirs).some((list) => list.length > 0)
-  ) {
+  if (notes.quick || Object.values(notes.bots).some((b) =>
+    b.sending ||
+    !!b.editing ||
+    b.notes.some((n) => n.status !== "sent") ||
+    !!b.reply.trim() ||
+    b.files.length > 0 ||
+    b.dirs.length > 0
+  )) {
     hasDraft = true;
   }
 
