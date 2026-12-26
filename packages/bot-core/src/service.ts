@@ -72,6 +72,21 @@ export interface SbotService {
   /** 持久化在 dataDir/server.json 的后端标识 */
   getServerId?(): string;
 
+  /** 桌面临时更新判空闲：读取全部 Bot 的真实活动状态（不新增公开触发能力） */
+  getDesktopActivity(): Promise<{
+    idle: boolean;
+    bots: Array<{
+      botId: string;
+      rootBusy: boolean;
+      runningWorkers: number;
+      compactionActive: boolean;
+      schedulerPending: number;
+      error?: string;
+    }>;
+  }>;
+  /** 重启核验后向指定 Bot 追加一条不进入模型上下文的可见结果（requestId 幂等） */
+  appendDesktopNotice(botId: string, input: { text: string; requestId: string }): Promise<{ messageId: string }>;
+
   // ---- Bot ----
   listBots(): BotSummary[];
   getBot(botId: string): BotSummary;

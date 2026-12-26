@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useAppStore } from "../../store/appStore";
 import { allBots } from "../../lib/inherit";
 import { requestDesktopPermission } from "../../lib/notify";
-import type { FrpState, SelectOption, ThemeMode } from "../../types";
+import type { DesktopUpdateConfig, FrpState, SelectOption, ThemeMode } from "../../types";
 import { Icon, type IconName } from "../../components/Icon";
 import { desktopHandlesDownloads } from "../../lib/downloadPrefs";
 import { BUILD_VERSION, resolveAppVersion } from "../../lib/appVersion";
@@ -32,6 +32,7 @@ export function GeneralPage() {
   const store = useAppStore();
   const prefs = store.settings;
   const [launchAvailable, setLaunchAvailable] = useState(false);
+  const [updateConfig, setUpdateConfig] = useState<DesktopUpdateConfig | null>(null);
   const startupOptions: SelectOption[] = [
     ["", "上次使用的 Bot"],
     ...allBots(store).map((b) => [b.id, b.name] as SelectOption),
@@ -45,6 +46,29 @@ export function GeneralPage() {
       active = false;
     };
   }, []);
+
+  useEffect(() => {
+    const bridge = window.sbotDesktop;
+    if (!bridge?.updateGetConfig) return;
+    let active = true;
+    void bridge.updateGetConfig().then((result) => {
+      if (active && result?.ok && result.config) setUpdateConfig(result.config);
+    }).catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const toggleAutoUpdate = async (checked: boolean) => {
+    const bridge = window.sbotDesktop;
+    if (!bridge?.updateSetConfig) return;
+    const result = await bridge.updateSetConfig({ autoInstallIdle: checked });
+    if (result?.ok && result.config) {
+      setUpdateConfig(result.config);
+    } else {
+      store.showToast(result?.message || "无法修改更新设置");
+    }
+  };
   return (
     <>
       <SettingGroup>
@@ -74,6 +98,34 @@ export function GeneralPage() {
               prefKey="minimize"
               checked={prefs.minimize}
             />
+          </SettingGroup>
+        </>
+      ) : null}
+      {updateConfig ? (
+        <>
+          <h4>更新</h4>
+          <SettingGroup>
+            {updateConfig.canAutoInstall ? (
+              <>
+                <label className="settingRow">
+                  <span className="grow">空闲时自动安装更新</span>
+                  <input
+                    className="switch"
+                    type="checkbox"
+                    name="autoInstallIdle"
+                    checked={updateConfig.autoInstallIdle}
+                    onChange={(e) => void toggleAutoUpdate(e.target.checked)}
+                  />
+                </label>
+                <SettingRow label="立即更新重启">
+                  <span className="muted">/update-restart</span>
+                </SettingRow>
+              </>
+            ) : (
+              <SettingRow label="空闲时自动安装更新">
+                <span className="muted">仅安装版支持</span>
+              </SettingRow>
+            )}
           </SettingGroup>
         </>
       ) : null}

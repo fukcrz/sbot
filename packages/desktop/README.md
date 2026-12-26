@@ -35,8 +35,8 @@ npm run desktop:build
 
 ## 文件
 
-- `main.js`：窗口、后端子进程、托盘与后台运行、自动更新状态机与缓存校验、`SBOT_DESKTOP_TEST=1` 自检截图（输出到 `.tmp/desktop/shot.png`；打包态可用 `SBOT_CAPTURE_ROOT` 指定根目录）、日志写入数据目录 `desktop.log`。
-- `preload.cjs`：暴露 `window.sbotDesktop`：`platform`、`customTitlebar`、窗口控制（`minimize` / `toggleMaximize` / `close` / `isMaximized` / `onMaximizedChange`）、`getPathForFile(file)`、`inspectPath(path)`（经 `file:inspect-path` IPC 用 `localPath.js` 校验本机路径是否目录）、`showItemInFolder(path)`、下载偏好与目录选择、通知、更新桥（`updateGetState` / `updateShow` / `onUpdateStatus`）等。
+- `main.js`：窗口、后端子进程、托盘与后台运行、自动更新状态机与缓存校验、空闲自动安装与明确指令授权、重启核验、`SBOT_DESKTOP_TEST=1` 自检截图（输出到 `.tmp/desktop/shot.png`；打包态可用 `SBOT_CAPTURE_ROOT` 指定根目录）、日志写入数据目录 `desktop.log`。
+- `preload.cjs`：暴露 `window.sbotDesktop`：`platform`、`customTitlebar`、窗口控制（`minimize` / `toggleMaximize` / `close` / `isMaximized` / `onMaximizedChange`）、`getPathForFile(file)`、`inspectPath(path)`（经 `file:inspect-path` IPC 用 `localPath.js` 校验本机路径是否目录）、`showItemInFolder(path)`、下载偏好与目录选择、通知、更新桥（`updateGetState` / `updateShow` / `onUpdateStatus` / `updateGetConfig` / `updateSetConfig` / `updateCommand` / `onUpdateCommandResult` / `onUpdateResult` / `onDraftStateQuery` / `replyDraftState`）等。
 - `localPath.js`：本机路径校验（`fs.statSync`），返回 `{ isDirectory, path, name }` 或 `null`，供拖放目录识别使用。
 - `preload-update.cjs`：向更新窗口暴露 `window.sbotUpdate`（`getState` / `onStatus` / `action` / `openLatest` / `openExternal` / `close`）。
 - `update.html` / `update.css` / `update.js`：更新窗口三态版式与更新说明区域，由主进程 IPC 驱动；截图预览 `npx electron packages/desktop/capture-update.js` 输出到 `.tmp/desktop/update-<state>-<theme>.png`。
@@ -45,15 +45,17 @@ npm run desktop:build
 
 ## 自动更新
 
-- 仅打包态启用（`app.isPackaged`）；启动后 3 秒静默 `checkForUpdates()`，有新版本自动后台下载，不自动弹出更新窗口。
-- 更新状态通过 `update:status` IPC 推给主窗口：左下角「设置」上方显示更新入口（下载中 `正在更新 0.1.x` + 百分比 + 进度条、已就绪 `更新已就绪 0.1.x`、失败 `更新失败`），点击经 `update:show-window` 打开更新窗口。
-- 更新窗口显示更新说明：取 electron-updater 从 GitHub Release body 得到的 `releaseNotes`，滚动区域内展示；下载中/已就绪/失败三态均可见。
-- 检查更新前校验更新缓存：`app-update.yml` 的 `updaterCacheDirName` 目录里保存 `installed-version` 标记，只有标记等于当前应用版本时才保留 `installer.exe` 供差分下载；否则清掉旧缓存从头整包下载，避免差分拼装校验失败后进度从 40%+ 重置回 1%。`update-downloaded` 时把标记写成新版本号。
-- `update-available` / `download-progress` / `update-downloaded` / `error` 只更新状态并推送，不再自动弹出窗口；更新流程中的错误显示失败入口，可打开窗口“重试下载”或打开最新 Release。
-- 按钮“更新并重启”调用 `autoUpdater.quitAndInstall(true, true)`（静默安装并重启，向导式 NSIS 不弹出安装界面）；应用退出时结束本地后端，重启后新版本继续使用原数据目录。
-- 更新源为公开的 `github.com/fukcrz/sbot` Release（`publish` 配置在 `package.json` 的 `build` 字段）。
-- 应用版本取 `packages/desktop/package.json` 的 `version`；发版时用 `npm run release:prepare -- <x.y.z> [push]` 同步版本并打 `v<x.y.z>` 标签，GitHub Actions 自动构建并上传安装包与 `latest.yml`。
+- 仅打包态启用（`app.isPackaged`）；启动后 3 秒静默 `checkForUpdates()`，之后每 30 分钟检查。`autoDownload = false`、`autoInstallOnAppQuit = false`：发现新版本只记 `update.available`，仅由「空闲自动安装」（设置中默认关，`desktop-update.json` 的 `autoInstallIdle`）或本机明确指令触发下载与安装。
+- 更新状态通过 `update:status` IPC 推给主窗口：左下角「设置」上方显示更新入口（下载中 `正在更新 0.1.x` + 百分比 + 进度条、已就绪 `更新已就绪 0.1.x`、失败 `更新失败`），点击经 `update:show-window` 打开更新窗口；更新窗口仍展示更新说明与三态版式。
+- 空闲自动安装：每 5 秒采样，后端经私有 token 通道 `GET /__desktop/update/idle` 报告各 Bot 根会话/运行中 Worker/压缩/待执行调度为空闲（归档 Bot 不计），渲染层 `update:draft-state-query` / `update:draft-state-reply` 回报无未发草稿/附件/引用/发送中；连续 60 秒空闲后复核再 `quitAndInstall(true, true)`。
+- 立即更新指令：本机客户端本机服务会话输入整条 `/update-restart`（或「更新并重启」「立即更新重启」「请帮我更新重启」等固定短句，整条精确匹配、无附件/目录/引用），不发送为聊天消息。主进程校验可信主窗口 sender、主 frame、渲染层 `nativeEvent.isTrusted`（`payload.trusted`）、窗口聚焦、`powerMonitor.getSystemIdleTime() <= 5`、`payload.local`、白名单命令，任一不满足即拒绝并提示；通过后不等空闲、不看草稿，就绪则立即安装，否则置 `immediateUpdateIntent`，下载完成后自动安装；无更新时提示「当前已是最新版本，未重启」。远程聊天/模型文本不会进入该路径。
+- 就绪包校验（安装门槛）：目标版本严格更高；真实缓存目录（`%LOCALAPPDATA%\<updaterCacheDirName>`）下 `pending/update-info.json` 的 `fileName` 精确等于 `Sbot-Setup-<version>.exe`、`sha512` 非空、安装文件存在且非空；只用本轮 `update-downloaded` 的版本。`installed-version` 标记仍用于尽力清理差分缓存，失败只记日志。
+- 安装单飞（`installInProgress`）：`quitAndInstall` 抛错或 15 秒内未退出会回滚 pending、报 `install_not_triggered`，提示「未能启动安装程序，未重启」。
+- 重启后核验：退出前写 `pending`（`requestId`/`fromVersion`/`toVersion`/`source`/`botId`）；新主进程启动后核对 `app.getVersion()` 与后端 `/api/health` 版本一致，生成 `result`，经系统通知与私有 token 通道 `POST /__desktop/update/notice` 向后端追加幂等、不入模型上下文的 `[Sbot 桌面更新]` Bot 会话消息（`requestId` 幂等）。重复启动不重复投递；安装器未拉起新进程时只能下次启动补核。
+- 后端私有通道：子后端经 `SBOT_DESKTOP_TOKEN` 获得每进程随机 token，仅在拿到 token 时注册 `GET /__desktop/update/idle` 与 `POST /__desktop/update/notice`，`x-sbot-desktop-token` + `timingSafeEqual` 校验；无 token/错 token 403，无安装/重启接口。
+- 更新源为公开的 `github.com/fukcrz/sbot` Release（`publish` 配置在 `package.json` 的 `build` 字段）；应用版本取 `packages/desktop/package.json` 的 `version`；发版用 `npm run release:prepare -- <x.y.z> [push]`，GitHub Actions 自动构建并上传安装包与 `latest.yml`。
 - 发版说明由 `scripts/release-notes.mjs` 按上一标签到当前提交的非 `chore`/`docs`/`test`/`style`/`build`/`ci` 提交标题生成，写入 GitHub Release body，客户端更新窗口直接展示该内容。
+- 首次启用：旧版本不含本功能，需先人工安装包含本功能的新版本，再在本机设置「更新」区开启「空闲时自动安装更新」（默认关，非安装版显示「仅安装版支持」）；之后版本自动更新，或在本机会话输入 `/update-restart`。
 
 ## 界面桥接
 

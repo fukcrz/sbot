@@ -1,10 +1,20 @@
-import { app, BrowserWindow, Menu, Notification, Tray, clipboard, dialog, ipcMain, nativeImage, nativeTheme, session, shell } from "electron";
+import { app, BrowserWindow, Menu, Notification, Tray, clipboard, dialog, ipcMain, nativeImage, nativeTheme, powerMonitor, session, shell } from "electron";
 import { spawn } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { randomBytes, randomUUID } from "node:crypto";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { inspectLocalPath } from "./localPath.js";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import electronUpdater from "electron-updater";
+import {
+  expectedInstallerName,
+  isActivityIdle,
+  isExplicitUpdateCommand,
+  isNewerVersion,
+  updaterCacheDirFor,
+  validateReadyUpdateMetadata,
+} from "./update-policy.js";
 
 const { autoUpdater } = electronUpdater;
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -36,7 +46,14 @@ const baseOrigin = new URL(baseUrl).origin;
 const START_TIMEOUT_MS = 30_000;
 const HEALTH_POLL_MS = 300;
 const UPDATE_CHECK_INTERVAL_MS = 30 * 60 * 1000;
+const UPDATE_IDLE_MS = 60_000;
+const UPDATE_IDLE_POLL_MS = 5_000;
+const UPDATE_COMMAND_USER_IDLE_SEC = 5;
+const RENDERER_QUERY_TIMEOUT_MS = 1_500;
+const INSTALL_QUIT_GUARD_MS = 15_000;
+const DESKTOP_TOKEN_HEADER = "x-sbot-desktop-token";
 const dataDir = process.env.SBOT_DATA_DIR || path.join(app.getPath("userData"), "sbot-data");
+const desktopUpdateFile = path.join(dataDir, "desktop-update.json");
 const testMode = process.env.SBOT_DESKTOP_TEST === "1";
 
 let backendChild = null;
@@ -48,6 +65,23 @@ let trayHintShown = false;
 let updateState = { state: "idle", progress: 0, version: "", notes: "" };
 let updateFlowStarted = false;
 let updaterConfigured = false;
+const desktopUpdateToken = randomBytes(24).toString("hex");
+let backendDesktopToken = null;
+let desktopUpdateConfig = { autoInstallIdle: false };
+let desktopUpdateRecord = { pending: null, result: null };
+let immediateUpdateIntent = null;
+let installInProgress = false;
+let idleSince = 0;
+let lastIdleValidationReason = "";
+let idleTimer = null;
+let autoTickRunning = false;
+let updateRetryTimer = null;
+let updateRetryAttempt = 0;
+let lastUpdateFailureHandledAt = 0;
+let requestUpdateCheck = null;
+let draftQuerySeq = 0;
+const pendingDraftQueries = new Map();
+let lastLocalBotId = null;
 let downloadPrefs = { path: "下载", ask: true };
 let windowPrefs = { launch: false, minimize: true };
 let loginItemApplied = null;
@@ -76,18 +110,101 @@ function openInSystemBrowser(url) {
   });
 }
 
-async function isHealthy() {
+async function readHealth() {
   try {
     const res = await fetch(`${baseUrl}/api/health`, { signal: AbortSignal.timeout(1500) });
-    return res.ok;
+    if (!res.ok) return null;
+    const body = await res.json();
+    return body && typeof body === "object" ? body : null;
   } catch {
-    return false;
+    return null;
+  }
+}
+
+async function isHealthy() {
+  const health = await readHealth();
+  return health?.ok === true;
+}
+
+function normalizePendingRecord(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  if (typeof raw.requestId !== "string" || !raw.requestId) return null;
+  if (typeof raw.fromVersion !== "string" || typeof raw.toVersion !== "string") return null;
+  return {
+    requestId: raw.requestId,
+    fromVersion: raw.fromVersion,
+    toVersion: raw.toVersion,
+    source: raw.source === "auto" || raw.source === "command" || raw.source === "window" ? raw.source : "window",
+    botId: typeof raw.botId === "string" && raw.botId ? raw.botId : null,
+    startedAt: typeof raw.startedAt === "string" ? raw.startedAt : new Date().toISOString(),
+  };
+}
+
+function normalizeResultRecord(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  if (typeof raw.requestId !== "string" || !raw.requestId) return null;
+  if (typeof raw.toVersion !== "string") return null;
+  return {
+    requestId: raw.requestId,
+    fromVersion: typeof raw.fromVersion === "string" ? raw.fromVersion : "",
+    toVersion: raw.toVersion,
+    ok: raw.ok === true,
+    message: typeof raw.message === "string" ? raw.message : "",
+    source: typeof raw.source === "string" ? raw.source : "window",
+    botId: typeof raw.botId === "string" && raw.botId ? raw.botId : null,
+    verifiedAt: typeof raw.verifiedAt === "string" ? raw.verifiedAt : new Date().toISOString(),
+    systemNotified: raw.systemNotified === true,
+    botNotified: raw.botNotified === true,
+    rendererNotified: raw.rendererNotified === true,
+  };
+}
+
+function loadDesktopUpdateState() {
+  try {
+    const parsed = JSON.parse(readFileSync(desktopUpdateFile, "utf8"));
+    desktopUpdateConfig = { autoInstallIdle: parsed?.autoInstallIdle === true };
+    desktopUpdateRecord = {
+      pending: normalizePendingRecord(parsed?.pending),
+      result: normalizeResultRecord(parsed?.result),
+    };
+  } catch {
+    desktopUpdateConfig = { autoInstallIdle: false };
+    desktopUpdateRecord = { pending: null, result: null };
+  }
+  logDesktop("desktop_update.state_loaded", {
+    autoInstallIdle: desktopUpdateConfig.autoInstallIdle,
+    pending: desktopUpdateRecord.pending ? desktopUpdateRecord.pending.toVersion : null,
+    hasResult: !!desktopUpdateRecord.result,
+  });
+}
+
+function saveDesktopUpdateState() {
+  try {
+    mkdirSync(dataDir, { recursive: true });
+    const tmp = `${desktopUpdateFile}.${randomBytes(4).toString("hex")}.tmp`;
+    writeFileSync(
+      tmp,
+      `${JSON.stringify(
+        {
+          autoInstallIdle: desktopUpdateConfig.autoInstallIdle,
+          pending: desktopUpdateRecord.pending,
+          result: desktopUpdateRecord.result,
+        },
+        null,
+        2,
+      )}\n`,
+      "utf8",
+    );
+    renameSync(tmp, desktopUpdateFile);
+  } catch (error) {
+    logDesktop("desktop_update.state_save_failed", { error: String(error?.stack || error) });
   }
 }
 
 async function startBackend() {
   if (await isHealthy()) {
-    logDesktop("backend.already_running", { baseUrl });
+    backendDesktopToken = null;
+    logDesktop("backend.already_running", { baseUrl, desktopBridge: false });
     return;
   }
   const packaged = app.isPackaged;
@@ -102,7 +219,9 @@ async function startBackend() {
     SBOT_HOST: backendHost,
     SBOT_DATA_DIR: dataDir,
     SBOT_VERSION: appVersion,
+    SBOT_DESKTOP_TOKEN: desktopUpdateToken,
   };
+  backendDesktopToken = desktopUpdateToken;
   if (packaged) {
     backendEnv.ELECTRON_RUN_AS_NODE = "1";
     backendEnv.SBOT_STATIC_DIR = path.join(process.resourcesPath, "web");
@@ -123,7 +242,10 @@ async function startBackend() {
   child.stderr?.on("data", (chunk) => process.stderr.write(`[backend:err] ${chunk}`));
   child.on("exit", (code, signal) => {
     logDesktop("backend.exit", { code, signal });
-    if (backendChild === child) backendChild = null;
+    if (backendChild === child) {
+      backendChild = null;
+      backendDesktopToken = null;
+    }
   });
 
   const deadline = Date.now() + START_TIMEOUT_MS;
@@ -145,6 +267,7 @@ function stopBackend() {
   if (backendChild && !backendChild.killed) {
     logDesktop("backend.stop", { pid: backendChild.pid });
     backendChild.kill();
+    backendDesktopToken = null;
   }
 }
 
@@ -344,6 +467,9 @@ function createWindow({ show = true } = {}) {
   mainWindow.webContents.on("did-fail-load", (_event, code, description, url) => {
     logDesktop("window.load_failed", { code, description, url });
   });
+  mainWindow.webContents.on("did-finish-load", () => {
+    pushResultToRendererIfLoaded(true);
+  });
   const loadUrl = `${baseUrl}/?v=${encodeURIComponent(appVersion)}`;
   void mainWindow.loadURL(loadUrl);
   logDesktop("window.loading", { baseUrl, version: appVersion });
@@ -368,14 +494,30 @@ function normalizeReleaseNotes(notes) {
 }
 
 function updaterCacheDir() {
+  // 打包后 app-update.yml 在 resources；源码态 resourcesPath 指向 Electron，读不到时返回空
+  let yml = "";
   try {
-    const yml = readFileSync(path.join(process.resourcesPath, "app-update.yml"), "utf8");
-    const name = /^updaterCacheDirName:\s*(.+)$/m.exec(yml)?.[1]?.trim().replace(/^["']|["']$/g, "");
-    if (name) return path.join(app.getPath("cache"), name);
+    yml = readFileSync(path.join(process.resourcesPath, "app-update.yml"), "utf8");
   } catch {
-    // 读不到 app-update.yml 时不做缓存校验
+    return "";
   }
-  return "";
+  const name = /^updaterCacheDirName:\s*(.+)$/m.exec(yml)?.[1]?.trim().replace(/^["']|["']$/g, "");
+  if (!name) return "";
+  let appCachePath = "";
+  try {
+    appCachePath = app.getPath("cache");
+  } catch {
+    // 仅在没有平台标准位置可推导时才用到 app.getPath("cache")，取不到不影响推导
+    appCachePath = "";
+  }
+  return updaterCacheDirFor({
+    platform: process.platform,
+    localAppData: process.env.LOCALAPPDATA,
+    xdgCacheHome: process.env.XDG_CACHE_HOME,
+    homedir: homedir(),
+    appCachePath,
+    dirName: name,
+  });
 }
 
 // 缓存里的 installer.exe 只有确实对应当前已安装版本时才能用于差分下载。
@@ -468,6 +610,500 @@ function showUpdateWindow() {
   pushUpdateState();
 }
 
+function newUpdateRequestId() {
+  return `upd_${randomUUID()}`;
+}
+
+function isTrustedMainWindowSender(event) {
+  if (!mainWindow || mainWindow.isDestroyed()) return false;
+  if (event.sender !== mainWindow.webContents) return false;
+  const frame = event.senderFrame;
+  if (!frame || frame !== mainWindow.webContents.mainFrame) return false;
+  try {
+    const url = new URL(frame.url);
+    if (url.origin !== baseOrigin) return false;
+    return url.pathname === "/" || url.pathname === "/index.html";
+  } catch {
+    return false;
+  }
+}
+
+function isTrustedUpdateWindowSender(event) {
+  if (!updateWindow || updateWindow.isDestroyed()) return false;
+  if (event.sender !== updateWindow.webContents) return false;
+  const frame = event.senderFrame;
+  if (!frame || frame !== updateWindow.webContents.mainFrame) return false;
+  try {
+    const url = new URL(frame.url);
+    return url.protocol === "file:" && path.basename(decodeURIComponent(url.pathname)) === "update.html";
+  } catch {
+    return false;
+  }
+}
+
+function mainWindowFocused() {
+  return !!(mainWindow && !mainWindow.isDestroyed() && mainWindow.isFocused());
+}
+
+function hasRecentLocalUserAction() {
+  try {
+    return powerMonitor.getSystemIdleTime() <= UPDATE_COMMAND_USER_IDLE_SEC;
+  } catch {
+    return false;
+  }
+}
+
+function showSystemNotice(title, body) {
+  try {
+    if (!Notification.isSupported()) return false;
+    const icon = app.isPackaged
+      ? path.join(process.resourcesPath, "tray.ico")
+      : path.join(__dirname, "build", "icon.ico");
+    const notice = new Notification({ title, body, icon, silent: false });
+    notice.on("click", () => showMainWindow());
+    notice.on("failed", (_event, error) => logDesktop("notification.failed", { error: String(error) }));
+    notice.show();
+    return true;
+  } catch (error) {
+    logDesktop("notification.failed", { error: String(error?.stack || error) });
+    return false;
+  }
+}
+
+function sendCommandResult(result) {
+  if (!result || !mainWindow || mainWindow.isDestroyed()) return;
+  if (mainWindow.webContents.isLoading()) return;
+  mainWindow.webContents.send("update:command-result", result);
+}
+
+function pushResultToRendererIfLoaded(force = false) {
+  const result = desktopUpdateRecord.result;
+  if (!result || result.rendererNotified) return;
+  if (!mainWindow || mainWindow.isDestroyed() || mainWindow.webContents.isDestroyed()) return;
+  if (!force && mainWindow.webContents.isLoading()) return;
+  mainWindow.webContents.send("update:result", result);
+  result.rendererNotified = true;
+  saveDesktopUpdateState();
+  logDesktop("update.result_to_renderer", { requestId: result.requestId, ok: result.ok });
+}
+
+async function desktopApiFetch(pathname, options = {}) {
+  if (!backendDesktopToken) throw new Error("desktop bridge unavailable");
+  const headers = {
+    ...(options.headers || {}),
+    [DESKTOP_TOKEN_HEADER]: backendDesktopToken,
+  };
+  if (options.body !== undefined) headers["Content-Type"] = "application/json";
+  const res = await fetch(`${baseUrl}${pathname}`, {
+    method: options.method || "GET",
+    headers,
+    body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+    signal: AbortSignal.timeout(3000),
+  });
+  const text = await res.text();
+  let body = null;
+  try {
+    body = text ? JSON.parse(text) : null;
+  } catch {
+    body = null;
+  }
+  if (!res.ok) {
+    const err = new Error(`desktop bridge request failed (${res.status})`);
+    err.body = body;
+    throw err;
+  }
+  return body;
+}
+
+async function queryBackendActivity() {
+  if (!backendDesktopToken) return null;
+  try {
+    return await desktopApiFetch("/__desktop/update/idle");
+  } catch (error) {
+    logDesktop("update.idle_query_failed", { error: String(error?.stack || error) });
+    return null;
+  }
+}
+
+function queryRendererState() {
+  return new Promise((resolve) => {
+    if (
+      !mainWindow ||
+      mainWindow.isDestroyed() ||
+      mainWindow.webContents.isDestroyed() ||
+      mainWindow.webContents.isLoading()
+    ) {
+      resolve(null);
+      return;
+    }
+    const queryId = ++draftQuerySeq;
+    const timer = setTimeout(() => {
+      pendingDraftQueries.delete(String(queryId));
+      resolve(null);
+    }, RENDERER_QUERY_TIMEOUT_MS);
+    pendingDraftQueries.set(String(queryId), { resolve, timer });
+    mainWindow.webContents.send("update:draft-state-query", queryId);
+  });
+}
+
+ipcMain.on("update:draft-state-reply", (event, queryId, payload) => {
+  if (!isTrustedMainWindowSender(event)) return;
+  const entry = pendingDraftQueries.get(String(queryId));
+  if (!entry) return;
+  clearTimeout(entry.timer);
+  pendingDraftQueries.delete(String(queryId));
+  if (!payload || typeof payload.hasDraft !== "boolean") {
+    entry.resolve(null);
+    return;
+  }
+  const localBotId = typeof payload.localBotId === "string" && payload.localBotId ? payload.localBotId : null;
+  if (localBotId) lastLocalBotId = localBotId;
+  entry.resolve({ hasDraft: payload.hasDraft === true, localBotId });
+});
+
+function validateReadyCandidate() {
+  if (!app.isPackaged) return { ok: false, reason: "not_packaged" };
+  if (updateState.state !== "ready") return { ok: false, reason: "not_ready" };
+  const targetVersion = updateState.version;
+  const dir = updaterCacheDir();
+  if (!dir) return { ok: false, reason: "update_cache_dir_unknown" };
+  const pendingDir = path.join(dir, "pending");
+  const infoPath = path.join(pendingDir, "update-info.json");
+  let info = null;
+  try {
+    info = JSON.parse(readFileSync(infoPath, "utf8"));
+  } catch {
+    info = null;
+  }
+  const fileName = typeof info?.fileName === "string" ? info.fileName : "";
+  const installerPath = fileName && path.basename(fileName) === fileName ? path.join(pendingDir, fileName) : "";
+  let exists = false;
+  let size = 0;
+  if (installerPath) {
+    exists = existsSync(installerPath);
+    if (exists) {
+      try {
+        size = statSync(installerPath).size;
+      } catch {
+        size = 0;
+      }
+    }
+  }
+  const check = validateReadyUpdateMetadata({
+    currentVersion: appVersion,
+    targetVersion,
+    updateInfo: info,
+    fileExists: exists,
+    fileSize: size,
+  });
+  if (!check.ok) {
+    logDesktop("update.ready_validation_failed", { targetVersion, reason: check.reason, expected: expectedInstallerName(targetVersion) });
+    return check;
+  }
+  return { ok: true, reason: "", targetVersion, installerPath };
+}
+
+function markUpdateError(reason) {
+  updateState = {
+    state: "error",
+    progress: updateState.progress,
+    version: updateState.version,
+    notes: updateState.notes,
+  };
+  logDesktop("update.state_error", { reason, version: updateState.version });
+  pushUpdateState();
+}
+
+async function postDesktopNotice(botId, text, requestId) {
+  if (!botId || !backendDesktopToken) return false;
+  try {
+    await desktopApiFetch("/__desktop/update/notice", {
+      method: "POST",
+      body: { botId, text, requestId },
+    });
+    return true;
+  } catch (error) {
+    logDesktop("update.notice_failed", { error: String(error?.stack || error), status: error?.body?.error });
+    return false;
+  }
+}
+
+async function deliverUpdateResult() {
+  const result = desktopUpdateRecord.result;
+  if (!result) return;
+  let changed = false;
+  if (!result.systemNotified) {
+    const shown = showSystemNotice(
+      result.ok ? `Sbot 已更新至 ${result.toVersion}` : "Sbot 更新核验失败",
+      result.message,
+    );
+    if (shown) {
+      result.systemNotified = true;
+      changed = true;
+    }
+  }
+  if (result.botId && !result.botNotified) {
+    const ok = await postDesktopNotice(
+      result.botId,
+      `[Sbot 桌面更新] ${result.message}`,
+      `desktop-update:${result.requestId}`,
+    );
+    if (ok) {
+      result.botNotified = true;
+      changed = true;
+    }
+  }
+  if (changed) saveDesktopUpdateState();
+  pushResultToRendererIfLoaded();
+}
+
+async function verifyPendingUpdateOnStartup() {
+  const pending = desktopUpdateRecord.pending;
+  if (!pending) {
+    await deliverUpdateResult();
+    return;
+  }
+  let ok = false;
+  let message = "";
+  const current = app.isPackaged ? app.getVersion() : appVersion;
+  let backendVersion = "";
+  if (current !== pending.toVersion) {
+    message = `更新核验失败：当前版本 ${current}，预期 ${pending.toVersion}`;
+  } else {
+    const health = await readHealth();
+    backendVersion = health && typeof health.version === "string" ? health.version : "";
+    if (health?.ok === true && backendVersion === pending.toVersion) {
+      ok = true;
+      message = `已更新至 ${pending.toVersion}`;
+    } else {
+      message = `更新核验失败：后端版本 ${backendVersion || "未知"}，预期 ${pending.toVersion}`;
+    }
+  }
+  desktopUpdateRecord.result = {
+    requestId: pending.requestId,
+    fromVersion: pending.fromVersion,
+    toVersion: pending.toVersion,
+    ok,
+    message,
+    source: pending.source,
+    botId: pending.botId,
+    verifiedAt: new Date().toISOString(),
+    systemNotified: false,
+    botNotified: !pending.botId,
+    rendererNotified: false,
+  };
+  desktopUpdateRecord.pending = null;
+  saveDesktopUpdateState();
+  logDesktop("update.verify", {
+    ok,
+    requestId: pending.requestId,
+    fromVersion: pending.fromVersion,
+    toVersion: pending.toVersion,
+    current,
+    backendVersion,
+  });
+  await deliverUpdateResult();
+  setTimeout(() => pushResultToRendererIfLoaded(true), 800).unref?.();
+}
+
+async function installReadyUpdate(source, existingRequestId) {
+  if (installInProgress) {
+    logDesktop("update.install_ignored", { reason: "install_in_progress", source });
+    return false;
+  }
+  if (!app.isPackaged) {
+    logDesktop("update.install_ignored", { reason: "not_packaged", source });
+    return false;
+  }
+  const validation = validateReadyCandidate();
+  if (!validation.ok) {
+    markUpdateError(`ready validation failed: ${validation.reason}`);
+    sendCommandResult({ ok: false, code: "package_invalid", message: `更新包校验失败，未安装（${validation.reason}）` });
+    return false;
+  }
+  installInProgress = true;
+  idleSince = 0;
+  const requestId = existingRequestId || newUpdateRequestId();
+  const rendererState = await queryRendererState().catch(() => null);
+  const botId = rendererState?.localBotId || lastLocalBotId || null;
+  desktopUpdateRecord.pending = {
+    requestId,
+    fromVersion: appVersion,
+    toVersion: updateState.version,
+    source,
+    botId,
+    startedAt: new Date().toISOString(),
+  };
+  desktopUpdateRecord.result = null;
+  saveDesktopUpdateState();
+  logDesktop("update.install", {
+    version: updateState.version,
+    source,
+    requestId,
+    botId: botId ? "yes" : "no",
+  });
+  try {
+    autoUpdater.quitAndInstall(true, true);
+  } catch (error) {
+    logDesktop("update.install_failed", { error: String(error?.stack || error), requestId });
+    if (desktopUpdateRecord.pending?.requestId === requestId) {
+      desktopUpdateRecord.pending = null;
+      saveDesktopUpdateState();
+    }
+    installInProgress = false;
+    markUpdateError("quit_and_install_threw");
+    return false;
+  }
+  const guard = setTimeout(() => {
+    if (isQuitting) return;
+    if (desktopUpdateRecord.pending?.requestId !== requestId) return;
+    desktopUpdateRecord.pending = null;
+    saveDesktopUpdateState();
+    installInProgress = false;
+    markUpdateError("install_not_triggered");
+    logDesktop("update.install_not_triggered", { requestId });
+    sendCommandResult({ ok: false, code: "install_failed", message: "未能启动安装程序，未重启" });
+  }, INSTALL_QUIT_GUARD_MS);
+  guard.unref?.();
+  return true;
+}
+
+async function autoIdleTick() {
+  if (autoTickRunning) return;
+  if (!app.isPackaged || !desktopUpdateConfig.autoInstallIdle) {
+    idleSince = 0;
+    return;
+  }
+  if (installInProgress || updateState.state !== "ready") {
+    idleSince = 0;
+    return;
+  }
+  const validation = validateReadyCandidate();
+  if (!validation.ok) {
+    if (lastIdleValidationReason !== validation.reason) {
+      lastIdleValidationReason = validation.reason;
+      logDesktop("update.auto_validation_failed", { reason: validation.reason, targetVersion: updateState.version, cacheDir: updaterCacheDir() });
+    }
+    idleSince = 0;
+    return;
+  }
+  if (lastIdleValidationReason) {
+    lastIdleValidationReason = "";
+    logDesktop("update.auto_validation_ok", { targetVersion: updateState.version });
+  }
+  autoTickRunning = true;
+  try {
+    const [activity, rendererState] = await Promise.all([queryBackendActivity(), queryRendererState()]);
+    if (!isActivityIdle(activity) || !rendererState || rendererState.hasDraft) {
+      if (idleSince) {
+        logDesktop("update.auto_idle_interrupted", {
+          activityIdle: isActivityIdle(activity),
+          hasRendererState: !!rendererState,
+          hasDraft: rendererState?.hasDraft === true,
+          activity,
+        });
+      }
+      idleSince = 0;
+      return;
+    }
+    if (!idleSince) {
+      idleSince = Date.now();
+      logDesktop("update.auto_idle_wait_start", { version: updateState.version, requiredMs: UPDATE_IDLE_MS });
+      return;
+    }
+    if (Date.now() - idleSince < UPDATE_IDLE_MS) return;
+    // 提交前再复核一次，避免临界窗口内出现新任务或未发草稿
+    const [activity2, rendererState2] = await Promise.all([queryBackendActivity(), queryRendererState()]);
+    if (!isActivityIdle(activity2) || !rendererState2 || rendererState2.hasDraft) {
+      idleSince = 0;
+      return;
+    }
+    if (updateState.state !== "ready" || !validateReadyCandidate().ok) {
+      idleSince = 0;
+      return;
+    }
+    idleSince = 0;
+    logDesktop("update.auto_idle_install_start", { version: updateState.version });
+    await installReadyUpdate("auto");
+  } finally {
+    autoTickRunning = false;
+  }
+}
+
+function startIdleMonitor() {
+  if (!app.isPackaged || idleTimer) return;
+  idleTimer = setInterval(() => {
+    void autoIdleTick();
+  }, UPDATE_IDLE_POLL_MS);
+  logDesktop("update.idle_monitor_started", { intervalMs: UPDATE_IDLE_POLL_MS });
+}
+
+function scheduleUpdateRetry() {
+  if (updateRetryTimer) return;
+  if (!immediateUpdateIntent && !desktopUpdateConfig.autoInstallIdle) return;
+  const delay = Math.min(30_000 * 2 ** updateRetryAttempt, UPDATE_CHECK_INTERVAL_MS);
+  updateRetryAttempt = Math.min(updateRetryAttempt + 1, 6);
+  logDesktop("update.retry_scheduled", { delay, attempt: updateRetryAttempt });
+  updateRetryTimer = setTimeout(() => {
+    updateRetryTimer = null;
+    if (installInProgress) return;
+    if (updateState.state === "ready" || updateState.state === "downloading") return;
+    if (updateState.state === "error") {
+      updateState = { ...updateState, state: "idle", progress: 0 };
+      pushUpdateState();
+    }
+    requestUpdateCheck?.("retry");
+  }, delay);
+  updateRetryTimer.unref?.();
+}
+
+function noteUpdateFailure(message) {
+  const now = Date.now();
+  if (now - lastUpdateFailureHandledAt < 1000) return;
+  lastUpdateFailureHandledAt = now;
+  if (immediateUpdateIntent) {
+    immediateUpdateIntent.attempts = (immediateUpdateIntent.attempts || 0) + 1;
+    if (immediateUpdateIntent.attempts >= 5) {
+      immediateUpdateIntent = null;
+      sendCommandResult({ ok: false, code: "update_failed", message: "更新下载失败，请稍后重试" });
+      logDesktop("update.command_failed", { attempts: 5, error: message });
+    }
+  }
+  if (immediateUpdateIntent || desktopUpdateConfig.autoInstallIdle) scheduleUpdateRetry();
+}
+
+async function beginImmediateUpdate() {
+  if (installInProgress) return { ok: false, code: "busy", message: "正在更新，请稍候" };
+  if (!app.isPackaged || !updaterConfigured) {
+    return { ok: false, code: "updater_unavailable", message: "当前环境不支持自动更新（仅安装版客户端）" };
+  }
+  if (updateState.state === "ready") {
+    const requestId = newUpdateRequestId();
+    immediateUpdateIntent = { requestId, at: Date.now(), attempts: 0 };
+    const ok = await installReadyUpdate("command", requestId);
+    if (ok) {
+      logDesktop("update.command_install", { version: updateState.version });
+      return { ok: true, code: "installing", message: "正在更新并重启" };
+    }
+    immediateUpdateIntent = null;
+    return { ok: false, code: "package_invalid", message: "更新包校验失败，未安装" };
+  }
+  if (!immediateUpdateIntent) {
+    immediateUpdateIntent = { requestId: newUpdateRequestId(), at: Date.now(), attempts: 0 };
+  }
+  logDesktop("update.command_intent", { state: updateState.state, version: updateState.version });
+  if (updateState.state === "error") {
+    updateState = { ...updateState, state: "idle", progress: 0 };
+    pushUpdateState();
+  }
+  if (updateState.state !== "downloading") requestUpdateCheck?.("command");
+  return {
+    ok: true,
+    code: "pending",
+    message: updateState.state === "downloading" ? "更新下载中，完成后自动重启" : "正在检查更新，就绪后自动重启",
+  };
+}
+
 function setupUpdater() {
   if (!app.isPackaged) {
     logDesktop("update.disabled", { reason: "not_packaged" });
@@ -476,8 +1112,8 @@ function setupUpdater() {
   if (updaterConfigured) return;
   updaterConfigured = true;
   sanitizeUpdaterCache();
-  autoUpdater.autoDownload = true;
-  autoUpdater.autoInstallOnAppQuit = true;
+  autoUpdater.autoDownload = false;
+  autoUpdater.autoInstallOnAppQuit = false;
   autoUpdater.logger = {
     info: (message) => logDesktop("update.log", { level: "info", message: String(message) }),
     warn: (message) => logDesktop("update.log", { level: "warn", message: String(message) }),
@@ -485,8 +1121,24 @@ function setupUpdater() {
     debug: (message) => logDesktop("update.log", { level: "debug", message: String(message) }),
   };
   autoUpdater.on("checking-for-update", () => logDesktop("update.checking"));
-  autoUpdater.on("update-not-available", () => logDesktop("update.not_available", { current: app.getVersion() }));
+  autoUpdater.on("update-not-available", () => {
+    logDesktop("update.not_available", { current: app.getVersion() });
+    updateFlowStarted = false;
+    updateRetryAttempt = 0;
+    if (immediateUpdateIntent) {
+      immediateUpdateIntent = null;
+      logDesktop("update.command_no_update");
+      sendCommandResult({ ok: false, code: "no_update", message: "当前已是最新版本，未重启" });
+    }
+  });
   autoUpdater.on("update-available", (info) => {
+    const sameTarget =
+      updateState.version === info.version &&
+      (updateState.state === "ready" || updateState.state === "downloading");
+    if (sameTarget) {
+      logDesktop("update.available_same_target", { version: info.version, state: updateState.state });
+      return;
+    }
     updateFlowStarted = true;
     updateState = {
       state: "downloading",
@@ -494,8 +1146,13 @@ function setupUpdater() {
       version: info.version,
       notes: normalizeReleaseNotes(info.releaseNotes),
     };
+    updateRetryAttempt = 0;
     logDesktop("update.available", { version: info.version, notes: updateState.notes });
     pushUpdateState();
+    autoUpdater.downloadUpdate().catch((err) => {
+      logDesktop("update.download_start_failed", { error: String(err?.stack || err) });
+      noteUpdateFailure(String(err?.message || err));
+    });
   });
   autoUpdater.on("download-progress", (progress) => {
     if (updateState.state !== "downloading") return;
@@ -509,9 +1166,12 @@ function setupUpdater() {
       version: info.version,
       notes: normalizeReleaseNotes(info.releaseNotes) || updateState.notes,
     };
+    updateFlowStarted = false;
+    updateRetryAttempt = 0;
     const dir = updaterCacheDir();
     if (dir) {
       try {
+        mkdirSync(dir, { recursive: true });
         writeFileSync(path.join(dir, "installed-version"), info.version);
       } catch (error) {
         logDesktop("update.marker_failed", { error: String(error) });
@@ -519,30 +1179,55 @@ function setupUpdater() {
     }
     logDesktop("update.downloaded", { version: info.version });
     pushUpdateState();
+    if (immediateUpdateIntent) {
+      const requestId = immediateUpdateIntent.requestId;
+      setTimeout(() => {
+        void installReadyUpdate("command", requestId).then((ok) => {
+          if (!ok) immediateUpdateIntent = null;
+        });
+      }, 200);
+    }
   });
   autoUpdater.on("error", (err) => {
     logDesktop("update.error", { error: String(err?.stack || err) });
-    if (!updateFlowStarted) return;
-    updateState = { state: "error", progress: updateState.progress, version: updateState.version, notes: updateState.notes };
-    pushUpdateState();
+    if (updateFlowStarted) {
+      updateState = {
+        state: "error",
+        progress: updateState.progress,
+        version: updateState.version,
+        notes: updateState.notes,
+      };
+      updateFlowStarted = false;
+      pushUpdateState();
+    }
+    noteUpdateFailure(String(err?.message || err));
   });
   let checkPending = false;
   const checkForUpdates = (source) => {
-    if (updateFlowStarted || checkPending) return;
-    if (updateState.state === "downloading" || updateState.state === "ready") return;
+    if (checkPending) return;
+    if (updateState.state === "downloading") return;
     checkPending = true;
     logDesktop("update.check_start", { current: app.getVersion(), source });
     autoUpdater
       .checkForUpdates()
       .catch((err) => {
         logDesktop("update.check_failed", { source, error: String(err?.stack || err) });
+        noteUpdateFailure(String(err?.message || err));
       })
       .finally(() => {
         checkPending = false;
       });
   };
+  requestUpdateCheck = checkForUpdates;
   setTimeout(() => checkForUpdates("startup"), 3000).unref?.();
   setInterval(() => checkForUpdates("periodic"), UPDATE_CHECK_INTERVAL_MS).unref?.();
+  startIdleMonitor();
+  if (desktopUpdateConfig.autoInstallIdle) {
+    // 启动即已启用自动模式：若已有就绪包，等空闲监测自动安装；否则稍后由周期/重试检查拉取
+    setTimeout(() => {
+      if (desktopUpdateConfig.autoInstallIdle && updateState.state === "idle") checkForUpdates("auto-enabled");
+    }, 3500).unref?.();
+  }
 }
 
 ipcMain.on("notification:show", (event, payload) => {
@@ -684,33 +1369,92 @@ ipcMain.handle("window:capabilities", () => ({ loginItem: loginItemSupported() }
 // 关于页显示的应用版本：打包态即安装包版本（与自动更新比对同源），源码态读桌面壳 package.json
 ipcMain.handle("app:version", () => appVersion);
 
-ipcMain.handle("update:get-state", () => updateState);
-ipcMain.handle("update:show-window", () => {
-  showUpdateWindow();
+ipcMain.handle("update:get-state", (event) => {
+  if (!isTrustedMainWindowSender(event) && !isTrustedUpdateWindowSender(event)) return null;
+  return updateState;
 });
-ipcMain.handle("update:action", async () => {
+ipcMain.handle("update:show-window", (event) => {
+  if (!isTrustedMainWindowSender(event) && !isTrustedUpdateWindowSender(event)) return false;
+  showUpdateWindow();
+  return true;
+});
+ipcMain.handle("update:action", async (event) => {
+  if (!isTrustedUpdateWindowSender(event)) {
+    logDesktop("update.action_rejected", { reason: "untrusted_sender" });
+    return { ok: false, code: "untrusted_sender", message: "无法确认来源，未执行更新" };
+  }
   if (updateState.state === "ready") {
-    logDesktop("update.install", { version: updateState.version });
-    autoUpdater.quitAndInstall(true, true);
-    return;
+    const ok = await installReadyUpdate("window");
+    return ok ? { ok: true, code: "installing" } : { ok: false, code: "install_failed", message: "更新包校验或安装启动失败" };
   }
   if (updateState.state === "error") {
     logDesktop("update.retry", { version: updateState.version });
-    updateFlowStarted = true;
-    updateState = { state: "downloading", progress: 0, version: updateState.version };
+    updateState = { state: "idle", progress: 0, version: updateState.version, notes: updateState.notes };
     pushUpdateState();
-    try {
-      await autoUpdater.downloadUpdate();
-    } catch (err) {
-      logDesktop("update.retry_failed", { error: String(err?.stack || err) });
-    }
+    requestUpdateCheck?.("manual-retry");
+    return { ok: true, code: "retrying" };
   }
+  return { ok: false, code: "not_ready", message: "更新尚不可用" };
 });
-ipcMain.handle("update:open-latest", async () => {
+ipcMain.handle("update:get-config", (event) => {
+  if (!isTrustedMainWindowSender(event)) return { ok: false, code: "untrusted_sender", message: "无法确认来源" };
+  return { ok: true, config: { autoInstallIdle: desktopUpdateConfig.autoInstallIdle, canAutoInstall: app.isPackaged } };
+});
+ipcMain.handle("update:set-config", async (event, payload) => {
+  if (!isTrustedMainWindowSender(event)) {
+    return { ok: false, code: "untrusted_sender", message: "无法确认来源，仅本机桌面窗口可修改更新设置" };
+  }
+  const desired = payload?.autoInstallIdle;
+  if (typeof desired !== "boolean") {
+    return { ok: false, code: "bad_request", message: "更新设置无效" };
+  }
+  if (!mainWindowFocused() || !hasRecentLocalUserAction()) {
+    return { ok: false, code: "no_user_action", message: "未检测到本机窗口操作，未修改更新设置" };
+  }
+  if (desired && !app.isPackaged) {
+    return { ok: false, code: "unsupported", message: "当前环境不支持空闲自动更新（仅安装版客户端）" };
+  }
+  desktopUpdateConfig.autoInstallIdle = desired;
+  idleSince = 0;
+  saveDesktopUpdateState();
+  logDesktop("update.config", { autoInstallIdle: desired });
+  if (desired) {
+    startIdleMonitor();
+    if (updateState.state === "idle") requestUpdateCheck?.("auto-enabled");
+  }
+  return { ok: true, config: { autoInstallIdle: desktopUpdateConfig.autoInstallIdle, canAutoInstall: app.isPackaged } };
+});
+ipcMain.handle("update:command", async (event, payload) => {
+  if (!isTrustedMainWindowSender(event)) {
+    logDesktop("update.command_rejected", { reason: "untrusted_sender" });
+    return { ok: false, code: "untrusted_sender", message: "无法确认来源：仅本机 Sbot 桌面窗口可执行更新重启" };
+  }
+  if (payload?.trusted !== true) {
+    return { ok: false, code: "untrusted_event", message: "无法确认本机用户操作，未执行更新重启" };
+  }
+  if (!mainWindowFocused() || !hasRecentLocalUserAction()) {
+    logDesktop("update.command_rejected", { reason: "no_local_user_action" });
+    return { ok: false, code: "no_user_action", message: "未检测到本机用户操作，未执行更新重启" };
+  }
+  if (payload?.local !== true) {
+    return { ok: false, code: "not_local_conversation", message: "仅本机服务的对话中可执行更新重启" };
+  }
+  if (!isExplicitUpdateCommand(payload?.command)) {
+    return { ok: false, code: "invalid_command", message: "不是明确的更新重启指令" };
+  }
+  const result = await beginImmediateUpdate();
+  logDesktop("update.command", { ok: result.ok, code: result.code });
+  return result;
+});
+ipcMain.handle("update:open-latest", async (event) => {
+  if (!isTrustedMainWindowSender(event) && !isTrustedUpdateWindowSender(event)) return false;
   await shell.openExternal(RELEASES_URL);
+  return true;
 });
-ipcMain.handle("update:open-external", async (_event, url) => {
+ipcMain.handle("update:open-external", async (event, url) => {
+  if (!isTrustedMainWindowSender(event) && !isTrustedUpdateWindowSender(event)) return false;
   if (typeof url === "string" && /^https?:\/\//i.test(url)) await shell.openExternal(url);
+  return true;
 });
 ipcMain.on("update:close-window", (event) => {
   // 只关闭更新窗口：下载/安装流程与状态保留在主进程，从更新入口可再次打开
@@ -737,6 +1481,7 @@ if (!gotLock) {
       await startBackend();
       setupDownloads();
       await loadWindowPrefs();
+      loadDesktopUpdateState();
       const loginStart = launchedAtLogin();
       if (testMode) {
         const win = createWindow();
@@ -754,6 +1499,9 @@ if (!gotLock) {
       createWindow({ show: !startHidden });
       if (startHidden) logDesktop("app.login_start_hidden");
       setupUpdater();
+      void verifyPendingUpdateOnStartup().catch((error) => {
+        logDesktop("update.verify_failed", { error: String(error?.stack || error) });
+      });
     } catch (error) {
       logDesktop("startup.failed", { error: String(error?.stack || error) });
       stopBackend();

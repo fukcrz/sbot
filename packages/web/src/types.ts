@@ -265,6 +265,27 @@ export interface DesktopUpdateState {
   notes: string;
 }
 
+export interface DesktopUpdateConfig {
+  autoInstallIdle: boolean;
+  canAutoInstall: boolean;
+}
+
+export interface DesktopUpdateCommandResult {
+  ok: boolean;
+  code?: string;
+  message?: string;
+}
+
+export interface DesktopUpdateResult {
+  requestId: string;
+  fromVersion: string;
+  toVersion: string;
+  ok: boolean;
+  message: string;
+  source: string;
+  verifiedAt: string;
+}
+
 export interface DesktopBridge {
   customTitlebar?: boolean;
   /** 桌面壳应用版本（打包态为安装包版本 app.getVersion()，源码态读桌面壳 package.json） */
@@ -292,6 +313,13 @@ export interface DesktopBridge {
   updateGetState?: () => Promise<DesktopUpdateState>;
   updateShow?: () => Promise<void>;
   onUpdateStatus?: (callback: (state: DesktopUpdateState) => void) => void;
+  updateGetConfig?: () => Promise<{ ok: boolean; config?: DesktopUpdateConfig; code?: string; message?: string }>;
+  updateSetConfig?: (config: { autoInstallIdle: boolean }) => Promise<{ ok: boolean; config?: DesktopUpdateConfig; code?: string; message?: string }>;
+  updateCommand?: (payload: { command: string; trusted: boolean; local: boolean }) => Promise<DesktopUpdateCommandResult>;
+  onUpdateCommandResult?: (callback: (result: DesktopUpdateCommandResult) => void) => (() => void) | void;
+  onUpdateResult?: (callback: (result: DesktopUpdateResult) => void) => (() => void) | void;
+  onDraftStateQuery?: (callback: (queryId: number) => void) => (() => void) | void;
+  replyDraftState?: (queryId: number, state: { hasDraft: boolean; localBotId?: string | null }) => void;
 }
 
 declare global {

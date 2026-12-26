@@ -1168,6 +1168,17 @@ export class Runtime implements BotRuntime {
     return { ...this.cachedStatus };
   }
 
+  async getDesktopActivity(): Promise<import("./types.ts").DesktopActivity> {
+    const harness = this.requireHarness();
+    const root = this.requireRoot();
+    const rootLive = await harness.snapshot(LiveDoc, root.id, ROOT);
+    const rootBusy = this.busy || !!rootLive?.run || !!rootLive?.generation;
+    const workers = await this.directory.list();
+    const runningWorkers = workers.filter((worker) => worker.status === "running").length;
+    const compaction = await this.compaction.status();
+    return { rootBusy, runningWorkers, compactionActive: Boolean(compaction.active) };
+  }
+
   private pruneAnchorWorkers(): void {
     const live = new Set<string>();
     for (const node of Object.values(this.graph.tasks)) {

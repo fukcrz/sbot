@@ -19,6 +19,7 @@ import { ServerRegistry } from "./serverRegistry.ts";
 import { listServerViews, registerServerRoutes } from "./serverRoutes.ts";
 import { FrpService } from "./frp.ts";
 import { registerFrpRoutes } from "./routes/frp.ts";
+import { registerDesktopUpdateRoutes } from "./desktopUpdate.ts";
 
 export const VERSION = process.env.SBOT_VERSION || "0.1.16";
 export const DEFAULT_PORT = 7268;
@@ -44,6 +45,8 @@ export interface BackendOptions {
   corsOrigins?: string[];
   /** false 关闭请求日志（测试用） */
   logger?: boolean;
+  /** 桌面临时更新私有桥令牌（仅由 Electron 主进程经环境变量传入；未提供时不注册桌面路由） */
+  desktopToken?: string;
 }
 
 export interface ResolvedOptions {
@@ -54,6 +57,7 @@ export interface ResolvedOptions {
   staticDir: string | null;
   corsOrigins: string[];
   logger: boolean;
+  desktopToken?: string;
 }
 
 export function resolveOptions(options: BackendOptions = {}): ResolvedOptions {
@@ -68,7 +72,8 @@ export function resolveOptions(options: BackendOptions = {}): ResolvedOptions {
   const staticDir = staticDirSource === null || staticDirSource === "" ? null : resolve(staticDirSource);
   const corsOrigins = options.corsOrigins ?? DEFAULT_CORS_ORIGINS;
   const logger = options.logger ?? true;
-  return { port, host, dataDir, secret: secret || undefined, staticDir, corsOrigins, logger };
+  const desktopToken = options.desktopToken ?? (process.env.SBOT_DESKTOP_TOKEN || undefined);
+  return { port, host, dataDir, secret: secret || undefined, staticDir, corsOrigins, logger, desktopToken: desktopToken || undefined };
 }
 
 /** 日志脱敏：URL 查询串中的 secret 参数值替换为 ***（不隐藏参数名与路径）。 */
@@ -169,6 +174,7 @@ export async function createApp(service: SbotService, options: BackendOptions = 
   });
 
   registerRoutes(app, service);
+  registerDesktopUpdateRoutes(app, service, { token: opts.desktopToken });
 
   // 内网穿透（frp）：直连后端托管 frpc 进程；listen 后注入实际端口并自动拉起 enabled 配置
   const frpListeners = new Set<(event: WatchEvent) => void>();

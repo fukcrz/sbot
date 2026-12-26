@@ -66,7 +66,7 @@ export function ComposerToolbar({
   canSend: boolean;
   uploading: boolean;
   onAttach: () => void;
-  onSend: () => void;
+  onSend: (trusted: boolean) => void | Promise<void>;
 }) {
   return (
     <div className="composerTools">
@@ -87,7 +87,7 @@ export function ComposerToolbar({
         id="send"
         title="发送"
         disabled={!canSend}
-        onClick={onSend}
+        onClick={(e) => void onSend(e.nativeEvent.isTrusted)}
       >
         <Icon name="arrow-up" />
       </button>

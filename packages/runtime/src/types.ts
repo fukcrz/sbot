@@ -81,6 +81,13 @@ export interface WorkerInfo {
   model?: string;
 }
 
+/** 桌面临时更新判空闲用的活动快照（只读） */
+export interface DesktopActivity {
+  rootBusy: boolean;
+  runningWorkers: number;
+  compactionActive: boolean;
+}
+
 export interface BotInputDraft {
   text: string;
   attachments?: Attachment[];
@@ -220,6 +227,11 @@ export interface BotRuntime {
 
   // ---- 状态 ----
   getStatus(): { status: BotStatus; workers: number };
+  /**
+   * 桌面临时更新用的只读活动快照：区分真正运行中的根会话/Worker/压缩，
+   * 不把已 park、等待用户或休眠的 Worker 当作忙碌。读取失败抛错（调用方按忙碌处理）。
+   */
+  getDesktopActivity(): Promise<DesktopActivity>;
 
   // ---- Worker ----
   createWorker(input: {

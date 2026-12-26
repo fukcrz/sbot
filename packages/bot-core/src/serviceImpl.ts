@@ -40,6 +40,7 @@ import type { StoredBot } from "./botData.ts";
 import type { ConfigUpdatePatch, CoreHost, DefinitionScope } from "./host.ts";
 import type { RegisterDirectoryRequest, RegisterFileRequest, SbotService, SbotServiceOptions, UploadFileInput } from "./service.ts";
 import type { RoutineProgressPatch, TaskHost } from "./tasks.ts";
+import { decodeSchedulerPayload } from "./core/messages.ts";
 
 export class BotCoreService implements SbotService, CoreHost, TaskHost {
   private readonly core: Core;
@@ -66,6 +67,58 @@ export class BotCoreService implements SbotService, CoreHost, TaskHost {
 
   availableModels(botId: string) {
     return (this.core as typeof this.core & { availableModels: (id: string) => import("./host.ts").SchedulableModelView[] }).availableModels(botId);
+  }
+
+  async getDesktopActivity() {
+    const bots: Array<{
+      botId: string;
+      rootBusy: boolean;
+      runningWorkers: number;
+      compactionActive: boolean;
+      schedulerPending: number;
+      error?: string;
+    }> = [];
+    for (const botId of this.core.allBotIds()) {
+      try {
+        // 归档 Bot 不参与空闲判定（归档字段由归档特性提供，未合入时视为不存在）
+        const archivedAt = (this.core.readBotOrNull(botId) as unknown as { archivedAt?: string | null } | null)?.archivedAt;
+        if (archivedAt) {
+          bots.push({ botId, rootBusy: false, runningWorkers: 0, compactionActive: false, schedulerPending: 0 });
+          continue;
+        }
+        if (!this.core.handles.has(botId)) throw new Error("bot_not_open");
+        const activity = await this.core.runtimeOf(botId).getDesktopActivity();
+        const schedulerPending = this.core
+          .listMatterEvents(botId)
+          .filter((event) => event?.handledStatus === "pending" && typeof event.source === "string" && decodeSchedulerPayload(event.source)).length;
+        bots.push({ botId, ...activity, schedulerPending });
+      } catch (error) {
+        bots.push({
+          botId,
+          rootBusy: true,
+          runningWorkers: -1,
+          compactionActive: true,
+          schedulerPending: -1,
+          error: String(error instanceof Error ? error.message : error),
+        });
+      }
+    }
+    const idle = bots.every(
+      (bot) => !bot.rootBusy && bot.runningWorkers === 0 && !bot.compactionActive && bot.schedulerPending === 0,
+    );
+    return { idle, bots };
+  }
+
+  async appendDesktopNotice(botId: string, input: { text: string; requestId: string }): Promise<{ messageId: string }> {
+    const id = typeof botId === "string" ? botId.trim() : "";
+    if (!id) throw new Error("botId 不能为空");
+    const text = typeof input?.text === "string" ? input.text.trim() : "";
+    const requestId = typeof input?.requestId === "string" ? input.requestId.trim() : "";
+    if (!text) throw new Error("text 不能为空");
+    if (!requestId) throw new Error("requestId 不能为空");
+    this.core.assertActive(id);
+    if (!this.core.handles.has(id)) throw new Error("Bot 不存在或未打开");
+    return this.core.runtimeOf(id).appendBotMessage({ text, requestId });
   }
 
   listBots(): BotSummary[] {
