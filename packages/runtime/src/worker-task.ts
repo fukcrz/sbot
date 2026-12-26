@@ -253,11 +253,24 @@ function trimBlankLines(values: string[]): string[] {
   return out;
 }
 
-function reportField(text: string, names: string[]): string | undefined {
+type ReportFieldMatch = {
+  value: string;
+  /** 构成该字段值的原文行号（含字段名所在行），只有整块未被截断时才可用于去重 */
+  lines: Set<number>;
+  /** 原文行是否没有会丢失的 markdown 行首装饰（仅行首装饰被去掉的 fallback 才不参与去重） */
+  plain: boolean;
+};
+
+function reportFieldMatch(text: string, names: string[]): ReportFieldMatch | undefined {
   const wanted = new Set(names.map((name) => name.trim().toLowerCase()));
   let collecting = false;
+  let fieldLine = -1;
+  let plain = true;
   const values: string[] = [];
-  for (const rawLine of text.split(/\r?\n/)) {
+  const lines = new Set<number>();
+  const rawLines = text.split(/\r?\n/);
+  for (let index = 0; index < rawLines.length; index += 1) {
+    const rawLine = rawLines[index]!;
     const line = rawLine.trim();
     if (!line) {
       if (collecting) values.push("");
@@ -269,6 +282,9 @@ function reportField(text: string, names: string[]): string | undefined {
     if (wanted.has(key) && (separator >= 0 || isHeadingOnly(line))) {
       collecting = true;
       values.length = 0;
+      lines.clear();
+      fieldLine = index;
+      plain = true;
       const value = separator >= 0 ? line.slice(separator + 1).trim() : "";
       if (value) values.push(value);
       continue;
@@ -277,17 +293,28 @@ function reportField(text: string, names: string[]): string | undefined {
       // 命中其他已知字段或新的 markdown 标题 → 当前字段结束
       if (isHeadingOnly(line) || (separator >= 0 && ALL_REPORT_FIELD_KEYS.has(key))) break;
       values.push(line);
+      lines.add(index);
     }
   }
-  return trimBlankLines(values).join("\n") || undefined;
+  const trimmed = trimBlankLines(values);
+  if (trimmed.length === 0) return undefined;
+  if (fieldLine >= 0) lines.add(fieldLine);
+  return { value: trimmed.join("\n"), lines, plain };
+}
+
+function reportField(text: string, names: string[]): string | undefined {
+  return reportFieldMatch(text, names)?.value;
 }
 
 /** 摘要兜底：取第一段正文（跳过标题行、空行与列表符号），保留段内换行。 */
-function fallbackSummary(source: string): string | undefined {
-  const lines = source.split(/\r?\n/);
+function fallbackSummaryMatch(source: string): ReportFieldMatch | undefined {
+  const rawLines = source.split(/\r?\n/);
   const picked: string[] = [];
+  const pickedLines = new Set<number>();
+  let plain = true;
   let started = false;
-  for (const rawLine of lines) {
+  for (let index = 0; index < rawLines.length; index += 1) {
+    const rawLine = rawLines[index]!;
     const line = rawLine.trim();
     if (!started) {
       if (!line || isHeadingOnly(line)) continue;
@@ -295,16 +322,23 @@ function fallbackSummary(source: string): string | undefined {
     } else if (!line || isHeadingOnly(line)) {
       break;
     }
-    picked.push(stripLineLead(line));
+    const stripped = stripLineLead(line);
+    if (stripped !== line) plain = false;
+    picked.push(stripped);
+    pickedLines.add(index);
   }
   const paragraph = picked.join("\n").trim();
-  if (paragraph) return paragraph;
+  if (paragraph) return { value: paragraph, lines: pickedLines, plain };
   // 整篇只有标题/空行时退回第一个非空行的标题文字
-  for (const rawLine of lines) {
-    const line = rawLine.trim();
-    if (line) return normalizeFieldKey(line) || line;
+  for (let index = 0; index < rawLines.length; index += 1) {
+    const line = rawLines[index]!.trim();
+    if (line) return { value: normalizeFieldKey(line) || line, lines: new Set([index]), plain: false };
   }
   return undefined;
+}
+
+function fallbackSummary(source: string): string | undefined {
+  return fallbackSummaryMatch(source)?.value;
 }
 
 /**
@@ -353,15 +387,24 @@ export function buildReportText(input: {
   const structuredStatus = input.status === "done" ? "done" : input.status === "truncated" ? "partial" : input.status === "missing" ? "failed" : input.status === "blocked" ? "blocked" : "failed";
   const fieldNote = `（超过 ${REPORT_MAX_FIELD} 字符已截断，完整内容见回复全文或 Worker 会话 ${input.workerId} 的回复）`;
   const clipField = (value: string | undefined) => (value === undefined ? undefined : clipReportText(value, REPORT_MAX_FIELD, fieldNote));
-  const summary = clipField(reportField(source, REPORT_FIELD_ALIASES.summary) ?? fallbackSummary(source));
-  const issues = clipField(reportField(source, REPORT_FIELD_ALIASES.issues)
-    ?? (input.status === "done" ? undefined : `${input.reason ?? "unanswered"}${input.detail ? `: ${input.detail}` : ""}`));
-  const rawArtifacts = reportField(source, REPORT_FIELD_ALIASES.artifacts) ?? artifactPaths(source);
+  const summaryField = reportFieldMatch(source, REPORT_FIELD_ALIASES.summary);
+  const summaryFallback = summaryField ? undefined : fallbackSummaryMatch(source);
+  const summaryRaw = summaryField?.value ?? summaryFallback?.value;
+  const summary = clipField(summaryRaw);
+  const issuesField = reportFieldMatch(source, REPORT_FIELD_ALIASES.issues);
+  const issuesRaw = issuesField?.value ?? (input.status === "done" ? undefined : `${input.reason ?? "unanswered"}${input.detail ? `: ${input.detail}` : ""}`);
+  const issues = clipField(issuesRaw);
+  const artifactsField = reportFieldMatch(source, REPORT_FIELD_ALIASES.artifacts);
+  const rawArtifacts = artifactsField?.value ?? artifactPaths(source);
   const artifacts = rawArtifacts === undefined
     ? undefined
     : clipReportText(rawArtifacts, REPORT_MAX_ARTIFACTS, `（超过 ${REPORT_MAX_ARTIFACTS} 字符已截断，完整清单见回复全文或 Worker 会话 ${input.workerId} 的回复）`);
-  const selfCheck = clipField(reportField(source, REPORT_FIELD_ALIASES.selfCheck));
-  const nextAction = clipField(reportField(source, REPORT_FIELD_ALIASES.nextAction));
+  const selfCheckField = reportFieldMatch(source, REPORT_FIELD_ALIASES.selfCheck);
+  const selfCheckRaw = selfCheckField?.value;
+  const selfCheck = clipField(selfCheckRaw);
+  const nextActionField = reportFieldMatch(source, REPORT_FIELD_ALIASES.nextAction);
+  const nextActionRaw = nextActionField?.value;
+  const nextAction = clipField(nextActionRaw);
   const header = [
     `worker: ${input.title} (session ${input.workerId})`,
     `status: ${structuredStatus}`,
@@ -383,7 +426,24 @@ export function buildReportText(input: {
     })
     .join("\n");
   if (summary !== undefined && flatten(summary) === flatten(sourceBody)) return header;
-  const fullText = clipReportText(source, REPORT_MAX_FULL_TEXT, `\n（回复超过 ${REPORT_MAX_FULL_TEXT} 字符已截断，完整原文见会话 ${input.workerId} 的回复）`);
+  // 仅当头部字段完整（未截断）且正是从这些原文行提取时，才省略这些同源行；其他正文与有意重复原样保留。
+  const covered = new Set<number>();
+  const cover = (match: ReportFieldMatch | undefined, raw: string | undefined, final: string | undefined) => {
+    if (!match || !match.plain || raw === undefined || final !== raw) return;
+    for (const line of match.lines) covered.add(line);
+  };
+  cover(summaryField ?? summaryFallback, summaryRaw, summary);
+  cover(issuesField, issuesField?.value, issues);
+  cover(artifactsField, artifactsField?.value, artifacts);
+  cover(selfCheckField, selfCheckRaw, selfCheck);
+  cover(nextActionField, nextActionRaw, nextAction);
+  const remaining = source
+    .split(/\r?\n/)
+    .filter((_, index) => !covered.has(index))
+    .join("\n")
+    .trim();
+  if (!remaining) return header;
+  const fullText = clipReportText(remaining, REPORT_MAX_FULL_TEXT, `\n（回复超过 ${REPORT_MAX_FULL_TEXT} 字符已截断，完整原文见会话 ${input.workerId} 的回复）`);
   return `${header}\n\n回复全文:\n${fullText}`;
 }
 
