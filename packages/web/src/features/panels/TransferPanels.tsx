@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { SelectOption } from "../../types";
 import { useAppStore, currentBot, currentServer } from "../../store/appStore";
-import { allBots, itemLabel, ownerOf } from "../../lib/inherit";
+import { allBots, allBotsIncludingArchived, itemLabel, ownerOf } from "../../lib/inherit";
 import { Icon } from "../../components/Icon";
 import { Avatar } from "../../components/Avatar";
 import { CustomSelect } from "../../components/CustomSelect";
@@ -21,10 +21,12 @@ export function InheritPanel() {
     links: [...(current.links || [])],
   };
   const items = store.definitionItems[`${serverId}:${draft.parentId}`] || [];
-  const parentBot = allBots(store).find((item) => item.id === draft.parentId);
+  const parentBot = allBotsIncludingArchived(store).find((item) => item.id === draft.parentId);
   const parentOwner = ownerOf(store, draft.parentId);
+  const keepArchivedParent = parentBot?.archivedAt && draft.parentId ? [[draft.parentId, parentBot.name] as SelectOption] : [];
   const options: SelectOption[] = [
     ["", "独立 Bot"],
+    ...keepArchivedParent,
     ...(view?.candidates || []).map(
       (item) => [item.id, item.name] as SelectOption,
     ),

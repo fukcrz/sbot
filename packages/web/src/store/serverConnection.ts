@@ -44,7 +44,7 @@ export function createServerConnection(
     const current = get();
     const server = findServer(current, current.currentServerId);
     if (server && server.bots.length && !server.active) {
-      const target = server.bots[0]?.id;
+      const target = server.bots.find((bot) => !bot.archivedAt)?.id;
       if (target) get().selectBot(target);
     }
   };
@@ -68,7 +68,7 @@ export function createServerConnection(
       const srv = findServer(state, serverId);
       if (srv && srv.id === state.currentServerId) {
         if (!srv.active) {
-          const target = srv.bots[0]?.id;
+          const target = srv.bots.find((bot) => !bot.archivedAt)?.id;
           if (target) get().selectBot(target);
         } else {
           const bot = findBot(state, serverId, srv.active);

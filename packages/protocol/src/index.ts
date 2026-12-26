@@ -261,6 +261,12 @@ export interface BotSummary {
   thinking: ThinkingLevel;
   parentId: string;
   links: string[];
+  /** 已归档时间；缺省为正常 Bot */
+  archivedAt?: string;
+  /** 继承关联的父/子已归档，但不阻止归档 */
+  archivedRelation?: "parent" | "child";
+  /** 父级当前指纹与本地已同步指纹不一致，提示用户手动同步；不自动派活 */
+  inheritPending?: boolean;
   compaction: CompactionThresholds;
   questionTimeout: QuestionTimeout;
   counts: {

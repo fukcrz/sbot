@@ -5,7 +5,12 @@ export interface TransferItem {
   label: string;
 }
 
+/** 常规列表与选择器只取未归档 Bot。 */
 export const allBots = (state: { servers: Server[] }): Bot[] =>
+  state.servers.flatMap((s) => s.bots.filter((b) => !b.archivedAt));
+
+/** 继承关系展示仍需看到归档父/子名称。 */
+export const allBotsIncludingArchived = (state: { servers: Server[] }): Bot[] =>
   state.servers.flatMap((s) => s.bots);
 
 export const ownerOf = (

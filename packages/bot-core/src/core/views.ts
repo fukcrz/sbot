@@ -160,6 +160,14 @@ export function createViews(core: Core) {
         }
       }
       const models = bot.providers.reduce((count, provider) => count + provider.models.length, 0);
+      const parent = bot.parentId ? core.readBotOrNull(bot.parentId) : null;
+      const hasArchivedChild = core.allBotIds().some((id) => {
+        if (id === bot.id) return false;
+        const other = core.readBotOrNull(id);
+        return !!other?.archivedAt && other.parentId === bot.id;
+      });
+      const archivedRelation: BotSummary["archivedRelation"] = parent?.archivedAt ? "parent" : hasArchivedChild ? "child" : undefined;
+      const inheritPending = !!parent && bot.links.some((key) => (parent.stamps ?? {})[key] !== (bot.stamps ?? {})[key]);
       return {
         id: bot.id,
         name: bot.name,
@@ -172,6 +180,9 @@ export function createViews(core: Core) {
         thinking: bot.thinking,
         parentId: bot.parentId,
         links: [...bot.links],
+        ...(bot.archivedAt ? { archivedAt: bot.archivedAt } : {}),
+        ...(archivedRelation ? { archivedRelation } : {}),
+        ...(inheritPending ? { inheritPending } : {}),
         compaction: compactionOf(bot),
         questionTimeout: questionTimeoutOf(bot),
         counts: {

@@ -1,7 +1,7 @@
 import { Icon } from "../../components/Icon";
 import { Avatar } from "../../components/Avatar";
 import { currentBot, useAppStore } from "../../store/appStore";
-import { allBots, ownerOf } from "../../lib/inherit";
+import { allBotsIncludingArchived, ownerOf } from "../../lib/inherit";
 import { allModels, modelPartsForRef } from "../../lib/utils";
 import { formatContextPair } from "../../lib/compactionFormat";
 import { levelLabel, Row } from "./shared";
@@ -19,8 +19,16 @@ export function HomePanel() {
     ? allModels(bot.providers).length
     : bot.counts.models;
 
+  const restore = () => void state.restoreBot(bot.id);
+  const archive = () => state.confirmDelete(
+    "归档 Bot？",
+    `「${bot.name}」将停止定时、协作和对话发送；历史只读保留，恢复后不补跑错过的定时。`,
+    () => state.archiveBot(bot.id),
+    "归档",
+    true,
+  );
   const removeBot = () => {
-    const children = allBots(state).filter((item) => item.parentId === bot.id);
+    const children = allBotsIncludingArchived(state).filter((item) => item.parentId === bot.id);
     state.confirmDelete(
       "删除 Bot？",
       `将删除「${bot.name}」${
@@ -38,14 +46,25 @@ export function HomePanel() {
         <Avatar bot={bot} status={bot.status} />
         <strong>{bot.name}</strong>
         <small>{bot.role || server?.name}</small>
-        <button
-          type="button"
-          className="secondary"
-          onClick={() => state.openModal({ kind: "edit-profile" })}
-        >
-          编辑资料
-        </button>
+        {!bot.archivedAt && (
+          <button
+            type="button"
+            className="secondary"
+            onClick={() => state.openModal({ kind: "edit-profile" })}
+          >
+            编辑资料
+          </button>
+        )}
       </div>
+      {bot.archivedAt && (
+        <div className="group">
+          <button type="button" className="row" onClick={restore}>
+            <Icon name="archive" />
+            <span className="grow">恢复 Bot</span>
+          </button>
+        </div>
+      )}
+      {!bot.archivedAt && (<>
       <div className="group">
         <button
           type="button"
@@ -140,7 +159,8 @@ export function HomePanel() {
           symbol="git-branch"
           title="继承关系"
           value={
-            allBots(state).find((x) => x.id === bot.parentId)?.name || "独立"
+            (allBotsIncludingArchived(state).find((x) => x.id === bot.parentId)?.name || "独立") +
+            (bot.inheritPending ? " · 有更新" : "")
           }
           onClick={() => state.goPanel("inherit")}
         />
@@ -150,9 +170,20 @@ export function HomePanel() {
           onClick={() => state.goPanel("transfer")}
         />
       </div>
-      <button type="button" className="quiet danger" onClick={removeBot}>
-        删除 Bot
-      </button>
+      </>) }
+      {!bot.archivedAt && (
+        <div className="group">
+          <button type="button" className="quiet" onClick={archive}>
+            <Icon name="archive" />
+            归档 Bot
+          </button>
+        </div>
+      )}
+      {!bot.archivedAt && (
+        <button type="button" className="quiet danger" onClick={removeBot}>
+          删除 Bot
+        </button>
+      )}
     </>
   );
 }

@@ -72,6 +72,7 @@ async function submitScheduledWake(host: TaskHost, botId: string, input: { reque
 /** 读 Routine 并按当前状态提交下一次唤醒；不存在/停用则终止该任务 */
 function findActiveRoutine(host: TaskHost, botId: string, routineId: string): { bot: StoredBot; routine: StoredBot["routines"][number] } | null {
   const bot = host.readBot(botId);
+  if (bot.archivedAt) return null;
   const routine = bot.routines.find((item) => item.id === routineId);
   if (!routine || !routine.enabled) return null;
   return { bot, routine };

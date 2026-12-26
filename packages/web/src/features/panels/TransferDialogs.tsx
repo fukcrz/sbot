@@ -18,7 +18,7 @@ export function ImportFromBotDialog() {
   const current = currentBot(store);
   const candidates = store.servers.flatMap((server) =>
     server.bots
-      .filter((bot) => !(server.id === store.currentServerId && bot.id === current?.id))
+      .filter((bot) => !bot.archivedAt && !(server.id === store.currentServerId && bot.id === current?.id))
       .map((bot) => ({ server, bot })),
   );
   const [sourceKey, setSourceKey] = useState(candidates[0]?.bot.id || "");

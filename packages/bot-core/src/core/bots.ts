@@ -2,7 +2,7 @@
 import fs from "node:fs";
 import type { BotSummary, CreateBotRequest, UpdateBotProfileRequest } from "@sbot/protocol";
 import { defaultBot, initBotFiles, SHAPES, writeBotJson, type StoredBot } from "../botData.ts";
-import { badRequest, errMessage, logJson, newId } from "../util.ts";
+import { badRequest, conflict, errMessage, logJson, newId } from "../util.ts";
 import { decodeBotArchive } from "./archive.ts";
 import type { Core } from "./types.ts";
 
@@ -26,10 +26,10 @@ export function createBots(core: Core) {
   };
 
   return {
-    listBots(): BotSummary[] {
+    listBots(includeArchived = false): BotSummary[] {
       return core.allBotIds()
         .map((id) => core.readBotOrNull(id))
-        .filter((bot): bot is StoredBot => !!bot)
+        .filter((bot): bot is StoredBot => !!bot && (includeArchived || !bot.archivedAt))
         .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
         .map((bot) => core.summaryOf(bot));
     },
@@ -59,6 +59,7 @@ export function createBots(core: Core) {
         if (mode === "copy" || mode === "inherit") {
           if (!req.sourceBotId) throw badRequest("缺少来源 Bot", "source_required");
           source = core.readBot(req.sourceBotId);
+          if (mode === "inherit" && source.archivedAt) throw conflict("不能新继承已归档的 Bot", "parent_archived");
           const sourceKeys = core.inheritKeysOf(source);
           selectedKeys = req.selectedKeys && req.selectedKeys.length > 0 ? req.selectedKeys.filter((key) => sourceKeys.includes(key)) : sourceKeys;
         }
@@ -102,7 +103,7 @@ export function createBots(core: Core) {
     async updateBotProfile(botId: string, req: UpdateBotProfileRequest): Promise<BotSummary> {
       return core.withDefsLock(async () => {
         core.validateBotBase({ name: req.name, color: req.color, shape: req.shape });
-        const bot = core.readBot(botId);
+        const bot = core.assertActive(botId);
         if (req.name !== undefined) bot.name = req.name.trim();
         if (req.role !== undefined) bot.role = req.role;
         if (req.color !== undefined) bot.color = req.color.trim();
@@ -116,12 +117,15 @@ export function createBots(core: Core) {
     async deleteBot(botId: string): Promise<void> {
       await core.withDefsLock(async () => {
         const bot = core.readBot(botId);
+        if (bot.archivedAt) throw conflict("请先恢复 Bot 再删除", "bot_archived");
         const deletedName = bot.name;
         const deletedId = bot.id;
         for (const otherId of core.allBotIds()) {
           if (otherId === botId) continue;
           const other = core.readBotOrNull(otherId);
           if (!other || other.parentId !== botId) continue;
+          // 归档子 Bot 不可写：保留原样，父不存在时由继承视图按“父已不存在”展示。
+          if (other.archivedAt) continue;
           other.parentId = "";
           other.links = [];
           writeBotJson(core.botDirOf(otherId), other);

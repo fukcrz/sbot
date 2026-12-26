@@ -9,6 +9,7 @@ import { badRequest, classifyKind, ensureDir, isFile, newId, notFound, resolveIn
 import type { Core } from "./types.ts";
 import { QUOTE_MAX_CHARS, isAnnotatableSource, normalizeDocQuote, normalizeMessageNotes } from "./shared.ts";
 import { SCHEDULER_PRIORITY, type SchedulerPriority } from "../tasks.ts";
+import { withArchivedHistory } from "./archivedHistory.ts";
 
 function schedulerEventId(requestId: string): string {
   return `scheduler:${requestId}`;
@@ -101,6 +102,7 @@ export function createMessages(core: Core) {
     .sort((a, b) => (SCHEDULER_PRIORITY[a.priority] - SCHEDULER_PRIORITY[b.priority]) || (a.sequence - b.sequence));
 
   const drain = async (botId: string): Promise<void> => {
+    if (core.readBotOrNull(botId)?.archivedAt) return;
     if (!core.handles.has(botId) || retryTimers.has(botId)) return;
     if (draining.has(botId)) {
       drainAgain.add(botId);
@@ -205,26 +207,30 @@ export function createMessages(core: Core) {
 
   return {
     async enqueueSchedulerEvent(botId: string, input: { requestId: string; type: string; source: string; priority: SchedulerPriority; payload: SchedulerPayload }): Promise<string> {
-      const eventId = await recordSchedulerEvent(core, botId, input);
-      const payload = input.payload;
-      if (payload.visible !== false) {
-        await core.runtimeOf(botId).admitUserMessage({
-          text: payload.text,
-          ...(payload.attachments ? { attachments: payload.attachments } : {}),
-          ...(payload.quote ? { quote: payload.quote } : {}),
-          ...(payload.docQuote ? { docQuote: payload.docQuote } : {}),
-          ...(payload.messageNotes ? { messageNotes: payload.messageNotes } : {}),
-          visible: true,
-          from: payload.from,
-          wake: payload.wake,
-          requestId: input.requestId,
-        });
-      }
-      await admitSchedulerEvent({ botId, eventId, requestId: input.requestId });
-      return eventId;
+      return core.withAdmissionLock(async () => {
+        core.assertActive(botId);
+        const eventId = await recordSchedulerEvent(core, botId, input);
+        const payload = input.payload;
+        if (payload.visible !== false) {
+          await core.runtimeOf(botId).admitUserMessage({
+            text: payload.text,
+            ...(payload.attachments ? { attachments: payload.attachments } : {}),
+            ...(payload.quote ? { quote: payload.quote } : {}),
+            ...(payload.docQuote ? { docQuote: payload.docQuote } : {}),
+            ...(payload.messageNotes ? { messageNotes: payload.messageNotes } : {}),
+            visible: true,
+            from: payload.from,
+            wake: payload.wake,
+            requestId: input.requestId,
+          });
+        }
+        await admitSchedulerEvent({ botId, eventId, requestId: input.requestId });
+        return eventId;
+      });
     },
 
     async replayPendingSchedulerEvents(botId: string): Promise<void> {
+      if (core.readBotOrNull(botId)?.archivedAt) return;
       await drain(botId);
     },
 
@@ -233,10 +239,28 @@ export function createMessages(core: Core) {
     },
 
     async listMessages(botId: string, options: { before?: string; around?: string; after?: string; limit?: number }): Promise<MessagesPage> {
+      const bot = core.readBot(botId);
+      if (bot.archivedAt) {
+        return core.withAdmissionLock(async () => {
+          if (!core.readBot(botId).archivedAt) return core.runtimeOf(botId).listMessages(options ?? {});
+          const dir = core.botDirOf(botId);
+          if (!fs.existsSync(path.join(dir, "runtime.sqlite"))) return { items: [], hasMore: false, hasNewer: false };
+          return withArchivedHistory(dir, (runtime) => runtime.listMessages(options ?? {}));
+        });
+      }
       return core.runtimeOf(botId).listMessages(options ?? {});
     },
 
     async searchMessages(botId: string, options: { query: string; limit?: number }): Promise<MessageView[]> {
+      const bot = core.readBot(botId);
+      if (bot.archivedAt) {
+        return core.withAdmissionLock(async () => {
+          if (!core.readBot(botId).archivedAt) return core.runtimeOf(botId).searchMessages(options);
+          const dir = core.botDirOf(botId);
+          if (!fs.existsSync(path.join(dir, "runtime.sqlite"))) return [];
+          return withArchivedHistory(dir, (runtime) => runtime.searchMessages(options));
+        });
+      }
       return core.runtimeOf(botId).searchMessages(options);
     },
 

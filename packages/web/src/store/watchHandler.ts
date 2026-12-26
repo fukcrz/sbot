@@ -42,7 +42,13 @@ const EVENT_APPLIERS: {
   [K in WatchEvent["type"]]: (ctx: EventCtx, event: WatchEventOf<K>) => void;
 } = {
   "bot.created": ({ srv }, event) => upsertBotSummary(srv, event.bot),
-  "bot.updated": ({ srv }, event) => upsertBotSummary(srv, event.bot),
+  "bot.updated": ({ s, srv, serverId }, event) => {
+    upsertBotSummary(srv, event.bot);
+    if (event.bot.archivedAt && srv.active === event.bot.id) {
+      srv.active = srv.bots.find((bot) => !bot.archivedAt)?.id || "";
+      if (s.currentServerId === serverId) s.panelPath = [];
+    }
+  },
   "bot.deleted": ({ srv }, event) => {
     removeBotFromServer(srv, event.botId);
   },
@@ -171,6 +177,12 @@ export function createWatchEventHandler(set: StoreSet, get: StoreGet) {
     });
     if (event.type === "definition.changed") {
       void reloadScope(serverId, event.botId, event.scope);
+    }
+    if (event.type === "bot.updated" && event.bot.archivedAt) {
+      const state = get();
+      if (state.currentServerId !== serverId) return;
+      const srv = state.servers.find((server) => server.id === serverId);
+      if (srv?.active && srv.active !== event.bot.id) void get().selectBot(srv.active);
     }
     // 工具调用前的进度说明（interim）照常展示，但只有该轮的最终回复才触发通知，避免一次任务多次提醒。
     const notification =

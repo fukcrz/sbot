@@ -153,7 +153,15 @@ async function apiFetchBytes(
 }
 
 export async function listBots(server: ServerRef): Promise<BotSummary[]> {
-  return apiFetch<BotSummary[]>(server, Routes.bots);
+  return apiFetch<BotSummary[]>(server, `${Routes.bots}?includeArchived=true`);
+}
+
+export async function archiveBot(server: ServerRef, botId: string): Promise<BotSummary> {
+  return apiFetch<BotSummary>(server, `/api/bots/${botId}/archive`, { method: "POST" });
+}
+
+export async function restoreBot(server: ServerRef, botId: string): Promise<BotSummary> {
+  return apiFetch<BotSummary>(server, `/api/bots/${botId}/restore`, { method: "POST" });
 }
 
 export async function getMatterState(server: ServerRef, botId: string): Promise<MatterState> {

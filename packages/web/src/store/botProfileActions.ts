@@ -81,6 +81,49 @@ export function createBotProfileActions(env: BotEnv) {
       }
     },
 
+    archiveBot: async (botId: string) => {
+      const located = locateBot(get(), botId);
+      if (!located) return;
+      try {
+        const summary = await api.archiveBot(serverRef(located.server), botId);
+        let nextId = "";
+        set((s) => {
+          const bot = findBot(s, located.serverId, botId);
+          if (bot) {
+            mergeSummary(bot, summary);
+            bot.unread = false;
+            bot.draft = "";
+          }
+          delete s.inheritDrafts[botId];
+          delete s.exportDrafts[botId];
+          const srv = findServer(s, located.serverId);
+          if (srv && srv.active === botId) {
+            nextId = srv.bots.find((item) => !item.archivedAt)?.id || "";
+            srv.active = nextId;
+            if (s.currentServerId === located.serverId) s.panelPath = [];
+          }
+        });
+        if (nextId) get().selectBot(nextId);
+      } catch (error) {
+        fail(error);
+      }
+    },
+
+    restoreBot: async (botId: string) => {
+      const located = locateBot(get(), botId);
+      if (!located) return;
+      try {
+        const summary = await api.restoreBot(serverRef(located.server), botId);
+        set((s) => {
+          const bot = findBot(s, located.serverId, botId);
+          if (bot) mergeSummary(bot, summary);
+        });
+        get().selectBot(botId);
+      } catch (error) {
+        fail(error);
+      }
+    },
+
     deleteBot: async (botId: string) => {
       const located = locateBot(get(), botId);
       if (!located) return;

@@ -226,6 +226,8 @@ export function createInheritance(core: Core) {
         if (otherId === botId) continue;
         const child = core.readBotOrNull(otherId);
         if (!child || child.parentId !== botId) continue;
+        // 归档子 Bot 保留原继承关系与 links，不同步、不修剪；恢复后由用户手动触发同步。
+        if (child.archivedAt) continue;
         const related = changed.filter((key) => child.links.includes(key));
         if (related.length === 0) continue;
         // 父级已消失的项从 links 移除（仍通过本次通知告知子 Bot 删除或按记忆保留）
@@ -245,6 +247,7 @@ export function createInheritance(core: Core) {
       const target = core.readBotOrNull(targetId);
       const parent = core.readBotOrNull(parentId);
       if (!target || !parent) return;
+      if (target.archivedAt) return;
       const wanted = uniqueKeys(keys).filter((key) => target.links.includes(key));
       const dropped = uniqueKeys(droppedKeys);
       if (wanted.length === 0 && dropped.length === 0) return;
@@ -331,7 +334,7 @@ export function createInheritance(core: Core) {
       const candidates = core.allBotIds()
         .filter((id) => id !== bot.id && core.canBeParent(bot.id, id))
         .map((id) => core.readBotOrNull(id))
-        .filter((item): item is StoredBot => !!item)
+        .filter((item): item is StoredBot => !!item && !item.archivedAt)
         .map((item) => ({ id: item.id, name: item.name }))
         .sort((a, b) => a.name.localeCompare(b.name));
       return { parentId: bot.parentId, links: [...bot.links], candidates, items };
@@ -344,7 +347,7 @@ export function createInheritance(core: Core) {
     async saveInheritance(botId: string, req: SaveInheritanceRequest): Promise<InheritanceView> {
       return core.withDefsLock(async () => {
         const dir = core.botDirOf(botId);
-        const bot = core.readBot(botId);
+        const bot = core.assertActive(botId);
         const previousParent = bot.parentId;
         const previousLinks = [...bot.links];
         const previousParentBot = previousParent ? core.readBotOrNull(previousParent) : null;
@@ -363,6 +366,7 @@ export function createInheritance(core: Core) {
         }
         const parent = core.readBotOrNull(parentId);
         if (!parent) throw notFound(`父 Bot 不存在：${parentId}`, "parent_not_found");
+        if (parent.archivedAt && previousParent !== parentId) throw badRequest("不能新继承已归档的 Bot", "parent_archived");
         if (!core.canBeParent(botId, parentId)) throw badRequest("继承链不能成环", "cycle");
         const parentKeys = core.inheritKeysOf(parent);
         const links = uniqueKeys(req.links ?? []).filter((key) => parentKeys.includes(key));
@@ -385,7 +389,7 @@ export function createInheritance(core: Core) {
     /** 用户或接口触发的「从父级同步」：给该 Bot 发一条同步通知，由 Bot 自己执行 */
     async syncInheritance(botId: string, keys?: string[]): Promise<InheritanceView> {
       return core.withDefsLock(async () => {
-        const bot = core.readBot(botId);
+        const bot = core.assertActive(botId);
         if (!bot.parentId) throw badRequest("该 Bot 没有父级", "no_parent");
         const parent = core.readBotOrNull(bot.parentId);
         if (!parent) throw notFound(`父 Bot 不存在：${bot.parentId}`, "parent_not_found");

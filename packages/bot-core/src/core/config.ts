@@ -231,7 +231,7 @@ function setModelNote(bot: StoredBot, spec: string): string {
       return core.allBotIds()
         .filter((id) => id !== botId)
         .map((id) => core.readBotOrNull(id))
-        .filter((bot): bot is StoredBot => !!bot)
+        .filter((bot): bot is StoredBot => !!bot && !bot.archivedAt)
         .map((bot) => {
           let status: "running" | "idle" = "idle";
           let workers = 0;
@@ -251,8 +251,9 @@ function setModelNote(bot: StoredBot, spec: string): string {
 
     async sendBotMessage(fromBotId: string, toBotId: string, message: string, requestId?: string): Promise<void> {
       if (fromBotId === toBotId) throw badRequest("不能给自己发消息");
-      const target = core.readBot(toBotId);
-      const sender = core.readBot(fromBotId);
+      const target = core.assertActive(toBotId);
+      const sender = core.assertActive(fromBotId);
+      if (sender.archivedAt || target.archivedAt) throw badRequest("Bot 已归档，不能互发消息", "bot_archived");
       const sourceKey = requestId?.trim() || `bot-msg:${fromBotId}:${toBotId}:${Date.now()}`;
       await core.runtimeOf(toBotId).submitInput({
         text: message,

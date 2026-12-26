@@ -61,6 +61,13 @@ export interface Core {
   lastMessages: Map<string, BotSummary["lastMessage"]>;
   lock: Promise<void>;
   routineLock: Promise<void>;
+  lifecycleLock: Promise<void>;
+  admissionLock: Promise<void>;
+  withLifecycleLock<T>(fn: () => Promise<T>): Promise<T>;
+  withAdmissionLock<T>(fn: () => Promise<T>): Promise<T>;
+  assertActive(botId: string): StoredBot;
+  archiveBot(botId: string): Promise<BotSummary>;
+  restoreBot(botId: string): Promise<BotSummary>;
   serverId: string;
   started: boolean;
   dataDirLock: DataDirLock | null;
@@ -198,7 +205,7 @@ export interface Core {
   listOtherBots(botId: string): Array<{ id: string; name: string; role: string; status: "running" | "idle"; workers: number }>;
   sendBotMessage(fromBotId: string, toBotId: string, message: string, requestId?: string): Promise<void>;
   sendFilesToUser(botId: string, input: { paths: string[]; text?: string }): Promise<Attachment[]>;
-  listBots(): BotSummary[];
+  listBots(includeArchived?: boolean): BotSummary[];
   getBot(botId: string): BotSummary;
   validateBotBase(input: { name?: string; color?: string; shape?: string }): void;
   copySelectedDefinition(

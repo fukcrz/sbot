@@ -40,9 +40,9 @@ export function mergeServerBots(server: Server, summaries: BotSummary[]): void {
  * `active` 不变量：要么为空，要么指向已存在的 Bot。
  * 候选值失效时取第一个 Bot。
  */
-export function validActiveBot(bots: Pick<Bot, "id">[], preferred: string): string {
-  if (preferred && bots.some((bot) => bot.id === preferred)) return preferred;
-  return bots[0]?.id || "";
+export function validActiveBot(bots: Pick<Bot, "id" | "archivedAt">[], preferred: string): string {
+  if (preferred && bots.some((bot) => bot.id === preferred && !bot.archivedAt)) return preferred;
+  return bots.find((bot) => !bot.archivedAt)?.id || "";
 }
 
 /** 从服务器移除 Bot 并维护 active 不变量（本地删除与 watch 事件共用）；返回移除后的 active */
@@ -51,7 +51,7 @@ export function removeBotFromServer(server: Server, botId: string): string {
   if (index < 0) return server.active;
   server.bots.splice(index, 1);
   if (server.active === botId) {
-    server.active = server.bots[Math.min(index, server.bots.length - 1)]?.id || "";
+    server.active = validActiveBot(server.bots, "");
   }
   return server.active;
 }
@@ -62,9 +62,9 @@ export function pickStartupBot(
   startup: string,
 ): string {
   return (
-    (startup && server.bots.find((bot) => bot.id === startup)?.id) ||
-    server.active ||
-    server.bots[0]?.id ||
+    (startup && server.bots.find((bot) => bot.id === startup && !bot.archivedAt)?.id) ||
+    (server.active && server.bots.some((bot) => bot.id === server.active && !bot.archivedAt) ? server.active : "") ||
+    server.bots.find((bot) => !bot.archivedAt)?.id ||
     ""
   );
 }

@@ -121,8 +121,16 @@ export class BotCoreService implements SbotService, CoreHost, TaskHost {
     return this.core.runtimeOf(id).appendBotMessage({ text, requestId });
   }
 
-  listBots(): BotSummary[] {
-    return this.core.listBots();
+  listBots(includeArchived = false): BotSummary[] {
+    return this.core.listBots(includeArchived);
+  }
+
+  archiveBot(botId: string): Promise<BotSummary> {
+    return this.core.archiveBot(botId);
+  }
+
+  restoreBot(botId: string): Promise<BotSummary> {
+    return this.core.restoreBot(botId);
   }
 
   getBot(botId: string): BotSummary {

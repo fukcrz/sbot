@@ -55,6 +55,8 @@ export function createLifecycle(core: Core) {
         .map((entry) => entry.name);
       for (const id of ids) {
         try {
+          const bot = JSON.parse(fs.readFileSync(botJsonPath(path.join(botsRoot, id)), "utf8")) as { archivedAt?: string };
+          if (bot.archivedAt) continue;
           await core.openBot(id);
         } catch (error) {
           logJson("error", "core.open_bot_failed", { botId: id, error: errMessage(error) });
@@ -100,6 +102,7 @@ export function createLifecycle(core: Core) {
       const dir = core.botDirOf(botId);
       const bot = readBotJson(dir);
       if (!bot || !bot.id) throw notFound(`Bot 数据缺失：${botId}`);
+      if (bot.archivedAt) throw notFound(`Bot 已归档：${botId}`, "bot_archived");
       initBotFiles(dir);
       const registry = createRegistry();
       registry.install(createBotExtension(core, botId));

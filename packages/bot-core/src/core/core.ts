@@ -10,6 +10,7 @@ import { createConfig } from "./config.ts";
 import { createDefinitions } from "./definitions.ts";
 import { createInheritance } from "./inheritance.ts";
 import { createLifecycle } from "./lifecycle.ts";
+import { createArchiveLifecycle } from "./lifecycleArchive.ts";
 import { createMessages } from "./messages.ts";
 import { createModels } from "./models.ts";
 import { createMatters } from "./matters.ts";
@@ -28,6 +29,8 @@ interface CoreState {
   lastMessages: Map<string, BotSummary["lastMessage"]>;
   lock: Promise<void>;
   routineLock: Promise<void>;
+  lifecycleLock: Promise<void>;
+  admissionLock: Promise<void>;
   serverId: string;
   started: boolean;
   dataDirLock: DataDirLock | null;
@@ -42,6 +45,8 @@ export function createCore(options: SbotServiceOptions): Core {
     lastMessages: new Map(),
     lock: Promise.resolve(),
     routineLock: Promise.resolve(),
+    lifecycleLock: Promise.resolve(),
+    admissionLock: Promise.resolve(),
     serverId: "",
     started: false,
     dataDirLock: null,
@@ -66,9 +71,26 @@ export function createCore(options: SbotServiceOptions): Core {
     );
     return run;
   };
+  core.withLifecycleLock = <T>(fn: () => Promise<T>): Promise<T> => {
+    const run = core.lifecycleLock.then(fn, fn);
+    core.lifecycleLock = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
+  };
+  core.withAdmissionLock = <T>(fn: () => Promise<T>): Promise<T> => {
+    const run = core.admissionLock.then(fn, fn);
+    core.admissionLock = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
+  };
   Object.assign(
     core,
     createLifecycle(core),
+    createArchiveLifecycle(core),
     createStore(core),
     createViews(core),
     createModels(core),

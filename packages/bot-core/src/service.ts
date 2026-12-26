@@ -88,8 +88,12 @@ export interface SbotService {
   appendDesktopNotice(botId: string, input: { text: string; requestId: string }): Promise<{ messageId: string }>;
 
   // ---- Bot ----
-  listBots(): BotSummary[];
+  listBots(includeArchived?: boolean): BotSummary[];
   getBot(botId: string): BotSummary;
+  /** 空闲时归档：保留定义、关系与历史，停止运行时、协作和定时 */
+  archiveBot(botId: string): Promise<BotSummary>;
+  /** 恢复：按恢复时刻重排未来定时，不补跑、不自动启动检查 */
+  restoreBot(botId: string): Promise<BotSummary>;
   createBot(req: CreateBotRequest): Promise<BotSummary>;
   /** 从  压缩包创建新 Bot（按选中项写入规则、记忆、供应商与 Skill） */
   createBotFromArchive(req: {

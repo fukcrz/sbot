@@ -29,7 +29,7 @@ export function createRoutines(core: Core) {
     /** 只在 withDefsLock 内同步调用：重读 bot.json，只合并该 Routine 的调度字段，不写整份旧快照 */
     async saveRoutineProgress(botId: string, routineId: string, patch: RoutineProgressPatch): Promise<boolean> {
       return core.withDefsLock(async () => {
-        const bot = core.readBot(botId);
+        const bot = core.assertActive(botId);
         const routine = bot.routines.find((item) => item.id === routineId);
         if (!routine) return false;
         if (patch.lastRun !== undefined) routine.lastRun = patch.lastRun;
@@ -45,6 +45,7 @@ export function createRoutines(core: Core) {
       const handle = core.handles.get(botId);
       if (!handle) return;
       const bot = core.readBot(botId);
+      if (bot.archivedAt) return;
       const routine = bot.routines.find((item) => item.id === routineId);
       const previousTaskId = bot.routineTasks[routineId];
       if (previousTaskId && (abortExisting || !routine || !routine.enabled)) {
@@ -102,6 +103,7 @@ export function createRoutines(core: Core) {
     async ensureSchedules(botId: string): Promise<void> {
       await core.withRoutineLock(async () => {
         const bot = core.readBot(botId);
+        if (bot.archivedAt) return;
         for (const routine of bot.routines) {
           await core.scheduleRoutineTaskUnlocked(botId, routine.id, false);
         }
@@ -162,6 +164,7 @@ export function createRoutines(core: Core) {
     async createRoutine(botId: string, input: { name: string; schedule: string; prompt: string; enabled?: boolean }): Promise<RoutineView> {
       return core.withRoutineLock(async () => {
         const routine = await core.withDefsLock(async () => {
+          core.assertActive(botId);
           const name = (input.name ?? "").trim();
           const schedule = (input.schedule ?? "").trim();
           const prompt = (input.prompt ?? "").trim();
@@ -198,7 +201,7 @@ export function createRoutines(core: Core) {
     async updateRoutine(botId: string, id: string, patch: { name?: string; schedule?: string; prompt?: string; enabled?: boolean }): Promise<RoutineView> {
       return core.withRoutineLock(async () => {
         const reschedule = await core.withDefsLock(async () => {
-          const bot = core.readBot(botId);
+          const bot = core.assertActive(botId);
           const routine = core.requireRoutine(bot, id);
           if (patch.name !== undefined) {
             if (patch.name.trim() === "") throw badRequest("Routine 名称不能为空");
@@ -240,7 +243,7 @@ export function createRoutines(core: Core) {
     async deleteRoutine(botId: string, id: string): Promise<void> {
       await core.withRoutineLock(async () => {
         const taskId = await core.withDefsLock(async () => {
-          const bot = core.readBot(botId);
+          const bot = core.assertActive(botId);
           core.requireRoutine(bot, id);
           bot.routines = bot.routines.filter((item) => item.id !== id);
           const previous = bot.routineTasks[id];
@@ -262,7 +265,7 @@ export function createRoutines(core: Core) {
     },
 
     async runRoutineNow(botId: string, id: string): Promise<void> {
-      const bot = core.readBot(botId);
+      const bot = core.assertActive(botId);
       const routine = core.requireRoutine(bot, id);
       const handle = core.handles.get(botId);
       if (!handle) throw notFound(`Bot 未运行：${botId}`, "bot_not_open");

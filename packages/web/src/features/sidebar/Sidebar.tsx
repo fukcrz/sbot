@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { useAppStore } from "../../store/appStore";
 import { formatTime, plainText } from "../../lib/utils";
 import { Avatar } from "../../components/Avatar";
@@ -19,6 +19,7 @@ export function Sidebar() {
   const openSettings = useAppStore((s) => s.openSettings);
   const pressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const longPressed = useRef(false);
+  const [archivedOpen, setArchivedOpen] = useState<Record<string, boolean>>({});
 
   const q = filter.toLowerCase().trim();
   const server = servers.find((s) => s.id === currentServerId);
@@ -64,9 +65,12 @@ export function Sidebar() {
       <nav id="roster">
         {servers.map((s) => {
           const shown = s.bots.filter((b) =>
-            `${b.name} ${b.role || ""} ${s.name}`.toLowerCase().includes(q),
+            !b.archivedAt && `${b.name} ${b.role || ""} ${s.name}`.toLowerCase().includes(q),
           );
-          if (q && !shown.length) return null;
+          const archived = s.bots.filter((b) =>
+            !!b.archivedAt && `${b.name} ${b.role || ""}`.toLowerCase().includes(q),
+          );
+          if (q && !shown.length && !archived.length) return null;
           const isCollapsed = collapsed.includes(s.id);
           return (
             <section className="serverGroup" key={s.id}>
@@ -161,13 +165,63 @@ export function Sidebar() {
                 ) : (
                   <div className="serverEmpty">暂无 Bot</div>
                 )}
+                {archived.length > 0 && (
+                  <div className="archivedGroup">
+                    <button
+                      type="button"
+                      className="archivedToggle"
+                      onClick={() => setArchivedOpen((v) => ({ ...v, [s.id]: !v[s.id] }))}
+                    >
+                      <Icon name={archivedOpen[s.id] ? "chevron-down" : "chevron-right"} />
+                      <span>已归档</span>
+                      <small>{archived.length}</small>
+                    </button>
+                    {archivedOpen[s.id] && archived.map((b) => (
+                      <button
+                        key={b.id}
+                        type="button"
+                        className={`row archivedRow${s.id === currentServerId && b.id === s.active ? " selected" : ""}`}
+                        onClick={() => {
+                          if (longPressed.current) {
+                            longPressed.current = false;
+                            return;
+                          }
+                          selectBot(b.id);
+                        }}
+                        onContextMenu={(e) => {
+                          e.preventDefault();
+                          openBotMenu(b.id, e.clientX, e.clientY);
+                        }}
+                        onTouchStart={(e) => {
+                          const touch = e.touches[0];
+                          pressTimer.current = setTimeout(() => openBotMenu(b.id, touch.clientX, touch.clientY), 500);
+                        }}
+                        onTouchEnd={() => {
+                          if (pressTimer.current) clearTimeout(pressTimer.current);
+                        }}
+                        onTouchMove={() => {
+                          if (pressTimer.current) clearTimeout(pressTimer.current);
+                        }}
+                        onTouchCancel={() => {
+                          if (pressTimer.current) clearTimeout(pressTimer.current);
+                        }}
+                      >
+                        <Avatar bot={b} status={b.status} />
+                        <span className="grow">
+                          <span className="line"><span className="grow">{b.name}</span></span>
+                          <span className="sub"><small>{b.role || "已归档"}{b.inheritPending ? " · 有继承更新" : ""}</small></span>
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
             </section>
           );
         })}
         {!servers.some((s) =>
           s.bots.some((b) =>
-            `${b.name} ${b.role || ""} ${s.name}`
+            `${b.name} ${b.role || ""} ${s.name}${b.archivedAt ? " 已归档" : ""}`
               .toLowerCase()
               .includes(q),
           ),

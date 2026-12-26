@@ -57,7 +57,30 @@ const UPDATE_PROFILE_BODY = objectBody({
 
 
 export function registerBotRoutes(app: FastifyInstance, service: SbotService): void {
-  app.get("/api/bots", async () => service.listBots());
+  // 归档 Bot 只读：所有写方法统一在后端入口拒绝，历史 GET 仍可读；归档/恢复本身放行。
+  app.addHook("preHandler", async (req, reply) => {
+    const pathname = (req.url.split("?")[0] || "").replace(/\/$/, "");
+    if (!pathname.startsWith("/api/bots/")) return;
+    const rest = pathname.slice("/api/bots/".length);
+    const segments = rest.split("/");
+    const botId = decodeURIComponent(segments[0] || "");
+    if (!botId || botId === "import") return;
+    const method = req.method.toUpperCase();
+    if (method === "GET" || method === "HEAD") return;
+    if ((segments[1] === "archive" || segments[1] === "restore") && segments.length === 2 && method === "POST") return;
+    const bot = service.getBot(botId);
+    if (bot.archivedAt) {
+      return reply.code(409).send({ error: "Bot 已归档，仅可查看历史或恢复", code: "bot_archived" });
+    }
+  });
+
+  app.get<{ Querystring: { includeArchived?: string } }>("/api/bots", async (req) => {
+    const includeArchived = req.query.includeArchived === "true" || req.query.includeArchived === "1";
+    return service.listBots(includeArchived);
+  });
+
+  app.post<{ Params: BotParams }>("/api/bots/:botId/archive", async (req) => service.archiveBot(req.params.botId));
+  app.post<{ Params: BotParams }>("/api/bots/:botId/restore", async (req) => service.restoreBot(req.params.botId));
 
   app.post<{ Body: CreateBotRequest }>(
     "/api/bots",

@@ -31,6 +31,8 @@ export interface StoredRoutine {
   enabled: boolean;
   lastRun?: string;
   nextRun?: string;
+  /** 归档暂停时保留的计划触发点；恢复据此判断一次性任务是否已过期，不用于补跑 */
+  pausedNextRun?: string;
 }
 
 export interface StoredAttachment {
@@ -64,6 +66,8 @@ export interface StoredBot {
   compaction?: CompactionThresholds;
   /** 结构化提问的超时时长；旧数据缺省时使用 questionTimeoutOf 的默认值 */
   questionTimeout?: QuestionTimeout;
+  /** 归档时间；存在时表示实例休眠，不打开运行时、不投递消息、不执行定时 */
+  archivedAt?: string;
   providers: StoredProvider[];
   parentId: string;
   links: string[];

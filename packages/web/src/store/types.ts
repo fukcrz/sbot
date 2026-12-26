@@ -66,6 +66,8 @@ export type ModalState =
       action: () => void | Promise<void>;
       /** 确认按钮文案，缺省「确认删除」 */
       label?: string;
+      /** 可逆操作不追加“不可恢复”提示 */
+      reversible?: boolean;
     }
   | { kind: "compact-confirm" }
   | { kind: "memory-file"; path: string }
@@ -167,6 +169,7 @@ export interface AppState {
     text: string,
     action: () => void | Promise<void>,
     label?: string,
+    reversible?: boolean,
   ) => void;
   showToast: (msg: string) => void;
   openContextMenu: (botId: string, x: number, y: number) => void;
@@ -223,6 +226,8 @@ export interface AppState {
   ) => Promise<BotSummary | undefined>;
   updateProfile: (botId: string, fields: ProfileFields) => Promise<void>;
   deleteBot: (botId: string) => Promise<void>;
+  archiveBot: (botId: string) => Promise<void>;
+  restoreBot: (botId: string) => Promise<void>;
 
   // definitions
   saveDefinition: (key: "rules", value: string) => Promise<void>;

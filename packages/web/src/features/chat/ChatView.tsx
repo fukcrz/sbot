@@ -22,7 +22,8 @@ export function ChatView() {
   const { logRef, onScroll, follow, atBottom, hasNew, scrollToBottom } =
     useChatScroll(bot, messages, lastMessage, waiting);
   const returnToLatest = useAppStore((s) => s.returnToLatest);
-  const dragActive = useFileIntake(bot);
+  const restoreBot = useAppStore((s) => s.restoreBot);
+  const dragActive = useFileIntake(bot?.archivedAt ? null : bot);
   const backToLatest = () => {
     if (!bot) return;
     follow();
@@ -60,7 +61,16 @@ export function ChatView() {
         <Icon name="upload" />
         <span>{bot ? `松开添加到 ${bot.name}` : "松开添加"}</span>
       </div>
-      <ChatComposer bot={bot} onBeforeSend={follow} />
+      {bot?.archivedAt ? (
+        <div id="archivedBar" className="archivedBar">
+          <span className="grow">{bot.inheritPending ? "已归档 · 历史只读 · 继承有更新" : "已归档 · 历史只读"}</span>
+          <button type="button" className="secondary" onClick={() => void restoreBot(bot.id)}>
+            恢复 Bot
+          </button>
+        </div>
+      ) : (
+        <ChatComposer bot={bot} onBeforeSend={follow} />
+      )}
     </main>
   );
 }

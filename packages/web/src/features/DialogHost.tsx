@@ -32,11 +32,13 @@ function ConfirmDialog({
   text,
   action,
   label,
+  reversible,
 }: {
   title: string;
   text: string;
   action: () => void | Promise<void>;
   label?: string;
+  reversible?: boolean;
 }) {
   return (
     <DialogShell
@@ -47,7 +49,7 @@ function ConfirmDialog({
         await action();
       }}
     >
-      <div>{text}此操作不可恢复。</div>
+      <div>{text}{reversible ? "" : "此操作不可恢复。"}</div>
     </DialogShell>
   );
 }
@@ -217,6 +219,7 @@ export function DialogHost() {
           text={modal.text}
           action={modal.action}
           label={modal.label}
+          reversible={modal.reversible}
         />
       );
     case "compact-confirm":

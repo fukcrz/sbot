@@ -3,11 +3,17 @@ import fs from "node:fs";
 import path from "node:path";
 import { type BotRuntime } from "@sbot/runtime";
 import { botDirOf as makeBotDir, readBotJson, writeBotJson, type StoredBot } from "../botData.ts";
-import { errMessage, logJson, notFound } from "../util.ts";
+import { conflict, errMessage, logJson, notFound } from "../util.ts";
 import type { Core } from "./types.ts";
 
 export function createStore(core: Core) {
   return {
+    assertActive(botId: string): StoredBot {
+      const bot = core.readBot(botId);
+      if (bot.archivedAt) throw conflict("Bot 已归档，仅可查看历史或恢复", "bot_archived");
+      return bot;
+    },
+
     botDirOf(botId: string): string {
       return makeBotDir(core.dataDir, botId);
     },
