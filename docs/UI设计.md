@@ -135,7 +135,7 @@ Bot 数据模型（`types.ts`）以 `status`、`workers`、未回答的 `questio
 
 设置弹窗导航新增「内网穿透」页（`SettingsModal.tsx` 的 TABS/PAGES，`SettingsPages.tsx` 的 `FrpPage`），复用 `SettingGroup`/`SettingRow`/`SwitchRow` 与通用表单样式：
 
-- 顶部状态区显示未配置/未启动/连接中/运行中/出错与错误文案；运行中展示公网地址 `http://host:port`，附复制与打开按钮；未设置 `SBOT_SECRET` 时显示安全警告横幅（不阻断）。
+- 顶部状态区显示未配置/未启动/连接中/运行中/出错与错误文案；运行中展示公网地址 `http://host:port`，附复制与打开按钮；未设置访问密码（本地密码或 `SBOT_SECRET`）时显示安全警告横幅（不阻断）。
 - 连接配置表单：frps 服务器地址（placeholder `frps.example.com:7000`）、Token（password 输入；已有 Token 显示「已设置，留空保持不变」并提供清除）、远程端口（留空＝与本地端口相同）、frpc 可执行文件路径（必填提示：需用户自行提供 frpc 二进制，不自动下载/内置）、「后端启动时自动启动」开关。
 - 「保存配置」与「启动/停止」按钮；末尾可展开「运行日志」区域，滚动跟随最新行。
 - 样式追加在 `styles/style.css` 末尾（`.frp*` 类），不重写既有设置样式。
