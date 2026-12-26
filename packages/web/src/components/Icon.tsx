@@ -36,6 +36,7 @@ import {
   Layers,
   Link,
   ListChecks,
+  Lock,
   Loader,
   Maximize,
   MessagesSquare,
@@ -74,7 +75,7 @@ export type IconName =
   | "chevron-down" | "chevron-left" | "chevron-right" | "circle-check"
   | "circle-x" | "contact" | "copy" | "cpu" | "download" | "eye" | "file"
   | "external-link" | "file-json" | "file-text" | "folder" | "folder-open" | "git-branch" | "globe" | "hard-drive" | "history"
-  | "info" | "keyboard" | "layers" | "link" | "list-checks" | "loader" | "maximize"
+  | "info" | "keyboard" | "layers" | "link" | "list-checks" | "loader" | "lock" | "maximize"
   | "messages-square" | "minus" | "monitor" | "music" | "palette" | "panel-left"
   | "panel-right" | "pencil" | "play" | "plug" | "plus" | "puzzle"
   | "refresh-cw" | "reply" | "rotate-ccw" | "rotate-cw" | "scroll-text" | "search"
@@ -118,6 +119,7 @@ const map = {
   layers: Layers,
   link: Link,
   "list-checks": ListChecks,
+  lock: Lock,
   loader: Loader,
   maximize: Maximize,
   "messages-square": MessagesSquare,

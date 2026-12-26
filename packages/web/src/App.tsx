@@ -13,8 +13,10 @@ import { Toast } from "./components/Toast";
 import { ContextMenu } from "./features/sidebar/ContextMenu";
 import { WindowControls } from "./components/WindowControls";
 import { installMobileBack } from "./lib/mobileBack";
+import { AuthGate } from "./features/auth/AuthGateView";
+import { notifyAuthRequired, refreshAuthGate, useAuthGate } from "./features/auth/gateState";
 
-export default function App() {
+function Workspace() {
   const theme = useAppStore((s) => s.theme);
   const settings = useAppStore((s) => s.settings);
   const mobile = useAppStore((s) => s.mobile);
@@ -174,4 +176,17 @@ export default function App() {
       <Toast />
     </>
   );
+}
+
+/** 访问门禁：未认证时只渲染登录/HTTPS 指引，业务界面与数据装载在认证后才挂载。 */
+export default function App() {
+  const gate = useAuthGate();
+  useEffect(() => {
+    void refreshAuthGate();
+    const onRequired = () => notifyAuthRequired();
+    window.addEventListener("sbot-auth-required", onRequired);
+    return () => window.removeEventListener("sbot-auth-required", onRequired);
+  }, []);
+  if (gate.kind === "ready") return <Workspace />;
+  return <AuthGate />;
 }

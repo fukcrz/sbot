@@ -149,6 +149,9 @@ export function createServerConnection(
         });
       }
     },
+    onUnauthorized: () => {
+      window.dispatchEvent(new CustomEvent("sbot-auth-required"));
+    },
   };
 
   const connect = async () => {

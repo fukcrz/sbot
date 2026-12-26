@@ -1,4 +1,5 @@
 import type {
+  AuthStatus,
   BotStatus,
   BotSummary,
   CompactionOperationView,
@@ -320,6 +321,11 @@ export interface DesktopBridge {
   onUpdateResult?: (callback: (result: DesktopUpdateResult) => void) => (() => void) | void;
   onDraftStateQuery?: (callback: (queryId: number) => void) => (() => void) | void;
   replyDraftState?: (queryId: number, state: { hasDraft: boolean; localBotId?: string | null }) => void;
+  /** 访问密码只经主进程与本机后端的私有令牌通道管理，不向渲染层暴露该令牌 */
+  authGetStatus?: () => Promise<{ ok: boolean; status?: AuthStatus; code?: string; message?: string }>;
+  authSetPassword?: (password: string) => Promise<{ ok: boolean; status?: AuthStatus; code?: string; message?: string }>;
+  authClearPassword?: () => Promise<{ ok: boolean; status?: AuthStatus; code?: string; message?: string }>;
+  authCreateMachineToken?: (label: string) => Promise<{ ok: boolean; token?: string; count?: number; code?: string; message?: string }>;
 }
 
 declare global {

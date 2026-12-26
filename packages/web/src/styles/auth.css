@@ -1,0 +1,142 @@
+.authGate {
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 16px;
+  box-sizing: border-box;
+}
+.authCard {
+  width: min(360px, 100%);
+  padding: 28px 24px;
+  border: 1px solid var(--border, #2a2d33);
+  border-radius: 16px;
+  background: var(--panel, #181a1f);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  box-sizing: border-box;
+}
+.authMark {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+  background: color-mix(in srgb, var(--accent, #66a9ff) 16%, transparent);
+  color: var(--accent, #66a9ff);
+}
+.authCard h1 {
+  margin: 0;
+  font-size: 20px;
+}
+.authCard p {
+  margin: 0;
+  line-height: 1.6;
+  color: var(--muted, #9aa0a6);
+}
+.authField {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+}
+.authField > span {
+  color: var(--muted, #9aa0a6);
+}
+.authField input,
+.authCard input[type="password"] {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 40px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--border, #2a2d33);
+  background: var(--bg, #111214);
+  color: var(--text, #e8eaed);
+  font-size: 15px;
+}
+.authRemember {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--muted, #9aa0a6);
+}
+.authSubmit {
+  width: 100%;
+  min-height: 40px;
+  justify-content: center;
+}
+.authError {
+  margin: 0;
+  color: #f16d6d;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.authHttps {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--bg, #111214);
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+.authPending {
+  color: var(--muted, #9aa0a6);
+}
+.accessForm {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--panel, #181a1f);
+}
+.accessActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.accessDanger,
+.accessMachine {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 10px;
+}
+.accessMachine p {
+  margin: 0;
+  font-size: 13px;
+}
+.accessToken {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: var(--bg, #111214);
+}
+.accessToken code {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+}
+.accessClearDialog {
+  width: min(380px, calc(100vw - 32px));
+  padding: 20px;
+  border-radius: 14px;
+  border: 1px solid var(--border, #2a2d33);
+  background: var(--panel, #181a1f);
+  color: var(--text, #e8eaed);
+}
+.accessClearDialog p {
+  margin: 10px 0 16px;
+  line-height: 1.6;
+  color: var(--muted, #9aa0a6);
+}
+.accessClearDialog::backdrop {
+  background: rgba(0, 0, 0, 0.55);
+}

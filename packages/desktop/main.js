@@ -698,7 +698,7 @@ async function desktopApiFetch(pathname, options = {}) {
     method: options.method || "GET",
     headers,
     body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
-    signal: AbortSignal.timeout(3000),
+    signal: AbortSignal.timeout(options.timeoutMs || 3000),
   });
   const text = await res.text();
   let body = null;
@@ -713,6 +713,40 @@ async function desktopApiFetch(pathname, options = {}) {
     throw err;
   }
   return body;
+}
+
+async function authBridgeCall(work) {
+  if (!backendDesktopToken) {
+    return { ok: false, code: "DESKTOP_ADMIN_UNAVAILABLE", message: "请通过桌面端启动本机后端后管理访问密码" };
+  }
+  try {
+    return { ok: true, ...(await work()) };
+  } catch (error) {
+    const body = error?.body || {};
+    return {
+      ok: false,
+      code: body.code || "AUTH_OPERATION_FAILED",
+      message: body.error || "操作失败，请重试",
+    };
+  }
+}
+
+/** 仅给本机后端 origin 的请求注入桌面私有头；重定向或跨源请求不会携带。 */
+function installDesktopAuthHeaders() {
+  session.defaultSession.webRequest.onBeforeSendHeaders(
+    { urls: [`${baseOrigin}/*`] },
+    (details, callback) => {
+      const requestHeaders = { ...details.requestHeaders };
+      try {
+        if (backendDesktopToken && new URL(details.url).origin === baseOrigin) {
+          requestHeaders[DESKTOP_TOKEN_HEADER] = backendDesktopToken;
+        }
+      } catch {
+        // 非法 URL 不注入
+      }
+      callback({ requestHeaders });
+    },
+  );
 }
 
 async function queryBackendActivity() {
@@ -1264,6 +1298,36 @@ function uniqueSavePath(dir, filename) {
   return target;
 }
 
+ipcMain.handle("auth:get-status", () =>
+  authBridgeCall(() => desktopApiFetch("/api/auth/status", { timeoutMs: 8000 })),
+);
+ipcMain.handle("auth:set-password", (_event, password) =>
+  authBridgeCall(async () => {
+    const result = await desktopApiFetch("/__desktop/auth/password", {
+      method: "POST",
+      body: { password: typeof password === "string" ? password : "" },
+      timeoutMs: 8000,
+    });
+    return { status: result?.status };
+  }),
+);
+ipcMain.handle("auth:clear-password", () =>
+  authBridgeCall(async () => {
+    const result = await desktopApiFetch("/__desktop/auth/password", { method: "DELETE", timeoutMs: 8000 });
+    return { status: result?.status };
+  }),
+);
+ipcMain.handle("auth:create-machine-token", (_event, label) =>
+  authBridgeCall(async () => {
+    const result = await desktopApiFetch("/__desktop/auth/machine-token", {
+      method: "POST",
+      body: { label: typeof label === "string" ? label : "" },
+      timeoutMs: 8000,
+    });
+    return { token: result?.token, count: result?.count };
+  }),
+);
+
 function setupDownloads() {
   session.defaultSession.on("will-download", (_event, item) => {
     const dir = resolveDownloadDir();
@@ -1479,6 +1543,7 @@ if (!gotLock) {
     logDesktop("app.ready", { version: appVersion, packaged: app.isPackaged, dataDir });
     try {
       await startBackend();
+      installDesktopAuthHeaders();
       setupDownloads();
       await loadWindowPrefs();
       loadDesktopUpdateState();

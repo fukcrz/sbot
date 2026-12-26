@@ -112,6 +112,9 @@ async function requestFetch(
     if (timeout.aborted) throw new ApiError(0, "请求超时");
     throw new ApiError(0, "无法连接到服务器");
   }
+  if (response.status === 401 && server.local) {
+    window.dispatchEvent(new CustomEvent("sbot-auth-required"));
+  }
   if (!response.ok) {
     let message = `请求失败（${response.status}）`;
     let code: string | undefined;

@@ -18,6 +18,8 @@ export interface WatchHandlers {
   /** 断线后重新连上；续传游标由服务端按 URL 中的 since 补齐 */
   onReconnect: () => void;
   onOnline: (online: boolean) => void;
+  /** 会话撤销或过期（服务端 4401）：停止重连，交由访问门禁重新判断 */
+  onUnauthorized?: () => void;
 }
 
 export interface WatchHandle {
@@ -101,9 +103,15 @@ export function openWatch(initialSince: number, initialHandlers: WatchHandlers):
       }
     };
 
-    ws.onclose = () => {
+    ws.onclose = (event) => {
       if (socket !== ws) return;
       socket = null;
+      if (event.code === 4401) {
+        closed = true;
+        if (retryTimer) clearTimeout(retryTimer);
+        handlers.onUnauthorized?.();
+        return;
+      }
       schedule();
     };
 

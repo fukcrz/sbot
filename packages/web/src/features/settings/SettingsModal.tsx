@@ -3,6 +3,7 @@ import { useAppStore } from "../../store/appStore";
 import { Icon, type IconName } from "../../components/Icon";
 import {
   AboutPage,
+  AccessPage,
   AppearancePage,
   ChatPage,
   FrpPage,
@@ -19,6 +20,7 @@ type TabId =
   | "chat"
   | "notice"
   | "servers"
+  | "access"
   | "frp"
   | "storage"
   | "keys"
@@ -30,6 +32,7 @@ const TABS: [TabId, IconName, string][] = [
   ["chat", "messages-square", "聊天"],
   ["notice", "bell", "通知"],
   ["servers", "server", "服务器"],
+  ["access", "lock", "访问密码"],
   ["frp", "globe", "内网穿透"],
   ["storage", "hard-drive", "文件与存储"],
   ["keys", "keyboard", "快捷键"],
@@ -42,6 +45,7 @@ const PAGES: Record<TabId, () => ReactNode> = {
   chat: () => <ChatPage />,
   notice: () => <NoticePage />,
   servers: () => <ServersPage />,
+  access: () => <AccessPage />,
   frp: () => <FrpPage />,
   storage: () => <StoragePage />,
   keys: () => <KeysPage />,

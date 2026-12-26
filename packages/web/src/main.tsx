@@ -9,6 +9,7 @@ import "./styles/selection.css";
 import "./styles/docNotes.css";
 import "./styles/notesReader.css";
 import "./styles/desktop.css";
+import "./styles/auth.css";
 import { installViewportFit } from "./lib/viewport";
 import { installZoomLock } from "./lib/zoomLock";
 import { installDesktopUpdateBridge } from "./lib/desktopUpdateBridge";

@@ -3,6 +3,8 @@ import { useAppStore } from "../../store/appStore";
 import { allBots } from "../../lib/inherit";
 import { requestDesktopPermission } from "../../lib/notify";
 import type { DesktopUpdateConfig, FrpState, SelectOption, ThemeMode } from "../../types";
+import type { AuthStatus } from "@sbot/protocol";
+import { fetchAuthStatus, logoutCurrentSession } from "../auth/gateState";
 import { Icon, type IconName } from "../../components/Icon";
 import { desktopHandlesDownloads } from "../../lib/downloadPrefs";
 import { BUILD_VERSION, resolveAppVersion } from "../../lib/appVersion";
@@ -579,7 +581,7 @@ export function FrpPage() {
         <div className="frpWarning">
           <Icon name="info" />
           <span>
-            后端未设置 SBOT_SECRET：经内网穿透暴露到公网后没有访问鉴权。对外开放前建议先设置访问密码。
+            后端未设置访问密码：经内网穿透暴露到公网后没有访问鉴权。对外开放前请先设置访问密码。
           </span>
         </div>
       ) : null}
@@ -718,6 +720,249 @@ export function FrpPage() {
                 .join("\n")}
         </pre>
       </details>
+    </>
+  );
+}
+
+const AUTH_MODE_TEXT: Record<AuthStatus["mode"], string> = {
+  open: "未设置",
+  password: "已设置",
+  environment: "由环境变量 SBOT_SECRET 管理",
+  locked: "配置损坏",
+};
+
+export function AccessPage() {
+  const [status, setStatus] = useState<AuthStatus | null>(null);
+  const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [clearOpen, setClearOpen] = useState(false);
+  const [machineToken, setMachineToken] = useState("");
+  const clearDialog = useRef<HTMLDialogElement>(null);
+
+  const load = async () => {
+    const bridge = window.sbotDesktop;
+    if (bridge?.authGetStatus) {
+      const result = await bridge.authGetStatus();
+      if (result.ok && result.status) {
+        setStatus(result.status);
+        return;
+      }
+    }
+    try {
+      setStatus(await fetchAuthStatus());
+    } catch {
+      setError("无法读取访问密码状态");
+    }
+  };
+
+  useEffect(() => {
+    void load();
+  }, []);
+
+  useEffect(() => {
+    const dialog = clearDialog.current;
+    if (!dialog) return;
+    if (clearOpen && !dialog.open) dialog.showModal();
+    if (!clearOpen && dialog.open) dialog.close();
+  }, [clearOpen]);
+
+  const savePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (busy) return;
+    if (password.length < 12) {
+      setError("访问密码至少 12 个字符");
+      return;
+    }
+    if (password !== confirmPassword) {
+      setError("两次输入的密码不一致");
+      return;
+    }
+    const bridge = window.sbotDesktop;
+    if (!bridge?.authSetPassword) {
+      setError("请在 Sbot 桌面端修改访问密码");
+      return;
+    }
+    setBusy(true);
+    setError("");
+    const result = await bridge.authSetPassword(password);
+    setBusy(false);
+    if (!result.ok) {
+      setError(result.message || "操作失败，请重试");
+      return;
+    }
+    setPassword("");
+    setConfirmPassword("");
+    setMachineToken("");
+    if (result.status) setStatus(result.status);
+    useAppStore.getState().showToast(status?.mode === "password" ? "访问密码已修改" : "访问密码已设置");
+  };
+
+  const clearPassword = async () => {
+    const bridge = window.sbotDesktop;
+    if (!bridge?.authClearPassword || busy) return;
+    setBusy(true);
+    setError("");
+    const result = await bridge.authClearPassword();
+    setBusy(false);
+    setClearOpen(false);
+    if (!result.ok) {
+      setError(result.message || "操作失败，请重试");
+      return;
+    }
+    setMachineToken("");
+    if (result.status) setStatus(result.status);
+    useAppStore.getState().showToast("访问密码已清除");
+  };
+
+  const createMachineToken = async () => {
+    const bridge = window.sbotDesktop;
+    if (!bridge?.authCreateMachineToken || busy) return;
+    setBusy(true);
+    setError("");
+    const result = await bridge.authCreateMachineToken("服务器");
+    setBusy(false);
+    if (!result.ok) {
+      setError(result.message || "操作失败，请重试");
+      return;
+    }
+    setMachineToken(result.token || "");
+    if (status && result.count !== undefined) setStatus({ ...status, machineTokenCount: result.count });
+  };
+
+  const logout = async () => {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      await logoutCurrentSession();
+      window.location.reload();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "退出失败，请重试");
+      setBusy(false);
+    }
+  };
+
+  if (!status) {
+    return <>{error ? <p className="authError" role="alert">{error}</p> : <SettingRow label="访问密码"><span className="muted">加载中…</span></SettingRow>}</>;
+  }
+
+  const hasPassword = status.mode === "password" || status.mode === "locked";
+  return (
+    <>
+      <SettingGroup>
+        <SettingRow label="访问密码">
+          <span className={status.mode === "locked" ? "frpError" : "muted"}>{AUTH_MODE_TEXT[status.mode]}</span>
+        </SettingRow>
+        {status.mode === "password" ? (
+          <SettingRow label="服务器令牌">
+            <span className="muted">{status.machineTokenCount} 个</span>
+          </SettingRow>
+        ) : null}
+      </SettingGroup>
+
+      {status.mode === "environment" ? (
+        <p className="muted">由环境变量管理，桌面端不能修改。</p>
+      ) : null}
+
+      {status.canManage && status.mode !== "environment" ? (
+        <>
+          <h4>{hasPassword ? "修改访问密码" : "设置访问密码"}</h4>
+          <form className="accessForm" onSubmit={savePassword}>
+            <label className="authField">
+              <span>{hasPassword ? "新访问密码" : "访问密码"}</span>
+              <input
+                type="password"
+                name="newPassword"
+                autoComplete="new-password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                disabled={busy}
+              />
+            </label>
+            <label className="authField">
+              <span>确认访问密码</span>
+              <input
+                type="password"
+                name="confirmPassword"
+                autoComplete="new-password"
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+                disabled={busy}
+              />
+            </label>
+            {error ? <p className="authError" role="alert">{error}</p> : null}
+            <div className="accessActions">
+              <button className="primary" type="submit" disabled={busy}>{hasPassword ? "修改密码" : "设置密码"}</button>
+            </div>
+          </form>
+          <p className="muted">{hasPassword ? "修改后，其他设备上的登录全部失效。至少 12 个字符。" : "至少 12 个字符。"}</p>
+          {hasPassword ? (
+            <div className="accessDanger">
+              <button className="secondary" type="button" disabled={busy} onClick={() => setClearOpen(true)}>
+                清除访问密码
+              </button>
+            </div>
+          ) : null}
+          {status.mode === "password" ? (
+            <div className="accessMachine">
+              <button className="secondary" type="button" disabled={busy} onClick={() => void createMachineToken()}>
+                生成服务器令牌
+              </button>
+              {machineToken ? (
+                <>
+                  <p className="muted">令牌只显示一次，用于其他 Sbot 服务器连接本机。</p>
+                  <div className="accessToken">
+                    <code>{machineToken}</code>
+                    <button
+                      className="ib"
+                      type="button"
+                      title="复制"
+                      onClick={() => void navigator.clipboard.writeText(machineToken).then(() => useAppStore.getState().showToast("令牌已复制"))}
+                    >
+                      <Icon name="copy" />
+                    </button>
+                  </div>
+                </>
+              ) : null}
+            </div>
+          ) : null}
+        </>
+      ) : null}
+
+      {status.mode !== "environment" && !status.canManage ? (
+        <p className="muted">请在 Sbot 桌面端修改访问密码。</p>
+      ) : null}
+
+      {status.canLogout ? (
+        <>
+          {error ? <p className="authError" role="alert">{error}</p> : null}
+          <div className="accessActions">
+            <button className="secondary" type="button" disabled={busy} onClick={() => void logout()}>退出此设备</button>
+          </div>
+        </>
+      ) : null}
+
+      <dialog
+        ref={clearDialog}
+        className="accessClearDialog"
+        onCancel={(e) => {
+          e.preventDefault();
+          setClearOpen(false);
+        }}
+        onClose={() => setClearOpen(false)}
+        onClick={(e) => {
+          if (e.target === clearDialog.current) setClearOpen(false);
+        }}
+      >
+        <strong>清除访问密码？</strong>
+        <p>清除后此服务可免密码访问，所有设备上的登录立即失效，经内网穿透的访问也不再要求密码。</p>
+        <div className="accessActions">
+          <button className="secondary" type="button" onClick={() => setClearOpen(false)}>取消</button>
+          <button className="primary destructive" type="button" disabled={busy} onClick={() => void clearPassword()}>清除</button>
+        </div>
+      </dialog>
     </>
   );
 }

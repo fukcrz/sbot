@@ -63,4 +63,8 @@ contextBridge.exposeInMainWorld("sbotDesktop", {
   replyDraftState: (queryId, state) => {
     ipcRenderer.send("update:draft-state-reply", queryId, state);
   },
+  authGetStatus: () => ipcRenderer.invoke("auth:get-status"),
+  authSetPassword: (password) => ipcRenderer.invoke("auth:set-password", password),
+  authClearPassword: () => ipcRenderer.invoke("auth:clear-password"),
+  authCreateMachineToken: (label) => ipcRenderer.invoke("auth:create-machine-token", label),
 });
