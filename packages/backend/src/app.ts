@@ -10,7 +10,8 @@ import fastifyStatic from "@fastify/static";
 import type { SbotService } from "@sbot/bot-core";
 import type { HealthResponse, WatchEvent } from "@sbot/protocol";
 import { installErrorHandler } from "./errors.ts";
-import { verifySecret } from "./auth.ts";
+import { AuthService } from "./auth.ts";
+import { registerAuthRoutes } from "./routes/auth.ts";
 import { registerRoutes } from "./routes.ts";
 import { attachAggregateWatch } from "./watchAggregate.ts";
 import { PrefsStore } from "./prefs.ts";
@@ -47,6 +48,8 @@ export interface BackendOptions {
   logger?: boolean;
   /** 桌面临时更新私有桥令牌（仅由 Electron 主进程经环境变量传入；未提供时不注册桌面路由） */
   desktopToken?: string;
+  /** 显式信任来自 loopback 反向代理的 X-Forwarded-* 头（用于 HTTPS 终止代理） */
+  trustProxy?: boolean;
 }
 
 export interface ResolvedOptions {
@@ -58,6 +61,7 @@ export interface ResolvedOptions {
   corsOrigins: string[];
   logger: boolean;
   desktopToken?: string;
+  trustProxy: boolean;
 }
 
 export function resolveOptions(options: BackendOptions = {}): ResolvedOptions {
@@ -73,7 +77,8 @@ export function resolveOptions(options: BackendOptions = {}): ResolvedOptions {
   const corsOrigins = options.corsOrigins ?? DEFAULT_CORS_ORIGINS;
   const logger = options.logger ?? true;
   const desktopToken = options.desktopToken ?? (process.env.SBOT_DESKTOP_TOKEN || undefined);
-  return { port, host, dataDir, secret: secret || undefined, staticDir, corsOrigins, logger, desktopToken: desktopToken || undefined };
+  const trustProxy = options.trustProxy ?? /^(1|true|yes)$/i.test(process.env.SBOT_TRUST_PROXY || "");
+  return { port, host, dataDir, secret: secret || undefined, staticDir, corsOrigins, logger, desktopToken: desktopToken || undefined, trustProxy };
 }
 
 /** 日志脱敏：URL 查询串中的 secret 参数值替换为 ***（不隐藏参数名与路径）。 */
@@ -131,8 +136,8 @@ export async function createApp(service: SbotService, options: BackendOptions = 
       return cb(null, false);
     },
     methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allowedHeaders: ["Authorization", "Content-Type"],
-    credentials: false,
+    allowedHeaders: ["Authorization", "Content-Type", "X-Sbot-Client"],
+    credentials: true,
     maxAge: 600,
   });
 
@@ -147,16 +152,62 @@ export async function createApp(service: SbotService, options: BackendOptions = 
   const selfId = service.getServerId?.() || serverId(opts.dataDir, opts.host, opts.port);
   const selfHostname = hostname();
 
-  // 鉴权：配置 secret 后，除 /api/health 外都要 Bearer 或 ?secret=。
+  // 访问认证：环境变量 SBOT_SECRET 优先且只读；否则用本地密码；均未设置时保持原来的免密模式。
+  // /api/health 与认证入口保持公开，静态页面壳公开以显示登录页；其余 API 与附件统一鉴权。
+  const auth = new AuthService({
+    dataDir: opts.dataDir,
+    envSecret: opts.secret,
+    desktopToken: opts.desktopToken,
+    trustProxy: opts.trustProxy,
+    allowedOrigins: opts.corsOrigins,
+  });
+  await auth.init();
+  registerAuthRoutes(app, auth);
   app.addHook("onRequest", async (req, reply) => {
-    if (!opts.secret) return;
     if (req.method === "OPTIONS") return;
     const pathname = req.url.split("?")[0] || "/";
-    if (pathname === "/api/health") return;
     if (!pathname.startsWith("/api/")) return;
+    if (pathname === "/api/auth/logout") {
+      liveSockets.delete(req.socket);
+      return;
+    }
+    if (pathname === "/api/health" || pathname === "/api/auth/status" || pathname === "/api/auth/login") return;
     const query = (req.query as { secret?: string } | undefined)?.secret;
-    if (verifySecret(req.headers.authorization, query, opts.secret)) return;
-    return reply.code(401).send({ error: "unauthorized", code: "UNAUTHORIZED" });
+    const principal = auth.authenticate(req, typeof query === "string" ? query : undefined);
+    if (!principal) return reply.code(401).send({ error: "unauthorized", code: "UNAUTHORIZED" });
+    if (principal.kind === "session" && req.method !== "GET" && req.method !== "HEAD" && req.method !== "OPTIONS" && !auth.isSameOrigin(req)) {
+      return reply.code(403).send({ error: "请从当前页面操作", code: "CROSS_ORIGIN" });
+    }
+    trackSocket(req, reply, principal);
+  });
+
+  // 改密/清除时除关闭 watch 外，也中断仍占用旧会话的长响应（例如附件下载）。
+  const liveSockets = new Map<import("node:net").Socket, { kind: string; sessionHash?: string }>();
+  const trackSocket = (
+    req: { socket: import("node:net").Socket },
+    reply: { raw: import("node:http").ServerResponse },
+    principal: { kind: string; sessionHash?: string },
+  ) => {
+    const socket = req.socket;
+    if (!socket || principal.kind === "desktop") return;
+    liveSockets.set(socket, { kind: principal.kind, sessionHash: principal.sessionHash });
+    const release = () => liveSockets.delete(socket);
+    reply.raw.once("finish", release);
+    reply.raw.once("close", release);
+    socket.once("close", release);
+  };
+  auth.onChange((event) => {
+    if (event.type === "session-revoked") {
+      for (const [socket, principal] of liveSockets) {
+        if (principal.kind === "session" && principal.sessionHash === event.sessionHash) socket.destroy();
+      }
+      return;
+    }
+    if (event.type === "revoked-all" || event.type === "state-changed") {
+      for (const [socket, principal] of liveSockets) {
+        if (principal.kind !== "desktop") socket.destroy();
+      }
+    }
   });
 
   // 健康检查（免鉴权）
@@ -181,7 +232,7 @@ export async function createApp(service: SbotService, options: BackendOptions = 
   let frpSeq = service.currentSeq?.() ?? 0;
   const frp = new FrpService(opts.dataDir, {
     localPort: opts.port,
-    authRequired: Boolean(opts.secret),
+    authRequired: auth.authRequired,
     logInfo: (message) => app.log.info({ event: "frp" }, message),
     onChanged: (view) => {
       frpSeq = Math.max(frpSeq, service.currentSeq?.() ?? 0) + 1;
@@ -199,7 +250,8 @@ export async function createApp(service: SbotService, options: BackendOptions = 
   app.addHook("onListen", async () => {
     const address = app.server.address();
     const port = typeof address === "object" && address !== null ? address.port : opts.port;
-    await frp.initialize(port, Boolean(opts.secret));
+    await frp.initialize(port, auth.authRequired);
+    auth.onChange(() => frp.setAuthRequired(auth.authRequired));
   });
 
   // 多后端：服务器登记表、客户端偏好与远程代理
@@ -237,6 +289,7 @@ export async function createApp(service: SbotService, options: BackendOptions = 
     selfHostname,
     selfVersion: VERSION,
     selfSecret: opts.secret,
+    localPasswordActive: auth.currentMode === "password" || auth.currentMode === "locked",
   };
   registerServerRoutes(app, serverCtx);
 
@@ -293,7 +346,7 @@ export async function createApp(service: SbotService, options: BackendOptions = 
       },
     },
     {
-      secret: opts.secret,
+      auth,
       serverId: selfId,
       listServers: () => listServerViews(serverCtx),
       resolveRemote: (id) => registry.byId(id),

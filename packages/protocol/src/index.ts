@@ -577,6 +577,32 @@ export interface TargetKind {
   thinking: ThinkingLevel;
 }
 
+export type AuthMode = "open" | "password" | "environment" | "locked";
+export type AuthMethod = "open" | "desktop" | "session" | "environment" | "machine";
+
+/** GET /api/auth/status：不含任何密码或会话凭据。 */
+export interface AuthStatus {
+  required: boolean;
+  mode: AuthMode;
+  authenticated: boolean;
+  method: AuthMethod;
+  /** 当前是否通过加密直连或可信代理的安全传输访问 */
+  secure: boolean;
+  /** 仅桌面私有通道返回 true，可设置/修改/清除访问密码 */
+  canManage: boolean;
+  /** 本地密码或环境密码模式下的网页登录入口是否可用 */
+  canLogin: boolean;
+  /** 当前是浏览器登录会话（可退出此设备） */
+  canLogout: boolean;
+  /** 本地密码模式下已登记、可访问本后端的远程服务器令牌数量 */
+  machineTokenCount: number;
+}
+
+export interface AuthLoginResponse {
+  status: AuthStatus;
+  /** 记住登录时才设置持久 Cookie；浏览器脚本不可读 */
+  remembered: boolean;
+}
 export interface HealthResponse {
   ok: true;
   name: string;
@@ -632,7 +658,7 @@ export interface FrpView {
   pid?: number;
   /** 尾部 300 行，内存 */
   logs: FrpLogEntry[];
-  /** 后端是否设置了 SBOT_SECRET */
+  /** 后端是否设置了访问密码（本地访问密码或 SBOT_SECRET） */
   authRequired: boolean;
 }
 

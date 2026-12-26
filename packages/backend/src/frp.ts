@@ -75,6 +75,13 @@ export class FrpService {
     this.onChanged = options.onChanged ?? (() => undefined);
   }
 
+  /** 访问密码模式在运行中变更时同步穿透风险提示，不启停或改写用户穿透配置。 */
+  setAuthRequired(authRequired: boolean): void {
+    if (this.authRequired === authRequired) return;
+    this.authRequired = authRequired;
+    this.changed();
+  }
+
   /** listen 之后调用：注入实际监听端口与鉴权状态，读取配置并在 enabled 时自动拉起。 */
   async initialize(localPort: number, authRequired: boolean): Promise<void> {
     this.localPort = localPort;

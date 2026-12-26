@@ -36,6 +36,7 @@ export interface ServerRouteContext {
   selfHostname: string;
   selfVersion: string;
   selfSecret?: string;
+  localPasswordActive?: boolean;
 }
 
 function toView(record: ServerRecord, online: boolean, version?: string): ServerView {

@@ -3,7 +3,7 @@ import type { FastifyInstance } from "fastify";
 import { WebSocketServer, WebSocket as WsClient, type WebSocket } from "ws";
 import type { ServerView, WatchEvent } from "@sbot/protocol";
 import type { ServerRecord } from "./serverRegistry.ts";
-import { verifySecret } from "./auth.ts";
+import type { AuthPrincipal, AuthService } from "./auth.ts";
 
 const WATCH_PATH = "/api/watch";
 const PING_INTERVAL_MS = 30_000;
@@ -30,7 +30,7 @@ export interface LocalEventSource {
 }
 
 export interface WatchAggregateOptions {
-  secret?: string;
+  auth: AuthService;
   serverId: string;
   listServers: () => Promise<ServerView[]>;
   resolveRemote: (serverId: string) => ServerRecord | undefined;
@@ -52,6 +52,7 @@ interface Envelope {
 interface ClientConnection {
   ws: WebSocket;
   timer: NodeJS.Timeout;
+  principal: AuthPrincipal;
 }
 
 interface RemoteConnection {
@@ -94,6 +95,21 @@ export function attachAggregateWatch(
     handleUpgrade(state, wss, req, socket, head);
   const unsubscribeLocal = source.subscribe((event) => pushEnvelope(state, options.serverId, event));
   const unsubscribeRegistry = options.onRegistryChange(() => void publishServers(state));
+  const unsubscribeAuth = options.auth.onChange((event) => {
+    if (event.type === "session-revoked") {
+      for (const client of [...state.clients]) {
+        if (client.principal.kind === "session" && client.principal.sessionHash === event.sessionHash) closeClient(client, 4401, "session_revoked");
+      }
+      return;
+    }
+    if (event.type === "revoked-all" || event.type === "state-changed") {
+      for (const client of [...state.clients]) {
+        if (client.principal.kind !== "desktop") {
+          closeClient(client, 4401, "auth_changed");
+        }
+      }
+    }
+  });
 
   app.server.on("upgrade", onUpgrade);
   void publishServers(state);
@@ -102,6 +118,7 @@ export function attachAggregateWatch(
     app.server.off("upgrade", onUpgrade);
     unsubscribeLocal();
     unsubscribeRegistry();
+    unsubscribeAuth();
     teardownAggregate(state, wss);
   };
 }
@@ -176,7 +193,6 @@ function scheduleRemoteRetry(state: AggregateState, remote: RemoteConnection): v
 function remoteWatchUrl(remote: RemoteConnection): string {
   const base = remote.record.url.replace(/^http/i, "ws");
   const params = new URLSearchParams();
-  if (remote.record.secret) params.set("secret", remote.record.secret);
   if (remote.since > 0) params.set("since", String(remote.since));
   const query = params.toString();
   return `${base}${WATCH_PATH}${query ? `?${query}` : ""}`;
@@ -186,7 +202,9 @@ function connectRemote(state: AggregateState, remote: RemoteConnection): void {
   if (remote.closed) return;
   let socket: WsClient;
   try {
-    socket = new WsClient(remoteWatchUrl(remote), { handshakeTimeout: 5000 });
+    // 凭据只放握手头，不再拼进 URL；旧远端仍兼容原有环境变量 Bearer 鉴权。
+    const headers = remote.record.secret ? { Authorization: `Bearer ${remote.record.secret}` } : undefined;
+    socket = new WsClient(remoteWatchUrl(remote), { handshakeTimeout: 5000, ...(headers ? { headers } : {}) });
   } catch {
     scheduleRemoteRetry(state, remote);
     return;
@@ -300,9 +318,24 @@ function syncRemotes(state: AggregateState, servers: ServerView[]): void {
 
 // ---------------- 客户端连接 ----------------
 
-function acceptClient(state: AggregateState, ws: WebSocket, url: URL): void {
-  const timer = setInterval(() => sendIfOpen(ws, JSON.stringify({ type: "ping" })), PING_INTERVAL_MS);
-  const client: ClientConnection = { ws, timer };
+function closeClient(client: ClientConnection, code: number, reason: string): void {
+  clearInterval(client.timer);
+  try {
+    client.ws.close(code, reason);
+  } catch {
+    // 已断开
+  }
+}
+
+function acceptClient(state: AggregateState, ws: WebSocket, url: URL, principal: AuthPrincipal): void {
+  const timer = setInterval(() => {
+    if (principal.kind === "session" && principal.expiresAt <= Date.now()) {
+      closeClient(client, 4401, "session_expired");
+      return;
+    }
+    sendIfOpen(ws, JSON.stringify({ type: "ping" }));
+  }, PING_INTERVAL_MS);
+  const client: ClientConnection = { ws, timer, principal };
   state.clients.add(client);
 
   const cleanup = (): void => {
@@ -350,12 +383,15 @@ function handleUpgrade(
     rejectUpgrade(socket, 404, "Not Found");
     return;
   }
-  const secret = state.options.secret;
-  if (secret && !verifySecret(req.headers.authorization, url.searchParams.get("secret"), secret)) {
+  const principal = state.options.auth.authenticate(
+    { headers: req.headers, socket: req.socket },
+    url.searchParams.get("secret"),
+  );
+  if (!principal) {
     rejectUpgrade(socket, 401, "Unauthorized");
     return;
   }
-  wss.handleUpgrade(req, socket, head, (ws) => acceptClient(state, ws, url));
+  wss.handleUpgrade(req, socket, head, (ws) => acceptClient(state, ws, url, principal));
 }
 
 // ---------------- 清理 ----------------

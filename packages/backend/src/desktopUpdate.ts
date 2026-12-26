@@ -24,7 +24,13 @@ export function registerDesktopUpdateRoutes(
   if (!token) return;
 
   const guard = async (req: FastifyRequest, reply: FastifyReply) => {
-    if (tokenMatches(req.headers[TOKEN_HEADER], token)) return;
+    const address = req.socket.remoteAddress || "";
+    const normalized = address.startsWith("::ffff:") ? address.slice(7) : address;
+    const loopback = normalized === "127.0.0.1" || normalized === "::1";
+    const forwarded = req.headers["x-forwarded-for"] || req.headers["x-forwarded-proto"] || req.headers["x-forwarded-host"] || req.headers.forwarded;
+    const host = String(req.headers.host || "");
+    const localHost = /^(127\.0\.0\.1|localhost|\[::1\])(?::\d+)?$/i.test(host);
+    if (loopback && !forwarded && localHost && tokenMatches(req.headers[TOKEN_HEADER], token)) return;
     return reply.code(403).send({
       error: "desktop_token_required",
       message: "仅本机桌面客户端可访问",
