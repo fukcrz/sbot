@@ -245,16 +245,16 @@ const FIGURES: Record<Shape, { fit: string; draw: () => React.ReactNode }> = {
     fit: "translate(-8.33 -8.33) scale(1.167)",
     draw: () => (
       <>
-        <g className="body acc acc-petals">
-          <circle cx="77" cy="50" r="15" />
-          <circle cx="63.5" cy="73.4" r="15" />
-          <circle cx="36.5" cy="73.4" r="15" />
-          <circle cx="23" cy="50" r="15" />
-          <circle cx="36.5" cy="26.6" r="15" />
-          <circle cx="63.5" cy="26.6" r="15" />
+        {/* 花朵：五瓣花冠 + 浅色花心，花瓣不再整组旋转（配件动效只在运行中出现），视觉元素比原来的六瓣更少 */}
+        <g className="body">
+          <circle cx="50" cy="20" r="15" />
+          <circle cx="78.5" cy="40.7" r="15" />
+          <circle cx="67.6" cy="74.3" r="15" />
+          <circle cx="32.4" cy="74.3" r="15" />
+          <circle cx="21.5" cy="40.7" r="15" />
         </g>
-        <circle className="soft" cx="50" cy="50" r="24" />
-        <Eyes e={{ x1: 42, x2: 58, y: 50, rx: 3.8, ry: 7.8 }} />
+        <circle className="soft" cx="50" cy="52" r="24" />
+        <Eyes e={{ x1: 42, x2: 58, y: 52, rx: 3.8, ry: 7.8 }} />
       </>
     ),
   },

@@ -9,11 +9,8 @@
   --tilt: 0deg;
   --avatar-phase: 0s;
   --blink-phase: 0s;
-  --float-duration: 5.4s;
   transform: rotate(var(--tilt));
   transition: scale 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
-  animation: avatarFloat var(--float-duration) ease-in-out var(--avatar-phase)
-    infinite;
 }
 .face svg {
   display: block;
@@ -31,7 +28,6 @@
   fill: #181926;
   transform-box: fill-box;
   transform-origin: 50% 50%;
-  animation: eyesOpen 6.8s ease-in-out var(--blink-phase) infinite;
 }
 
 /* 几何形象保留轻微倾角 */
@@ -45,32 +41,29 @@
   --tilt: 9deg;
 }
 
-/* 形象自带的小动作 */
+/* 形象自带的小动作：平时静止，只有运行中才动（空闲/待交互/未读保持不动） */
 .face .acc {
   transform-box: fill-box;
   transform-origin: 50% 50%;
 }
-.face .acc-antenna {
+.avatarWrap.running .face .acc-antenna {
   animation: antennaPulse 2.2s ease-in-out infinite;
 }
-.face .acc-petals {
-  animation: spinSlow 46s linear infinite;
-}
-.face .acc-legs {
+.avatarWrap.running .face .acc-legs {
   transform-origin: 50% 0%;
   animation: legsWiggle 2.6s ease-in-out infinite;
 }
-.face .acc-ears {
+.avatarWrap.running .face .acc-ears {
   transform-origin: 50% 85%;
   animation: earsWiggle 3.8s ease-in-out infinite;
 }
-.face .acc-core {
+.avatarWrap.running .face .acc-core {
   animation: coreFlicker 1.6s ease-in-out infinite;
 }
-.face .acc-spark {
+.avatarWrap.running .face .acc-spark {
   animation: sparkTwinkle 2.4s ease-in-out infinite;
 }
-.face .acc-spark.s2 {
+.avatarWrap.running .face .acc-spark.s2 {
   animation-delay: -1.2s;
 }
 
@@ -161,18 +154,25 @@
   animation: eyesActive 2.6s ease-in-out var(--blink-phase) infinite;
 }
 
-/* 空闲：慢呼吸 + 半睁眼打盹；有新消息时偶尔抬头张望 */
+/* 空闲：完全静止（半睁眼作为静态姿态，不再呼吸/眨眼） */
 .avatarWrap.idle .face {
-  animation: avatarRest 6.6s ease-in-out var(--avatar-phase) infinite;
+  animation: none;
 }
 .avatarWrap.idle .eyes {
-  animation: eyesRest 7.8s ease-in-out var(--blink-phase) infinite;
+  transform: translate(0, 0) scaleY(0.72);
+}
+/* 空闲 + 新消息：只抬头两下（约 10 秒）就静止，并保留常亮微光提示 */
+.avatarWrap.idle.hasUnread {
+  filter: drop-shadow(
+    0 0 calc(var(--glow) * 0.45)
+      color-mix(in srgb, var(--color) 45%, transparent)
+  );
 }
 .avatarWrap.idle.hasUnread .face {
-  animation: avatarNotice 5.2s ease-in-out var(--avatar-phase) infinite;
+  animation: avatarNotice 5.2s ease-in-out var(--avatar-phase) 2 both;
 }
 .avatarWrap.idle.hasUnread .eyes {
-  animation: eyesNotice 5.2s ease-in-out var(--blink-phase) infinite;
+  animation: eyesNotice 5.2s ease-in-out var(--blink-phase) 2 both;
 }
 
 /* 悬停：弹性放大 */
@@ -225,25 +225,6 @@
   --blink-phase: -5.1s;
 }
 
-@keyframes avatarFloat {
-  0%,
-  100% {
-    transform: translateY(0) rotate(var(--tilt)) scale(1);
-  }
-  50% {
-    transform: translateY(-5%) rotate(calc(var(--tilt) + 2.5deg)) scale(1.02);
-  }
-}
-@keyframes avatarRest {
-  0%,
-  100% {
-    transform: translateY(0) rotate(var(--tilt)) scale(1);
-  }
-  50% {
-    transform: translateY(-3.5%) rotate(calc(var(--tilt) + 1.5deg))
-      scale(1.012);
-  }
-}
 @keyframes avatarNotice {
   0%,
   24%,
@@ -354,76 +335,6 @@
     filter: drop-shadow(0 0 calc(var(--glow) * 0.3) #ffc65c4d);
   }
 }
-@keyframes eyesOpen {
-  0%,
-  5% {
-    transform: translate(0, 0) scaleY(1);
-  }
-  6.4% {
-    transform: translate(0, 0) scaleY(0.08);
-  }
-  8%,
-  24% {
-    transform: translate(0, 0) scaleY(1);
-  }
-  27%,
-  40% {
-    transform: translate(-4.5px, 1px) scaleY(1);
-  }
-  43%,
-  60% {
-    transform: translate(0, 0) scaleY(1);
-  }
-  61.4% {
-    transform: translate(0, 0) scaleY(0.08);
-  }
-  63% {
-    transform: translate(0, 0) scaleY(1);
-  }
-  64.6% {
-    transform: translate(0, 0) scaleY(0.08);
-  }
-  66.2%,
-  80% {
-    transform: translate(0, 0) scaleY(1);
-  }
-  83%,
-  93% {
-    transform: translate(5px, -2px) scaleY(1);
-  }
-  96%,
-  100% {
-    transform: translate(0, 0) scaleY(1);
-  }
-}
-@keyframes eyesRest {
-  0%,
-  8% {
-    transform: translate(0, 0) scaleY(0.72);
-  }
-  12%,
-  20% {
-    transform: translate(0, 0) scaleY(0.07);
-  }
-  25%,
-  50% {
-    transform: translate(0, 0) scaleY(0.72);
-  }
-  55% {
-    transform: translate(0, 0) scaleY(1);
-  }
-  58%,
-  72% {
-    transform: translate(5px, -1.5px) scaleY(1);
-  }
-  76% {
-    transform: translate(0, 0) scaleY(1);
-  }
-  82%,
-  100% {
-    transform: translate(0, 0) scaleY(0.72);
-  }
-}
 @keyframes eyesNotice {
   0%,
   10% {
@@ -530,11 +441,6 @@
     opacity: 0.75;
   }
 }
-@keyframes spinSlow {
-  to {
-    transform: rotate(360deg);
-  }
-}
 @keyframes legsWiggle {
   0%,
   100% {
@@ -616,6 +522,6 @@
     transform: translate(0, 0) scaleY(0.72);
   }
   .avatarWrap.idle.hasUnread .eyes {
-    transform: none;
+    transform: translate(0, 0) scaleY(0.72);
   }
 }
