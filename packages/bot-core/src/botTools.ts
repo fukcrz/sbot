@@ -80,7 +80,7 @@ function sendDocumentTool(host: CoreHost, botId: string): ToolRegistration {
   return defineTool({
     name: "send_document",
     description:
-      "向用户直接发送文档消息，正文用 Markdown，长篇分析、方案、报告优先用这里；可嵌标准 mermaid 围栏图（入口与图型选择见提示词），支持多图与文字穿插（![说明](files/图.png)，图片须在 Bot 目录 files/ 内）。标题可选，无需文件。已有文件用 send_files；用文档时聊天只留要点，不复述正文。",
+      "向用户直接发送文档消息，正文用 Markdown；超过约 500 字的长篇分析、讨论、对比、方案、报告等改用这里；短答直接在聊天给结论；可嵌标准 mermaid 围栏图（入口与图型选择见提示词），支持多图与文字穿插（![说明](files/图.png)，图片须在 Bot 目录 files/ 内）。标题可选，无需文件。已有文件用 send_files；用文档时聊天只留要点，不复述正文。",
     parameters: obj({ title: opt(str()), markdown: str() }),
     execute: async (args) => {
       try {
