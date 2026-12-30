@@ -1,7 +1,7 @@
 {
   "name": "@sbot/desktop",
   "private": true,
-  "version": "0.1.25",
+  "version": "0.1.26",
   "productName": "Sbot",
   "description": "Sbot 桌面客户端（Electron 壳，支持 Windows / macOS / Linux）",
   "author": "fukcrz",
