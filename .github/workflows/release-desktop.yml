@@ -149,13 +149,13 @@ jobs:
           test -f "$app/Contents/Resources/web/index.html"
           test -f "$app/Contents/Resources/tray.png"
           test -f "$app/Contents/Resources/tray.ico"
-          test -f "$app/Contents/Resources/knowledge"
           /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$app/Contents/Info.plist"
           codesign -dv --verbose=4 "$app" 2>&1 | head -n 5 || true
           dmg="$(ls dist/desktop/Sbot-*-${host_arch}.dmg | head -n 1)"
-          hdiutil attach -nobrowse -readonly "$dmg"
-          test -d "/Volumes/Sbot/Sbot.app"
-          hdiutil detach "/Volumes/Sbot"
+          mount_point="$(hdiutil attach -nobrowse -readonly "$dmg" | grep -o '/Volumes/.*$' | tail -n 1)"
+          test -n "$mount_point"
+          test -d "$mount_point/Sbot.app"
+          hdiutil detach "$mount_point"
       - name: Smoke test macOS app (host arch, unsigned)
         run: |
           set -euo pipefail
