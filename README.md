@@ -57,13 +57,35 @@
 
 ### 安装桌面客户端
 
-从 [GitHub Releases](https://github.com/fukcrz/sbot/releases/latest) 的 **Assets** 按平台下载，均无需另装 Node.js：
+从 [GitHub Releases](https://github.com/fukcrz/sbot/releases/latest) 的 **Assets** 按平台下载，均无需另装 Node.js。各平台的安装、首次打开放行、更新方式见下：
 
-- **Windows x64**：`Sbot-Setup-<版本号>.exe`，按向导安装；支持应用内自动更新（后台下载，左下角更新入口，或「设置 → 常规 → 空闲时自动安装更新」，或聊天输入框发送 `/update-restart`）。
-- **macOS（Apple 芯片 / Intel）**：`Sbot-<版本号>-arm64.dmg` / `Sbot-<版本号>-x64.dmg`。首发版本**未签名/未公证**，首次打开需按 Release 说明到「系统设置 → 隐私与安全性 → 仍要打开」（或执行 `xattr -dr com.apple.quarantine /Applications/Sbot.app`）；不支持应用内自动更新，请手动下载新版本。
-- **Linux x64 / arm64**：`Sbot-<版本号>-x86_64.AppImage`、`Sbot-<版本号>-amd64.deb`、`Sbot-<版本号>-x86_64.rpm`（arm64 对应文件同理）。AppImage `chmod +x` 后直接运行；deb/rpm 用系统包管理器安装。不支持应用内自动更新，请手动下载新版本。
+#### Windows（x64）
 
-数据目录：Windows `%APPDATA%\Sbot\sbot-data`，macOS `~/Library/Application Support/Sbot/sbot-data`，Linux `~/.config/Sbot/sbot-data`。
+- **下载安装**：`Sbot-Setup-<版本号>.exe`，运行后按向导安装（per-user 安装到 `%LOCALAPPDATA%\Programs\Sbot`，免管理员；支持 `/S` 静默安装）。
+- **首次打开**：安装包未做代码签名，如出现 SmartScreen 提示，选择「更多信息 → 仍要运行」。
+- **更新**：支持应用内自动更新——后台下载后左下角出现更新入口，可「更新并重启」；也可在「设置 → 常规」开启「空闲时自动安装更新」（默认关闭），或在聊天输入框发送 `/update-restart` 立即更新并重启。
+
+#### macOS（Apple 芯片 arm64 / Intel x64）
+
+- **下载安装**：`Sbot-<版本号>-arm64.dmg`（Apple 芯片）或 `Sbot-<版本号>-x64.dmg`（Intel），打开后把 Sbot 拖进「应用程序」。`Sbot-<版本号>-<架构>.zip` 为免挂载包，内容与 dmg 相同。
+- **首次打开（未签名/未公证，属预期）**：首次打开会被 Gatekeeper 拦截。
+  1. macOS 15 及以上：先双击一次（提示无法验证开发者），再到「系统设置 → 隐私与安全性」，在底部点击「仍要打开」并确认；
+  2. macOS 13/14：在「应用程序」里右键 Sbot → 选择「打开」；
+  3. 如仍提示已损坏或无法验证，在终端执行 `xattr -dr com.apple.quarantine /Applications/Sbot.app` 后重试。
+- **更新**：不支持应用内自动更新，请到 Release 页面手动下载新版本安装包覆盖安装。
+
+#### Linux（x64 / arm64：AppImage / deb / rpm）
+
+- **下载安装**：按架构选择 `Sbot-<版本号>-x86_64.AppImage`、`Sbot-<版本号>-amd64.deb`、`Sbot-<版本号>-x86_64.rpm`（arm64 对应文件同名替换架构）。
+  - AppImage（免安装）：`chmod +x Sbot-<版本号>-x86_64.AppImage && ./Sbot-<版本号>-x86_64.AppImage`；若提示缺少 FUSE，安装 `libfuse2` 或改用 `./Sbot-<版本号>-x86_64.AppImage --appimage-extract-and-run`。
+  - deb（Debian / Ubuntu）：`sudo apt install ./Sbot-<版本号>-amd64.deb`（或 `sudo dpkg -i` 后 `sudo apt -f install`）。
+  - rpm（Fedora / openSUSE 等）：`sudo dnf install ./Sbot-<版本号>-x86_64.rpm`（或 `sudo zypper install`）；包未做 GPG 签名，包管理器提示未签名时按提示确认即可。
+- **更新**：不支持应用内自动更新，请到 Release 页面手动下载新版本安装包覆盖安装。
+
+#### 数据目录与共存限制
+
+- 数据目录：Windows `%APPDATA%\Sbot\sbot-data`，macOS `~/Library/Application Support/Sbot/sbot-data`，Linux `~/.config/Sbot/sbot-data`（可用 `SBOT_DATA_DIR` 覆盖）；卸载不会自动删除该目录。
+- 共存限制：同一系统上 AppImage 与 deb/rpm 共用同一数据目录与单实例锁，不能同时运行两个版本（第二个启动只会唤起已在运行的实例）。
 
 ### 创建第一个 Bot
 

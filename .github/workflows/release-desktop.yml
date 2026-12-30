@@ -196,8 +196,6 @@ jobs:
           set -euo pipefail
           ls -la dist/desktop
           node scripts/release-notes.mjs --out release-notes.txt
-          if [ -s release-notes.txt ]; then printf '\n\n' >> release-notes.txt; fi
-          cat scripts/release-platform-notes.md >> release-notes.txt
       - name: Upload release assets
         uses: softprops/action-gh-release@v2
         with:
