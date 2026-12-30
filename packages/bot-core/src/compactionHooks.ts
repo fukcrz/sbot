@@ -1,6 +1,6 @@
 /**
  * 主会话压缩的任务钩子（只装在 Bot 主会话的 sbot-bot 扩展里，Worker 会话不加载）：
- * - GenerationTask.beforeRequest：新摘要头首次实际生成时附一次短状态快照，承接事项/待答问题/活跃 Worker/待交付结果。
+ * - GenerationTask.beforeRequest：新摘要头首次实际生成时附一次短状态快照，承接事项/待决定/待答问题/活跃 Worker。
  * 失败不影响内置压缩或正常生成；压缩不再挑选或存储记忆候选。
  */
 import {

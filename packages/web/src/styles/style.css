@@ -168,23 +168,18 @@ small {
   padding: 12px;
   background: var(--panel);
 }
-.matterHeading, .matterMeta, .matterDeliverable, .matterStatuses {
+.matterHeading, .matterMeta {
   display: flex;
   align-items: center;
   gap: 8px;
 }
-.matterHeading span, .matterMeta, .matterStatuses, .matterDeliverable small {
+.matterHeading span, .matterMeta {
   color: var(--muted);
   font-size: 0.85em;
 }
 .matterHeading span { margin-left: auto; }
 .matterGoal { margin: 8px 0; white-space: pre-wrap; }
 .matterMeta { flex-wrap: wrap; }
-.matterDeliverables { display: grid; gap: 8px; margin-top: 12px; }
-.matterDeliverable { justify-content: space-between; border-top: 1px solid var(--line); padding-top: 8px; }
-.matterDeliverableMain { min-width: 0; display: grid; gap: 2px; }
-.matterDeliverableMain strong, .matterDeliverableMain small { overflow-wrap: anywhere; }
-.matterStatuses { flex-wrap: wrap; justify-content: flex-end; }
 
 .empty {
   text-align: center;

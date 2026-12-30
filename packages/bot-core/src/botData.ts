@@ -48,7 +48,6 @@ export interface StoredAttachment {
 export interface StoredMatterState {
   matters: import("@sbot/protocol").Matter[];
   events: import("@sbot/protocol").MatterEvent[];
-  deliverables: import("@sbot/protocol").MatterDeliverable[];
   nextSequence: number;
 }
 

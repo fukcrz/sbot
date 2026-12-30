@@ -1,28 +1,13 @@
-import { useEffect, useMemo, useState } from "react";
-import type { Matter, MatterDeliverable, MatterState } from "@sbot/protocol";
+import { useEffect, useState } from "react";
+import type { Matter, MatterState } from "@sbot/protocol";
 import { getMatterState } from "../../api/client";
 import { useAppStore, currentBot, currentServer } from "../../store/appStore";
 
 const matterStatus: Record<Matter["status"], string> = {
   active: "进行中",
-  waiting_user: "待用户",
-  blocked: "已阻塞",
-  reviewing: "验收中",
-  ready_to_deliver: "待交付",
-  delivered: "已交付",
+  waiting_user: "等你决定",
+  delivered: "已完成",
   cancelled: "已取消",
-};
-
-const validationStatus: Record<MatterDeliverable["validationStatus"], string> = {
-  pending: "待验收",
-  passed: "已验收",
-  rejected: "验收未通过",
-  stale: "已过期",
-};
-
-const deliveryStatus: Record<MatterDeliverable["deliveryStatus"], string> = {
-  pending: "未交付",
-  delivered: "已交付",
 };
 
 export function MattersPanel() {
@@ -74,7 +59,6 @@ export function MattersPanel() {
     };
   }, [bot?.id, server?.id]);
 
-  const deliverables = useMemo(() => new Map((state?.deliverables ?? []).map((item) => [item.id, item])), [state]);
   if (!bot) return null;
   if (error) return <div className="empty">{error}</div>;
   if (!state) return <div className="empty">加载中</div>;
@@ -103,34 +87,10 @@ export function MattersPanel() {
                 <span>目标 v{matter.goalRevision}</span>
                 {matter.pendingDecision && <span>待决定：{matter.pendingDecision}</span>}
               </div>
-              {matter.deliverableRefs.length > 0 && (
-                <div className="matterDeliverables">
-                  {matter.deliverableRefs.map((id) => {
-                    const item = deliverables.get(id);
-                    if (!item) return null;
-                    return <DeliverableRow key={item.id} item={item} />;
-                  })}
-                </div>
-              )}
             </section>
           ))}
         </div>
       )}
-    </div>
-  );
-}
-
-function DeliverableRow({ item }: { item: MatterDeliverable }) {
-  return (
-    <div className="matterDeliverable">
-      <div className="matterDeliverableMain">
-        <strong>{item.summary || item.path}</strong>
-        <small>{item.path}</small>
-      </div>
-      <div className="matterStatuses">
-        <span>{validationStatus[item.validationStatus]}</span>
-        <span>{deliveryStatus[item.deliveryStatus]}</span>
-      </div>
     </div>
   );
 }

@@ -160,11 +160,9 @@ export interface QuestionTimeout {
   minutes: number;
 }
 
-export type MatterStatus = "active" | "waiting_user" | "blocked" | "reviewing" | "ready_to_deliver" | "delivered" | "cancelled";
+export type MatterStatus = "active" | "waiting_user" | "delivered" | "cancelled";
 export type MatterPriority = "user" | "urgent" | "acceptance" | "worker" | "routine";
 export type MatterHandledStatus = "pending" | "processing" | "handled";
-export type DeliverableValidationStatus = "pending" | "passed" | "rejected" | "stale";
-export type DeliverableDeliveryStatus = "pending" | "delivered";
 
 export interface Matter {
   id: string;
@@ -177,7 +175,6 @@ export interface Matter {
   messageRefs: string[];
   workerRefs: string[];
   pendingDecision?: string;
-  deliverableRefs: string[];
 }
 
 export interface MatterEvent {
@@ -190,27 +187,15 @@ export interface MatterEvent {
   handledStatus: MatterHandledStatus;
 }
 
-export interface MatterDeliverable {
-  id: string;
-  path: string;
-  summary: string;
-  workerCheck?: string;
-  validationStatus: DeliverableValidationStatus;
-  deliveryStatus: DeliverableDeliveryStatus;
-  goalRevision: number;
-}
-
 export interface MatterState {
   matters: Matter[];
   events: MatterEvent[];
-  deliverables: MatterDeliverable[];
   nextSequence: number;
 }
 
 export interface MatterCreateInput { title: string; goal: string; messageRefs?: string[]; workerRefs?: string[]; }
 export interface MatterPatch { title?: string; goal?: string; status?: MatterStatus; messageRefs?: string[]; workerRefs?: string[]; pendingDecision?: string | null; }
 export interface MatterEventInput { id?: string; type: string; source: string; priority: MatterPriority; matterId?: string; }
-export interface MatterDeliverableInput { path: string; summary: string; workerCheck?: string; goalRevision?: number; }
 
 export interface RoutineView {
   id: string;

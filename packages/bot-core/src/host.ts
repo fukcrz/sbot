@@ -1,5 +1,5 @@
 import type { BotRuntime } from "@sbot/runtime";
-import type { Attachment, CompactionOperationView, CompactionSource, CompactionStatusView, CompactionThresholds, Matter, MatterCreateInput, MatterDeliverable, MatterDeliverableInput, MatterEvent, MatterEventInput, MatterPatch, MatterState, MemoryFileView, ProviderView, QuestionTimeout, RoutineView, SkillView, ThinkingLevel, BotSummary } from "@sbot/protocol";
+import type { Attachment, CompactionOperationView, CompactionSource, CompactionStatusView, CompactionThresholds, Matter, MatterCreateInput, MatterEvent, MatterEventInput, MatterPatch, MatterState, MemoryFileView, ProviderView, QuestionTimeout, RoutineView, SkillView, ThinkingLevel, BotSummary } from "@sbot/protocol";
 
 export interface SchedulableModelView {
   providerId: string;
@@ -86,8 +86,6 @@ export interface CoreHost {
   updateMatter(botId: string, id: string, patch: MatterPatch): Promise<Matter>;
   appendMatterEvent(botId: string, input: MatterEventInput): Promise<MatterEvent>;
   updateMatterEvent(botId: string, id: string, handledStatus: MatterEvent["handledStatus"]): Promise<MatterEvent>;
-  addDeliverable(botId: string, matterId: string, input: MatterDeliverableInput): Promise<MatterDeliverable>;
-  updateDeliverable(botId: string, id: string, patch: Partial<Pick<MatterDeliverable, "path" | "summary" | "workerCheck" | "validationStatus" | "deliveryStatus">>): MatterDeliverable;
 
   /** 把供应商配置转成给模型看的文本（API Key 打码） */
   describeConfig(botId: string): Promise<string>;

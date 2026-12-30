@@ -1,6 +1,6 @@
 /**
  * 主会话上下文压缩的业务侧：状态与执行入口（与面板共用 runtime 的同一套压缩任务），
- * 以及压缩后首个请求附带的恢复卡（从持久事实取活跃 Worker/未答问题/待交付结果）。
+ * 以及压缩后首个请求附带的恢复卡（从持久事实取事项/待决定/未答问题/活跃 Worker）。
  * 压缩不再挑选、存储或展示长期记忆候选；长期记忆只由 Bot 用 memory 工具或用户明确要求时写入。
  */
 import {
@@ -112,7 +112,7 @@ export function createCompaction(core: Core) {
     },
 
     /**
-     * 压缩后首个模型请求附带的短状态快照：从持久记录取事项、待交付结果、未答问题与活跃 Worker。
+     * 压缩后首个模型请求附带的短状态快照：从持久记录取事项、待决定、未答问题与活跃 Worker。
      * 只是快照，不是用户指令；写清楚以后续输入与持久事实为准。
      */
     async buildCompactionRecoveryCard(botId: string): Promise<string> {
@@ -127,24 +127,6 @@ export function createCompaction(core: Core) {
             .map((item) => `${item.id}「${truncate(item.title, 24)}」v${item.goalRevision}: ${truncate(item.pendingDecision ?? "", 60)}`)
             .join("；")}`,
         );
-      }
-      const cancelledDeliverableIds = new Set(
-        mattersState.matters.filter((item) => item.status === "cancelled").flatMap((item) => item.deliverableRefs),
-      );
-      const deliverables = mattersState.deliverables.filter(
-        (item) => item.deliveryStatus !== "delivered" && !cancelledDeliverableIds.has(item.id),
-      );
-      const stale = deliverables.filter((item) => item.validationStatus === "stale");
-      const toValidate = deliverables.filter((item) => item.validationStatus === "pending");
-      const validated = deliverables.filter((item) => item.validationStatus === "passed");
-      if (stale.length > 0) {
-        evidence.push(`旧版本结果（目标已变更，需重做或重验，勿当作当前交付）：${stale.map((item) => `${item.id}「${truncate(item.summary, 30)}」v${item.goalRevision}`).join("；")}`);
-      }
-      if (toValidate.length > 0) {
-        evidence.push(`待验收结果（Worker 自检≠验收）：${toValidate.map((item) => `${item.id}「${truncate(item.summary, 30)}」${truncate(item.path, 60)}`).join("；")}`);
-      }
-      if (validated.length > 0) {
-        evidence.push(`已验收待交付：${validated.map((item) => `${item.id}「${truncate(item.summary, 30)}」${truncate(item.path, 60)}`).join("；")}`);
       }
       sections.push(...evidence);
 

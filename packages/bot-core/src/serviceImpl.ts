@@ -34,7 +34,7 @@ import type {
   UsageRange,
   UsageSourceFilter,
   UsageSummary,
-  WatchEvent, Matter, MatterCreateInput, MatterPatch, MatterEvent, MatterEventInput, MatterDeliverable, MatterDeliverableInput, MatterState,
+  WatchEvent, Matter, MatterCreateInput, MatterPatch, MatterEvent, MatterEventInput, MatterState,
 } from "@sbot/protocol";
 import type { Core } from "./core/types.ts";
 import { createCore } from "./core/core.ts";
@@ -401,9 +401,6 @@ export class BotCoreService implements SbotService, CoreHost, TaskHost {
   appendMatterEvent(botId: string, input: MatterEventInput): Promise<MatterEvent> { return this.core.appendMatterEvent(botId, input); }
   updateMatterEvent(botId: string, id: string, status: MatterEvent["handledStatus"]): Promise<MatterEvent> { return this.core.updateMatterEvent(botId, id, status); }
   enqueueSchedulerEvent(botId: string, input: Parameters<Core["enqueueSchedulerEvent"]>[1]): Promise<string> { return this.core.enqueueSchedulerEvent(botId, input); }
-  listDeliverables(botId: string, matterId?: string): MatterDeliverable[] { return this.core.listDeliverables(botId, matterId); }
-  addDeliverable(botId: string, matterId: string, input: MatterDeliverableInput): Promise<MatterDeliverable> { return this.core.addDeliverable(botId, matterId, input); }
-  updateDeliverable(botId: string, id: string, patch: Partial<Pick<MatterDeliverable, "path" | "summary" | "workerCheck" | "validationStatus" | "deliveryStatus">>): MatterDeliverable { return this.core.updateDeliverable(botId, id, patch); }
 
   subscribe(listener: (event: WatchEvent) => void): () => void {
     return this.core.subscribe(listener);

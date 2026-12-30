@@ -6,7 +6,7 @@
 
 以下为文档同步时已知的部分实现状态；未完成项保持未勾选，未做真实联调的项目不得视为验收通过。
 
-- 事项/事件/交付物已持久化到 Bot 目录 `matters.json`，service/API 与边界校验已提供，Web 有只读事项面板并每 3 秒刷新（隔离后端 + 真实模型下桌面/移动浏览器复核通过）；Bot 侧事项工具已接入，核心校验枚举和旧目标版本交付物；完整 Worker 关联、验收/交付与重启恢复工作流仍未完成。
+- 事项/事件已持久化到 Bot 目录 `matters.json`，service/API 与边界校验已提供，Web 有只读事项面板并每 3 秒刷新（隔离后端 + 真实模型下桌面/移动浏览器复核通过）；Bot 侧事项工具已接入，事项只有四状态（进行中/等你决定/已完成/已取消），不登记交付物，旧交付物字段只读保留、不再解析或展示；完整 Worker 关联与重启恢复工作流仍未完成。
 - 调度器已实现持久队列消费和默认有限批处理边界（300ms、8 条、12,000 字符，先到边界提交）；用户消息、启动检查/Routine 与 Worker 报告均接入队列，提交成功后才标为已处理。2026-12-24 隔离实测通过：一次输入只一条可见用户消息、重复 `requestId` 幂等、连续消息保序、崩溃后 `pending` 事件重启重放并产生真实回复、优雅重启消息 id 集合不变；Worker 优先级仍按状态与报告文本关键词分类，无运行断言。
 - Worker 报告已改为结构化短字段（`status`/`summary`/`issues`/`artifacts`/`workerSelfCheck`/`nextAction`）；真实模型实测完成报告以 `priority=acceptance` 入队并标 `handled`；分组汇总与完整验收/交付工作流仍未完成。
 - 提问超时已改为写入提醒并保留问题可回答，旧过期路径仅兼容读取；2026-12-24 隔离实测通过：真实模型 `ask_user` → 崩溃重启 → 超时提醒创建并 admission、问题保持可回答且可作答；2026-12-26 隔离浏览器走查通过（忙时与重启后迟答点击、不重复提醒、迟答关联原问题，39/39），见 `docs/运行验证记录.md`。
@@ -15,20 +15,20 @@
 ## 依赖
 
 - T2 依赖 T1 的持久事件与事项记录；T3 依赖 T2 的优先级与批处理边界。
-- T4 依赖 T1 的交付物、验收与交付状态；T6 依赖 T1 的待答问题持久记录。
+- T4 依赖 T1 的四状态事项与事件记录；T6 依赖 T1 的待答问题持久记录。
 - T7 可与 T2/T4 并行；T5 可在 T1 后并行，但需在 T8 前确定目录字段。
 - T8 依赖 T1~T7 接口定型；T9 依赖 T1~T8。
 - 共享工作区先定 `packages/protocol` 类型再并行实现，避免多个子代理改同一文件。
 
 ## 任务
 
-### T1 事项、事件与交付物持久化
+### T1 事项与事件持久化
 
-- [ ] 保存事项（id、title、goal、goalRevision、status、关联消息/Worker、待用户决定、交付物 id、时间）、事件（id、类型、来源、priority、关联事项、顺序、处理状态）和交付物（id、路径、摘要、Worker 自检、validationStatus、deliveryStatus、关联 goalRevision）。
-- [ ] 事项状态支持 `active`/`waiting_user`/`blocked`/`reviewing`/`ready_to_deliver`/`delivered`/`cancelled`；改目标递增 `goalRevision`，受影响 Worker 标记 `superseded` 不自动删除，旧版本成果不能直接用于新版本验收。
-- [ ] 区分 Worker 完成、Bot 验收、用户交付；重启后已验收未交付成果可找到且不重复交付。
+- [ ] 保存事项（id、title、goal、goalRevision、status、关联消息/Worker、待用户决定、时间）和事件（id、类型、来源、priority、关联事项、顺序、处理状态）；不登记交付物，旧交付物字段只读保留、不再解析或展示。
+- [ ] 事项状态支持 `active`/`waiting_user`/`delivered`/`cancelled`（读取旧数据时 `blocked`→`waiting_user`、`reviewing`/`ready_to_deliver`→`active`）；改目标递增 `goalRevision`，受影响 Worker 标记 `superseded` 不自动删除，旧版本成果不能直接用于新版本验收。
+- [ ] 区分 Worker 完成与事项完成；Bot 独立判断并更新事项状态，不登记验收/交付状态。
 - 依赖：无。
-- 证据：部分实现：`packages/bot-core/src/core/matters.ts`、`packages/protocol/src/index.ts`、`packages/backend/src/routes/bots.ts`、`packages/bot-core/src/botTools.ts`、`packages/web/src/features/panels/MattersPanel.tsx`；核心已校验枚举与旧目标版本交付物，Bot 事项工具已接入；只读事项面板已完成隔离后端 + 真实模型的桌面/移动浏览器复核（3 秒刷新，见运行验证记录 2026-12-24）；完整 Worker 关联、验收/交付工作流、调度器消费与重启恢复验证未完成。
+- 证据：部分实现：`packages/bot-core/src/core/matters.ts`、`packages/protocol/src/index.ts`、`packages/backend/src/routes/bots.ts`、`packages/bot-core/src/botTools.ts`、`packages/web/src/features/panels/MattersPanel.tsx`；核心已校验四状态枚举，Bot 事项工具已接入并移除交付物子命令，旧交付物只读保留；只读事项面板已完成隔离后端 + 真实模型的桌面/移动浏览器复核（3 秒刷新，见运行验证记录 2026-12-24）；完整 Worker 关联、调度器消费与重启恢复验证未完成。
 
 ### T2 事件队列、优先级与有限批处理
 
@@ -48,9 +48,9 @@
 ### T4 Worker 结构化交付与 Bot 验收
 
 - [ ] Worker 报告短摘要、状态（done/failed/blocked/partial）、问题/待决策项、产物路径与类型、Worker 自检信息和下一步建议；完整报告与长成果保存在 Markdown/文件，Bot 按需读取。
-- [ ] 不再把最后一条 assistant 文本全文灌入主会话；Bot 独立记录 `validationStatus` 与 `deliveryStatus`；Worker 完成不等于事项完成；失败、未交付、产物不可用保持可恢复；已验收未交付成果重启后可交付且不重复。
+- [ ] 不再把最后一条 assistant 文本全文灌入主会话；Worker 完成不等于事项完成，Bot 独立判断并更新四状态事项（不登记交付物与验收/交付状态）；失败、未交付或产物不可用保持可恢复。
 - 依赖：T1。
-- 证据：部分实现：`packages/runtime/src/worker-task.ts` 已改为结构化短报告并保留 idempotency/peer 语义；Bot 事项工具已接入；2026-12-24 隔离实测真实模型创建的 Worker 完成报告以 `type=worker_acceptance`、`priority=acceptance` 入队并标 `handled`；验收/交付工作流与重启后不重复交付未完成。
+- 证据：部分实现：`packages/runtime/src/worker-task.ts` 已改为结构化短报告并保留 idempotency/peer 语义；Bot 事项工具已接入；2026-12-24 隔离实测真实模型创建的 Worker 完成报告以 `type=worker_acceptance`、`priority=acceptance` 入队并标 `handled`；完整 Bot 工作流未完成。
 
 ### T5 模型目录与可用性刷新
 
@@ -71,15 +71,15 @@
 
 - [x] Bot 可自行维护长期记忆；上下文压缩不改写记忆，也不整理或展示记忆候选。
 - 已实现：子命令式 `memory` 工具（`list`/`read`/`write`/`delete`）复用现有记忆 API、路径校验与原子写入；提示词改为普通记忆由 Bot 直接用工具维护（规则/Skill/配置/继承仍交 Worker）。记忆候选功能（`CompactionTask.beforeCompact` 整理候选、`/api/bots/:id/compaction/candidates` 与面板候选区）已按用户决定移除；旧 `memory-candidates.json` 不读取、不删除。
-- [x] 记忆写入独立于压缩事务（由 Bot 调 `memory` 工具完成，原子写入避免覆盖用户同时修改）；压缩成功与记忆写入互不影响；事项、待答问题、Worker 执行与待交付结果不依赖摘要或记忆恢复。
-- 实现与判断（记忆部分）：长期记忆由 Bot 直接用 `memory` 工具写入（原子文件写入），不经过压缩链路；压缩后首个请求附状态快照（事项/待决定/待交付/未答问题/活跃 Worker）。
+- [x] 记忆写入独立于压缩事务（由 Bot 调 `memory` 工具完成，原子写入避免覆盖用户同时修改）；压缩成功与记忆写入互不影响；事项、待答问题与 Worker 执行不依赖摘要或记忆恢复。
+- 实现与判断（记忆部分）：长期记忆由 Bot 直接用 `memory` 工具写入（原子文件写入），不经过压缩链路；压缩后首个请求附状态快照（事项/待决定/未答问题/活跃 Worker）。
 - 依赖：T1（可与 T2/T4 并行）。
 - 证据：2026-12-25 隔离验证通过（mock OpenAI 兼容模型 + 新端口 7311 / 新数据目录）：压缩摘要生效、历史保留与恢复快照、压缩期间记忆文件不变；记忆候选功能随后已移除，移除后的隔离验证（旧候选不读取不删除、压缩不再生成候选、长期记忆读写与阈值不变）见 `docs/运行验证记录.md`。
 
 ### T8 前端与接口展示
 
-- [ ] 用户能区分消息已发送、处理中与已回复；提问等待提醒不使问题失效，界面保留回答入口；事项、待决定与待交付结果有可查看入口。
-- [ ] 不新增“正在输入”伪装；系统提醒不打扰用户；结构化交付物摘要、文件路径与状态可查看；兼容现有界面。
+- [ ] 用户能区分消息已发送、处理中与已回复；提问等待提醒不使问题失效，界面保留回答入口；事项与待决定有可查看入口。
+- [ ] 不新增“正在输入”伪装；系统提醒不打扰用户；事项面板只读展示标题/目标/状态/待决定，不展示交付物；兼容现有界面。
 - 依赖：T1~T7 接口定型。
 - 证据：部分实现：只读事项面板已接入 `GET /api/bots/:botId/matters`，每 3 秒刷新；2026-12-24 隔离后端 + 真实模型浏览器复核通过（1440×900 与 390×844，含消息唯一展示、设置七分区、事项面板自动刷新，截图见 `.tmp/worker-6306/verify/shots/`）；交互操作、超时后回答入口与已发送/处理中状态展示浏览器验收未完成。
 

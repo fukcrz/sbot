@@ -204,11 +204,13 @@ function workerCreate(host: CoreHost, botId: string): ToolRegistration {
   });
 }
 
-const MATTER_STATUSES = ["active", "waiting_user", "blocked", "reviewing", "ready_to_deliver", "delivered", "cancelled"] as const;
+const MATTER_STATUSES = ["active", "waiting_user", "delivered", "cancelled"] as const;
 const MATTER_PRIORITIES = ["user", "urgent", "acceptance", "worker", "routine"] as const;
 const MATTER_HANDLED_STATUSES = ["pending", "processing", "handled"] as const;
-const VALIDATION_STATUSES = ["pending", "passed", "rejected", "stale"] as const;
-const DELIVERY_STATUSES = ["pending", "delivered"] as const;
+const MATTER_REMOVED_ACTIONS: Record<string, string> = {
+  deliverable_add: "交付物登记已移除，不再记录交付物；请把成果路径/摘要写入事项目标或待决定，或直接在消息/文件中交付用户。",
+  deliverable_update: "交付物登记与更新已移除，不再记录交付物；请把成果路径/摘要写入事项目标或待决定，或直接在消息/文件中交付用户。",
+};
 
 const MATTER_EVENT_PAYLOAD_MARK = "|payload:";
 const MATTER_LIST_EVENT_LIMIT = 20;
@@ -254,7 +256,7 @@ function actionHelpText(domain: string, actions: Record<string, ActionSpec>, int
   return lines.join("\n");
 }
 
-async function runActionTool(domain: string, actions: Record<string, ActionSpec>, intro: string | undefined, rawArgs: ActionArgs): Promise<ToolResult> {
+async function runActionTool(domain: string, actions: Record<string, ActionSpec>, intro: string | undefined, rawArgs: ActionArgs, removed?: Record<string, string>): Promise<ToolResult> {
   const action = typeof rawArgs.action === "string" ? rawArgs.action.trim() : "";
   const names = [...Object.keys(actions), "help"];
   if (action === "") return usageFail(`${domain} 需要 action（子命令）。可选：${names.join(" / ")}`);
@@ -263,6 +265,8 @@ async function runActionTool(domain: string, actions: Record<string, ActionSpec>
     if (extra.length > 0) return usageFail(`${domain} help 不接受参数 ${extra.join("、")}。`, `${domain}({ action:"help" })`);
     return ok(actionHelpText(domain, actions, intro));
   }
+  const removedReason = removed?.[action];
+  if (removedReason) return usageFail(`${domain} 子命令 ${action} 已移除：${removedReason}`);
   const spec = actions[action];
   if (!spec) return usageFail(`${domain} 未知子命令：${action}。可选：${names.join(" / ")}`);
   const inapplicable = Object.keys(rawArgs).filter((key) => key !== "action" && rawArgs[key] !== undefined && !spec.allowed.includes(key));
@@ -293,7 +297,7 @@ function memoryTool(host: CoreHost, botId: string): ToolRegistration {
       allowed: [],
       usage: "memory({ action:\"list\" })",
       help: {
-        summary: "列出 Bot 的长期记忆 Markdown 文件及其内容；事项状态、待答问题、Worker 执行和交付状态不依赖记忆文件。",
+        summary: "列出 Bot 的长期记忆 Markdown 文件及其内容；事项状态、待答问题与 Worker 执行不依赖记忆文件。",
         params: "无",
         returns: "JSON 文件数组，每项含 name 与 content",
       },
@@ -347,7 +351,7 @@ function memoryTool(host: CoreHost, botId: string): ToolRegistration {
       run: (args) => host.deleteMemory(botId, args.name.trim()),
     },
   };
-  const intro = "name 是相对 memory/ 的 .md 路径。事项状态、待答问题、Worker 执行和交付状态不依赖记忆文件。";
+  const intro = "name 是相对 memory/ 的 .md 路径。事项状态、待答问题与 Worker 执行不依赖记忆文件。";
   return defineTool({
     name: "memory",
     description:
@@ -368,11 +372,11 @@ function matterTool(host: CoreHost, botId: string): ToolRegistration {
       allowed: ["includeClosed", "eventLimit"],
       usage: "matter({ action:\"list\", includeClosed?, eventLimit? })",
       help: {
-        summary: "列出事项、目标版本、状态、待决定项、交付物与事件。",
+        summary: "列出事项、目标版本、状态、待决定项与事件。",
         params:
           "includeClosed?: boolean（默认 false，只含未结事项，不含 delivered/cancelled；true 才含已结束事项与已处理事件）；eventLimit?: number（默认 20，0 为不含事件；只保留最近 N 条）",
         returns:
-          "JSON { matters, events, deliverables, nextSequence, omitted{closedMatters, closedMatterDeliverables, eventsByStatus, eventsByLimit, eventSourcePayload} }；事件 source 只留来源前缀、不输出 |payload: 后编码负载；被省略的数据仍在持久记录里",
+          "JSON { matters, events, nextSequence, omitted{closedMatters, eventsByStatus, eventsByLimit, eventSourcePayload} }；事件 source 只留来源前缀、不输出 |payload: 后编码负载；被省略的数据仍在持久记录里",
       },
       encode: "json",
       run: (args) => {
@@ -381,18 +385,14 @@ function matterTool(host: CoreHost, botId: string): ToolRegistration {
         const eventLimit = args.eventLimit === undefined ? MATTER_LIST_EVENT_LIMIT : Math.max(0, Math.floor(args.eventLimit));
         const isClosed = (status: string) => status === "delivered" || status === "cancelled";
         const matters = includeClosed ? state.matters : state.matters.filter((item) => !isClosed(item.status));
-        const deliverableIds = new Set(matters.flatMap((item) => item.deliverableRefs));
-        const deliverables = state.deliverables.filter((item) => deliverableIds.has(item.id));
         const scopedEvents = includeClosed ? state.events : state.events.filter((item) => item.handledStatus !== "handled");
         const keptEvents = eventLimit === 0 ? [] : scopedEvents.slice(-eventLimit);
         return {
           matters,
           events: keptEvents.map((item) => ({ ...item, source: readableEventSource(item.source) })),
-          deliverables,
           nextSequence: state.nextSequence,
           omitted: {
             closedMatters: state.matters.length - matters.length,
-            closedMatterDeliverables: state.deliverables.length - deliverables.length,
             eventsByStatus: state.events.length - scopedEvents.length,
             eventsByLimit: scopedEvents.length - keptEvents.length,
             eventSourcePayload: "事件 source 的 payload 编码负载已省略（存储未改动）",
@@ -420,9 +420,9 @@ function matterTool(host: CoreHost, botId: string): ToolRegistration {
       help: {
         summary: "更新事项标题、目标、状态或待决定项；修改 goal 会产生新的目标版本。",
         params:
-          "matterId: string（必填）；title?: string；goal?: string；status?: active|waiting_user|blocked|reviewing|ready_to_deliver|delivered|cancelled；pendingDecision?: string（传空串清空）",
+          "matterId: string（必填）；title?: string；goal?: string；status?: active|waiting_user|delivered|cancelled（进行中/等你决定/已完成/已取消）；pendingDecision?: string（传空串清空）",
         returns:
-          "JSON 更新后的事项。交付给用户或确认取消/被取代时才改为 delivered/cancelled；尚待验收、待交付或等用户决定的不要误改为关闭态",
+          "JSON 更新后的事项。交付给用户或确认取消/被取代时才改为 delivered/cancelled；等用户决定的事项保持 waiting_user，不要误改为关闭态",
       },
       encode: "json",
       run: (args) => host.updateMatter(botId, args.matterId, {
@@ -461,50 +461,14 @@ function matterTool(host: CoreHost, botId: string): ToolRegistration {
       encode: "json",
       run: (args) => host.updateMatterEvent(botId, args.eventId, args.status),
     },
-    deliverable_add: {
-      allowed: ["matterId", "path", "summary", "workerCheck"],
-      required: ["matterId", "path", "summary"],
-      usage: "matter({ action:\"deliverable_add\", matterId, path, summary, workerCheck? })",
-      help: {
-        summary: "记录 Worker 产物和 Worker 自检；这不会自动通过 Bot 验收或交付。",
-        params: "matterId: string（必填）；path: string（必填）；summary: string（必填）；workerCheck?: string",
-        returns: "JSON 交付物对象",
-      },
-      encode: "json",
-      run: (args) => host.addDeliverable(botId, args.matterId, {
-        path: args.path, summary: args.summary, ...(args.workerCheck !== undefined ? { workerCheck: args.workerCheck } : {}),
-      }),
-    },
-    deliverable_update: {
-      allowed: ["deliverableId", "path", "summary", "workerCheck", "validationStatus", "deliveryStatus"],
-      required: ["deliverableId"],
-      enums: [
-        { key: "validationStatus", label: "验收状态", values: VALIDATION_STATUSES },
-        { key: "deliveryStatus", label: "交付状态", values: DELIVERY_STATUSES },
-      ],
-      usage: "matter({ action:\"deliverable_update\", deliverableId, path?, summary?, workerCheck?, validationStatus?, deliveryStatus? })",
-      help: {
-        summary: "独立更新交付物的摘要、自检、Bot 验收状态或用户交付状态。",
-        params:
-          "deliverableId: string（必填）；path?/summary?/workerCheck?: string；validationStatus?: pending|passed|rejected|stale；deliveryStatus?: pending|delivered",
-        returns: "JSON 交付物对象",
-      },
-      encode: "json",
-      run: (args) => host.updateDeliverable(botId, args.deliverableId, {
-        ...(args.path !== undefined ? { path: args.path } : {}), ...(args.summary !== undefined ? { summary: args.summary } : {}),
-        ...(args.workerCheck !== undefined ? { workerCheck: args.workerCheck } : {}),
-        ...(args.validationStatus !== undefined ? { validationStatus: args.validationStatus } : {}),
-        ...(args.deliveryStatus !== undefined ? { deliveryStatus: args.deliveryStatus } : {}),
-      }),
-    },
   };
-  const intro = "只建用户明确交办的事项；修改 goal 会产生新的目标版本；status 枚举见 update。";
+  const intro = "交付物登记已移除（deliverable_add / deliverable_update 不再可用），旧交付物仅保留在数据文件中，不再展示。只建用户明确交办的事项；修改 goal 会产生新的目标版本；status 枚举见 update（active 进行中 / waiting_user 等你决定 / delivered 已完成 / cancelled 已取消）。";
   return defineTool({
     name: "matter",
     description:
-      "事项工具（子命令）：action 必填，取 list / create / update / event_append / event_handle / deliverable_add / deliverable_update / help。常用：list 查未结事项（可传 includeClosed、eventLimit）；create 需 title、goal；update 需 matterId（仅交付/取消或被取代时改 delivered/cancelled）。完整参数、枚举与返回用 action:\"help\" 查看；参数错误会附用法。",
+      "事项工具（子命令）：action 必填，取 list / create / update / event_append / event_handle / help。常用：list 查未结事项（可传 includeClosed、eventLimit）；create 需 title、goal；update 需 matterId（仅完成/取消或被取代时改 delivered/cancelled）。交付物登记已移除，旧交付物只保留不再展示。完整参数、枚举与返回用 action:\"help\" 查看；参数错误会附用法。",
     parameters: obj({
-      action: opt(str({ description: "子命令：list / create / update / event_append / event_handle / deliverable_add / deliverable_update / help（必填）" })),
+      action: opt(str({ description: "子命令：list / create / update / event_append / event_handle / help（必填）" })),
       includeClosed: opt(bool()),
       eventLimit: opt(num()),
       matterId: opt(str()),
@@ -516,6 +480,7 @@ function matterTool(host: CoreHost, botId: string): ToolRegistration {
       source: opt(str()),
       priority: opt(str()),
       eventId: opt(str()),
+      // 已移除的交付物子命令旧字段保留为可选 schema，便于旧调用进入执行层拿到迁移提示；不在 help/action 白名单中
       deliverableId: opt(str()),
       path: opt(str()),
       summary: opt(str()),
@@ -523,7 +488,7 @@ function matterTool(host: CoreHost, botId: string): ToolRegistration {
       validationStatus: opt(str()),
       deliveryStatus: opt(str()),
     }),
-    execute: async (args) => runActionTool("matter", actions, intro, args as ActionArgs),
+    execute: async (args) => runActionTool("matter", actions, intro, args as ActionArgs, MATTER_REMOVED_ACTIONS),
   });
 }
 

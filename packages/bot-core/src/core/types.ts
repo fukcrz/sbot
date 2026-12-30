@@ -36,7 +36,7 @@ import type {
   UsageSourceFilter,
   UsageSummary,
   WatchEvent,
-  Matter, MatterCreateInput, MatterPatch, MatterEvent, MatterEventInput, MatterDeliverable, MatterDeliverableInput, MatterState,
+  Matter, MatterCreateInput, MatterPatch, MatterEvent, MatterEventInput, MatterState,
 } from "@sbot/protocol";
 import type { StoredBot, StoredProvider, StoredRoutine } from "../botData.ts";
 import type { BotArchive } from "./archive.ts";
@@ -98,9 +98,6 @@ export interface Core {
   updateMatterEvent(botId: string, id: string, handledStatus: MatterEvent["handledStatus"]): Promise<MatterEvent>;
   replayPendingSchedulerEvents(botId: string): Promise<void>;
   enqueueSchedulerEvent(botId: string, input: { requestId: string; type: string; source: string; priority: import("../tasks.ts").SchedulerPriority; payload: SchedulerPayload }): Promise<string>;
-  listDeliverables(botId: string, matterId?: string): MatterDeliverable[];
-  addDeliverable(botId: string, matterId: string, input: MatterDeliverableInput): Promise<MatterDeliverable>;
-  updateDeliverable(botId: string, id: string, patch: Partial<Pick<MatterDeliverable, "path" | "summary" | "workerCheck" | "validationStatus" | "deliveryStatus">>): MatterDeliverable;
   runtimeOf(botId: string): BotRuntime;
   emitBotUpdated(botId: string): void;
   emitDefinition(botId: string, scope: DefinitionScope): void;

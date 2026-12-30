@@ -35,7 +35,7 @@ import type {
   UsageRange,
   UsageSourceFilter,
   UsageSummary,
-  WatchEvent, Matter, MatterCreateInput, MatterPatch, MatterEvent, MatterEventInput, MatterDeliverable, MatterDeliverableInput, MatterState,
+  WatchEvent, Matter, MatterCreateInput, MatterPatch, MatterEvent, MatterEventInput, MatterState,
 } from "@sbot/protocol";
 import type { SchedulableModelView } from "./host.ts";
 
@@ -206,9 +206,6 @@ export interface SbotService {
   listMatterEvents(botId: string, matterId?: string): MatterEvent[];
   appendMatterEvent(botId: string, input: MatterEventInput): Promise<MatterEvent>;
   updateMatterEvent(botId: string, id: string, handledStatus: MatterEvent["handledStatus"]): Promise<MatterEvent>;
-  listDeliverables(botId: string, matterId?: string): MatterDeliverable[];
-  addDeliverable(botId: string, matterId: string, input: MatterDeliverableInput): Promise<MatterDeliverable>;
-  updateDeliverable(botId: string, id: string, patch: Partial<Pick<MatterDeliverable, "path" | "summary" | "workerCheck" | "validationStatus" | "deliveryStatus">>): MatterDeliverable;
 
   // ---- watch 事件流 ----
   subscribe(listener: (event: WatchEvent) => void): () => void;
