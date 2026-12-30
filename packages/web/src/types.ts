@@ -283,15 +283,19 @@ export interface DesktopNotification {
 }
 
 export interface DesktopUpdateState {
-  state: "idle" | "downloading" | "ready" | "error";
+  state: "idle" | "downloading" | "ready" | "error" | "manual";
   progress: number;
   version: string;
   notes: string;
+  reason?: string;
 }
 
 export interface DesktopUpdateConfig {
   autoInstallIdle: boolean;
   canAutoInstall: boolean;
+  updaterMode?: "disabled" | "auto" | "manual";
+  reason?: string;
+  message?: string;
 }
 
 export interface DesktopUpdateCommandResult {

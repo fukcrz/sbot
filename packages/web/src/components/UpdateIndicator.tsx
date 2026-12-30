@@ -17,7 +17,8 @@ export function UpdateIndicator() {
     };
   }, [bridge]);
 
-  if (!update || update.state === "idle") return null;
+  // manual：非 Windows 未签名/手动更新平台只走设置页说明与手动下载，不显示更新入口
+  if (!update || update.state === "idle" || update.state === "manual") return null;
   const version = update.version ? ` ${update.version}` : "";
   const progress = Math.min(100, Math.max(0, update.progress));
   const label =

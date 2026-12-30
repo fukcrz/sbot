@@ -55,11 +55,15 @@
 
 ## 快速开始
 
-### 安装 Windows 客户端
+### 安装桌面客户端
 
-从 [GitHub Releases](https://github.com/fukcrz/sbot/releases/latest) 的 **Assets** 下载 `Sbot-Setup-<版本号>.exe`，按向导安装。支持 Windows x64，无需另装 Node.js。
+从 [GitHub Releases](https://github.com/fukcrz/sbot/releases/latest) 的 **Assets** 按平台下载，均无需另装 Node.js：
 
-安装版会自动检查更新并在后台下载。点击左下角的更新入口可查看更新说明，下载完成后选择「更新并重启」。也可以在「设置 → 常规」开启「空闲时自动安装更新」（默认关闭），由客户端在没有进行中任务时自行安装重启；或在聊天输入框发送 `/update-restart` 立即更新并重启。
+- **Windows x64**：`Sbot-Setup-<版本号>.exe`，按向导安装；支持应用内自动更新（后台下载，左下角更新入口，或「设置 → 常规 → 空闲时自动安装更新」，或聊天输入框发送 `/update-restart`）。
+- **macOS（Apple 芯片 / Intel）**：`Sbot-<版本号>-arm64.dmg` / `Sbot-<版本号>-x64.dmg`。首发版本**未签名/未公证**，首次打开需按 Release 说明到「系统设置 → 隐私与安全性 → 仍要打开」（或执行 `xattr -dr com.apple.quarantine /Applications/Sbot.app`）；不支持应用内自动更新，请手动下载新版本。
+- **Linux x64 / arm64**：`Sbot-<版本号>-x64.AppImage`、`Sbot-<版本号>-amd64.deb`、`Sbot-<版本号>-x86_64.rpm`（arm64 对应文件同理）。AppImage `chmod +x` 后直接运行；deb/rpm 用系统包管理器安装。不支持应用内自动更新，请手动下载新版本。
+
+数据目录：Windows `%APPDATA%\Sbot\sbot-data`，macOS `~/Library/Application Support/Sbot/sbot-data`，Linux `~/.config/Sbot/sbot-data`。
 
 ### 创建第一个 Bot
 

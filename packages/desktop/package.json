@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.1.25",
   "productName": "Sbot",
-  "description": "Sbot Windows 客户端（Electron 壳）",
+  "description": "Sbot 桌面客户端（Electron 壳，支持 Windows / macOS / Linux）",
   "author": "fukcrz",
   "type": "module",
   "main": "dist/main.mjs",
@@ -47,6 +47,10 @@
       {
         "from": "../web/dist",
         "to": "web"
+      },
+      {
+        "from": "build/tray.png",
+        "to": "tray.png"
       }
     ],
     "win": {
@@ -72,6 +76,52 @@
       "provider": "github",
       "owner": "fukcrz",
       "repo": "sbot"
+    },
+    "mac": {
+      "target": [
+        "dmg",
+        "zip"
+      ],
+      "icon": "icon.icns",
+      "category": "public.app-category.productivity",
+      "identity": null,
+      "hardenedRuntime": false,
+      "artifactName": "Sbot-${version}-${arch}.${ext}"
+    },
+    "linux": {
+      "target": [
+        "AppImage",
+        "deb",
+        "rpm"
+      ],
+      "icon": "icons",
+      "category": "Utility",
+      "executableName": "sbot",
+      "maintainer": "fukcrz <fukcrz@users.noreply.github.com>",
+      "vendor": "fukcrz",
+      "synopsis": "Sbot 桌面客户端",
+      "description": "Sbot 桌面客户端：本地 Bot 运行时与 Web UI 的 Electron 壳，支持 AppImage / deb / rpm。",
+      "artifactName": "Sbot-${version}-${arch}.${ext}",
+      "desktop": {
+        "entry": {
+          "Name": "Sbot",
+          "Comment": "Sbot 桌面客户端",
+          "StartupWMClass": "Sbot"
+        }
+      }
+    },
+    "deb": {
+      "packageName": "sbot",
+      "artifactName": "Sbot-${version}-${arch}.${ext}"
+    },
+    "rpm": {
+      "packageName": "sbot",
+      "artifactName": "Sbot-${version}-${arch}.${ext}"
     }
+  },
+  "homepage": "https://github.com/fukcrz/sbot",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/fukcrz/sbot.git"
   }
 }

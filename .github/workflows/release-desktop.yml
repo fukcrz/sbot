@@ -37,14 +37,180 @@ jobs:
       - run: npm run build
       - name: Build installer
         run: npm run desktop:build
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist-windows
+          if-no-files-found: error
+          path: |
+            dist/desktop/Sbot-Setup-*.exe
+            dist/desktop/Sbot-Setup-*.exe.blockmap
+            dist/desktop/latest.yml
+
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --include=dev
+      - name: Check tag version
+        shell: bash
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          pkg="$(node -p "require('./packages/desktop/package.json').version")"
+          if [ "$tag" != "$pkg" ]; then
+            echo "tag $GITHUB_REF_NAME does not match desktop version $pkg"
+            exit 1
+          fi
+      - name: Install Linux packaging and smoke dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y rpm xz-utils xvfb libgtk-3-0 libnss3 libasound2t64 libgbm1 libnotify4 libxtst6 libxss1 libatspi2.0-0 libsecret-1-0
+      - run: npm run typecheck
+      - run: npm run build
+      - name: Build packages
+        run: npm run desktop:build:linux
+      - name: Inspect package artifacts
+        run: |
+          set -euo pipefail
+          ls -la dist/desktop
+          for deb in dist/desktop/Sbot-*-amd64.deb; do
+            dpkg-deb -I "$deb"
+            dpkg-deb -c "$deb" | grep -E 'opt/Sbot/(sbot$|resources/(backend\.mjs|web/index\.html|knowledge|tray\.png|tray\.ico|package-type))' 
+          done
+          for rpm in dist/desktop/Sbot-*-x86_64.rpm; do
+            rpm -qip "$rpm"
+            rpm -qlp "$rpm" | grep -E '/opt/Sbot/(sbot$|resources/(backend\.mjs|web/index\.html|knowledge|tray\.png|tray\.ico|package-type))'
+          done
+          test -f dist/desktop/latest-linux.yml
+          ls -la dist/desktop/Sbot-*.AppImage
+      - name: Smoke test AppImage (x64)
+        run: |
+          set -euo pipefail
+          appimage="$(realpath "$(ls dist/desktop/Sbot-*-x64.AppImage | head -n 1)")"
+          rm -rf .tmp/appimage-smoke && mkdir -p .tmp/appimage-smoke
+          (cd .tmp/appimage-smoke && "$appimage" --appimage-extract >/dev/null)
+          ls -la .tmp/appimage-smoke/squashfs-root/resources
+          xvfb-run -a node scripts/desktop-smoke.mjs --exe .tmp/appimage-smoke/squashfs-root/sbot --platform linux --timeout 90000
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist-linux
+          if-no-files-found: error
+          path: |
+            dist/desktop/Sbot-*.AppImage
+            dist/desktop/Sbot-*.deb
+            dist/desktop/Sbot-*.rpm
+            dist/desktop/latest-linux*.yml
+
+  mac:
+    runs-on: macos-latest
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: "false"
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --include=dev
+      - name: Check tag version
+        shell: bash
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          pkg="$(node -p "require('./packages/desktop/package.json').version")"
+          if [ "$tag" != "$pkg" ]; then
+            echo "tag $GITHUB_REF_NAME does not match desktop version $pkg"
+            exit 1
+          fi
+      - run: npm run typecheck
+      - run: npm run build
+      - name: Build packages
+        run: npm run desktop:build:mac
+      - name: Inspect package artifacts
+        run: |
+          set -euo pipefail
+          ls -la dist/desktop
+          test -f dist/desktop/latest-mac.yml
+          host_arch="$(node -p 'process.arch')"
+          zipfile="$(ls dist/desktop/Sbot-*-${host_arch}.zip | head -n 1)"
+          rm -rf .tmp/mac-smoke && mkdir -p .tmp/mac-smoke
+          ditto -x -k "$zipfile" .tmp/mac-smoke
+          app="$(find .tmp/mac-smoke -maxdepth 2 -name 'Sbot.app' | head -n 1)"
+          ls -la "$app/Contents/Resources"
+          test -f "$app/Contents/Resources/backend.mjs"
+          test -f "$app/Contents/Resources/web/index.html"
+          test -f "$app/Contents/Resources/tray.png"
+          test -f "$app/Contents/Resources/tray.ico"
+          test -f "$app/Contents/Resources/knowledge"
+          /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$app/Contents/Info.plist"
+          codesign -dv --verbose=4 "$app" 2>&1 | head -n 5 || true
+          dmg="$(ls dist/desktop/Sbot-*-${host_arch}.dmg | head -n 1)"
+          hdiutil attach -nobrowse -readonly "$dmg"
+          test -d "/Volumes/Sbot/Sbot.app"
+          hdiutil detach "/Volumes/Sbot"
+      - name: Smoke test macOS app (host arch, unsigned)
+        run: |
+          set -euo pipefail
+          host_arch="$(node -p 'process.arch')"
+          zipfile="$(ls dist/desktop/Sbot-*-${host_arch}.zip | head -n 1)"
+          rm -rf .tmp/mac-smoke && mkdir -p .tmp/mac-smoke
+          ditto -x -k "$zipfile" .tmp/mac-smoke
+          app="$(find .tmp/mac-smoke -maxdepth 2 -name 'Sbot.app' | head -n 1)"
+          xattr -dr com.apple.quarantine "$app" || true
+          node scripts/desktop-smoke.mjs --exe "$app/Contents/MacOS/Sbot" --platform darwin --timeout 90000
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist-mac
+          if-no-files-found: error
+          path: |
+            dist/desktop/Sbot-*.dmg
+            dist/desktop/Sbot-*.zip
+            dist/desktop/latest-mac.yml
+
+  publish:
+    needs: [windows, linux, mac]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: dist-*
+          merge-multiple: true
+          path: dist/desktop
       - name: Write release notes
-        run: node scripts/release-notes.mjs --out release-notes.txt
+        run: |
+          set -euo pipefail
+          ls -la dist/desktop
+          node scripts/release-notes.mjs --out release-notes.txt
+          if [ -s release-notes.txt ]; then printf '\n\n' >> release-notes.txt; fi
+          cat scripts/release-platform-notes.md >> release-notes.txt
       - name: Upload release assets
         uses: softprops/action-gh-release@v2
         with:
           body_path: release-notes.txt
+          fail_on_unmatched_files: true
           files: |
             dist/desktop/Sbot-Setup-*.exe
+            dist/desktop/Sbot-Setup-*.exe.blockmap
             dist/desktop/latest.yml
-            dist/desktop/*.blockmap
-          fail_on_unmatched_files: true
+            dist/desktop/Sbot-*.dmg
+            dist/desktop/Sbot-*.zip
+            dist/desktop/latest-mac.yml
+            dist/desktop/Sbot-*.AppImage
+            dist/desktop/Sbot-*.deb
+            dist/desktop/Sbot-*.rpm
+            dist/desktop/latest-linux*.yml

@@ -1,6 +1,6 @@
 # Sbot 桌面客户端
 
-Windows Electron 客户端：启动本地后端并把 Web UI 作为窗口加载，提供自绘窗口标题栏、同机文件路径桥（`window.sbotDesktop.getPathForFile`）与自动更新。
+Electron 客户端（Windows / macOS / Linux）：启动本地后端并把 Web UI 作为窗口加载，提供窗口标题栏适配、同机文件路径桥（`window.sbotDesktop.getPathForFile`）与更新入口（仅 Windows 支持应用内自动更新，macOS/Linux 首发版手动下载）。
 
 ## 运行
 
@@ -20,18 +20,21 @@ npm run desktop
 npm run desktop:build
 ```
 
-- 安装包为 NSIS 向导式安装，默认安装到 `%LOCALAPPDATA%\Programs\Sbot`（per-user，免管理员）；加 `/S` 可静默安装。
-- 产物在 `dist/desktop/`：`Sbot-Setup-<version>.exe`、`latest.yml`、`*.blockmap`。
+- Windows：`npm run desktop:build`，NSIS 向导式安装，默认安装到 `%LOCALAPPDATA%\Programs\Sbot`（per-user，免管理员）；加 `/S` 可静默安装；产物 `Sbot-Setup-<version>.exe`、`latest.yml`、`*.blockmap`。
+- macOS（x64 + arm64，不签名/不公证）：`npm run desktop:build:mac`，产物 `Sbot-<version>-<arch>.dmg`、`Sbot-<version>-<arch>.zip`、`latest-mac.yml`。
+- Linux（x64 + arm64，AppImage/deb/rpm）：`npm run desktop:build:linux`，产物 `Sbot-<version>-<arch>.AppImage` / `Sbot-<version>-amd64.deb` / `Sbot-<version>-x86_64.rpm`（arm64 同名对应）、`latest-linux*.yml`；构建需系统有 `rpmbuild`（rpm 包）与 `xz`。
+- 隔离启动冒烟：`node scripts/desktop-smoke.mjs --exe <产物可执行文件> --platform linux|darwin|win32`（临时数据目录与独立端口，校验 `desktop.log` 关键事件与端口释放）。
 - 先由 `packages/desktop/scripts/prepare.mjs` 用 esbuild 把 `main.js` 打成 `dist/main.mjs`、把 `packages/backend` 打成单文件 ESM `dist/backend.mjs`；`packages/web/dist` 一起作为 `extraResources` 随包分发。
 - 打包态以 Electron 自带 Node（`ELECTRON_RUN_AS_NODE=1`）启动 `resources/backend.mjs`，传入 `SBOT_STATIC_DIR=resources/web`、`SBOT_VERSION=app.getVersion()` 和数据目录 `userData/sbot-data`。
-- 安装包目标为 Windows x64 NSIS，oneClick、per-user、免管理员；未配置代码签名证书。
+- 安装包目标：Windows x64 NSIS（oneClick、per-user、免管理员）；macOS dmg/zip 与 Linux AppImage/deb/rpm 均未签名；未配置代码签名证书。
 
 ## 托盘与后台运行
 
-- 启动后创建系统托盘图标（源码态用 `build/icon.ico`，打包态用 `resources/tray.ico`）；左键单击切换主窗口显示/隐藏。
-- 关闭主窗口（`close` 事件）改为隐藏窗口并写 `window.hide_to_tray` 日志，首次隐藏弹出气泡提示；进程与本地后端继续运行。
+- 启动后创建系统托盘图标（Windows 用 `tray.ico`，macOS/Linux 用 `tray.png`，源码态对应 `build/` 下同名文件）；Windows 左键单击切换主窗口显示/隐藏，macOS/Linux 以托盘菜单为主。无托盘环境（如无 AppIndicator 的 Linux 桌面）不阻塞启动，关闭窗口即退出。
+- 关闭主窗口（`close` 事件）改为隐藏窗口并写 `window.hide_to_tray` 日志，Windows 首次隐藏弹出气泡提示；进程与本地后端继续运行。
 - 托盘右键菜单：显示主窗口 / 重启本地后端 / 退出；只有“退出”走 `app.quit()` 并结束本地后端子进程。
-- 再次启动客户端触发 `second-instance` 时显示并聚焦已有主窗口。
+- 再次启动客户端触发 `second-instance` 时显示并聚焦已有主窗口；macOS 点击 Dock 图标也会恢复主窗口。
+- 平台差异纯策略在 `platform-support.js`：Windows 用自绘标题栏、自动更新、空闲关机、开机启动；macOS 用原生标题栏 + 最小应用菜单（Cmd+C/V/Q）、无自动更新（未签名）、无空闲关机；Linux 用原生标题栏、无自动更新、无空闲关机、无开机启动；托盘图标与通知图标按平台选择。
 
 ## 文件
 
@@ -47,7 +50,7 @@ npm run desktop:build
 
 ## 自动更新
 
-- 仅打包态启用（`app.isPackaged`）；启动后 3 秒静默 `checkForUpdates()`，之后每 10 分钟检查（只在 `downloading` 时跳过，就绪时仍检查；发现与就绪版本不同的更高版本会重新下载）。`autoDownload = false`、`autoInstallOnAppQuit = false` 关闭库内置自动下载与退出时自动安装；发现可用版本后主进程在 `update-available` 仍主动 `downloadUpdate()` 后台下载（同一目标版本已在下载/就绪时跳过重复，与设置是否开启无关），但不会自动安装。安装只由「空闲自动安装」（设置中默认关，`desktop-update.json` 的 `autoInstallIdle`）或本机明确指令触发。
+- 仅 Windows 打包态启用（`app.isPackaged && process.platform === "win32"`）；macOS 未签名版与 Linux 首发版不启动更新器，更新入口只保留「下载最新版本」，设置页显示手动更新说明；`SBOT_DESKTOP_TEST=1` 自检/冒烟模式也跳过更新检查。Windows 启动后 3 秒静默 `checkForUpdates()`，之后每 10 分钟检查（只在 `downloading` 时跳过，就绪时仍检查；发现与就绪版本不同的更高版本会重新下载）。`autoDownload = false`、`autoInstallOnAppQuit = false` 关闭库内置自动下载与退出时自动安装；发现可用版本后主进程在 `update-available` 仍主动 `downloadUpdate()` 后台下载（同一目标版本已在下载/就绪时跳过重复，与设置是否开启无关），但不会自动安装。安装只由「空闲自动安装」（设置中默认关，`desktop-update.json` 的 `autoInstallIdle`）或本机明确指令触发。
 - 更新状态通过 `update:status` IPC 推给主窗口：左下角「设置」上方显示更新入口（下载中 `正在更新 0.1.x` + 百分比 + 进度条、已就绪 `更新已就绪 0.1.x`、失败 `更新失败`），点击经 `update:show-window` 打开更新窗口；更新窗口仍展示更新说明与三态版式。
 - 空闲自动安装：每 5 秒采样，后端经私有 token 通道 `GET /__desktop/update/idle` 报告各 Bot 根会话/运行中 Worker/压缩/待执行调度为空闲（归档 Bot 不计），渲染层 `update:draft-state-query` / `update:draft-state-reply` 回报无未发草稿/附件/引用/发送中；连续 60 秒空闲后复核再 `quitAndInstall(true, true)`。
 - 立即更新指令：本机客户端本机服务会话输入整条 `/update-restart`（或「更新并重启」「立即更新重启」「请帮我更新重启」等固定短句，整条精确匹配、无附件/目录/引用），不发送为聊天消息。主进程校验可信主窗口 sender、主 frame、渲染层 `nativeEvent.isTrusted`（`payload.trusted`）、窗口聚焦、`powerMonitor.getSystemIdleTime() <= 5`、`payload.local`、白名单命令，任一不满足即拒绝并提示；通过后不等空闲、不看草稿，就绪则立即安装，否则置 `immediateUpdateIntent`，下载完成后自动安装；无更新时提示「当前已是最新版本，未重启」。远程聊天/模型文本不会进入该路径。

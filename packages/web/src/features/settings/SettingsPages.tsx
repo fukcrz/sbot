@@ -189,6 +189,7 @@ export function GeneralPage() {
                 type="checkbox"
                 name="idleShutdown"
                 checked={powerConfig.enabled}
+                disabled={powerConfig.supported === false}
                 onChange={(e) => togglePower(e.target.checked)}
               />
             </label>
@@ -208,6 +209,7 @@ export function GeneralPage() {
                   type="time"
                   aria-label="开始时间"
                   value={powerConfig.start}
+                  disabled={powerConfig.supported === false}
                   onChange={(e) => changePowerTime("start", e.target.value)}
                 />
                 <span>–</span>
@@ -215,6 +217,7 @@ export function GeneralPage() {
                   type="time"
                   aria-label="结束时间"
                   value={powerConfig.end}
+                  disabled={powerConfig.supported === false}
                   onChange={(e) => changePowerTime("end", e.target.value)}
                 />
               </div>
@@ -227,6 +230,7 @@ export function GeneralPage() {
                   min={1}
                   max={1440}
                   value={powerConfig.idleMinutes}
+                  disabled={powerConfig.supported === false}
                   onChange={(e) => changePowerIdle(e.target.value)}
                 />
                 <span>分钟</span>
@@ -257,7 +261,21 @@ export function GeneralPage() {
               </>
             ) : (
               <SettingRow label="空闲时自动安装更新">
-                <span className="muted">仅安装版支持</span>
+                <span className="muted">
+                  {updateConfig.message || "仅安装版支持"}
+                </span>
+              </SettingRow>
+            )}
+            {updateConfig.canAutoInstall ? null : (
+              <SettingRow label="手动更新">
+                <a
+                  className="aboutLink"
+                  href="https://github.com/fukcrz/sbot/releases/latest"
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  下载最新版本
+                </a>
               </SettingRow>
             )}
           </SettingGroup>

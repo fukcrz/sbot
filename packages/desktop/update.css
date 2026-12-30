@@ -342,3 +342,10 @@ body {
 .update[data-state="error"] .title {
   color: var(--ink);
 }
+
+.update[data-state="manual"] .bar,
+.update[data-state="manual"] .pct,
+.update[data-state="manual"] .version,
+.update[data-state="manual"] .action {
+  display: none;
+}

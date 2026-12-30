@@ -15,7 +15,9 @@
     "release:prepare": "node scripts/release.mjs",
     "release:notes": "node scripts/release-notes.mjs",
     "typecheck": "npm run typecheck --workspaces --if-present",
-    "build": "npm run build --workspaces --if-present"
+    "build": "npm run build --workspaces --if-present",
+    "desktop:build:mac": "npm run desktop:prepare && electron-builder --projectDir packages/desktop --mac dmg zip --x64 --arm64 --publish never",
+    "desktop:build:linux": "npm run desktop:prepare && electron-builder --projectDir packages/desktop --linux AppImage deb rpm --x64 --arm64 --publish never"
   },
   "dependencies": {
     "@earendil-works/pi-ai": "1.10.0",

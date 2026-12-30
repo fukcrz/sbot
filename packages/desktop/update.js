@@ -136,6 +136,11 @@ window.updateView = ({ state = "downloading", progress = 0, version = "", notes 
     fill.style.width = "100%";
     el(".version").textContent = version ? `Sbot ${version}` : "";
     el(".action").textContent = "更新并重启";
+  } else if (state === "manual") {
+    el(".title").textContent = "请手动下载更新";
+    fill.style.width = "0%";
+    el(".pct").textContent = "";
+    el(".version").textContent = "";
   } else {
     el(".title").textContent = "更新失败";
     el(".action").textContent = "重试下载";

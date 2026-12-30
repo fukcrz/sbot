@@ -28,6 +28,16 @@ import {
   validatePowerConfig,
 } from "./power-policy.js";
 import { performShutdownAction } from "./power-action.js";
+import {
+  applicationMenuModeFor,
+  loginItemSupportedFor,
+  powerSupportedFor,
+  titleBarStyleFor,
+  trayClickTogglesWindowFor,
+  trayIconDevPathFor,
+  trayIconResourceFor,
+  updaterPolicyFor,
+} from "./platform-support.js";
 
 const { autoUpdater } = electronUpdater;
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -135,7 +145,6 @@ let downloadPrefs = { path: "下载", ask: true };
 let windowPrefs = { launch: false, minimize: true };
 let loginItemApplied = null;
 const LOGIN_FLAG = "--sbot-login";
-const LOGIN_ITEM_PLATFORMS = ["win32", "darwin"];
 
 function logDesktop(msg, extra = {}) {
   const entry = { ts: new Date().toISOString(), scope: "desktop", msg, ...extra };
@@ -260,6 +269,8 @@ function loadPowerConfig() {
   } catch {
     powerConfig = { ...POWER_DEFAULT_CONFIG };
   }
+  // 非 Windows 平台空闲关机明确降级：即使旧配置里 enabled=true 也不武装
+  if (!powerSupportedFor(process.platform)) powerConfig = { ...POWER_DEFAULT_CONFIG };
   logDesktop("power.config_loaded", {
     enabled: powerConfig.enabled,
     start: powerConfig.start,
@@ -435,7 +446,7 @@ function toggleMainWindow() {
 
 /** 开机启动只对打包态的 Windows / macOS 有效：源码态注册的是 Electron 自身，登录启动拿不到应用入口 */
 function loginItemSupported() {
-  return app.isPackaged && LOGIN_ITEM_PLATFORMS.includes(process.platform);
+  return loginItemSupportedFor(process.platform, app.isPackaged);
 }
 
 function applyLoginItem({ fromUser = false } = {}) {
@@ -498,16 +509,26 @@ function launchedAtLogin() {
   }
 }
 
+const trayIconPath = () =>
+  app.isPackaged
+    ? path.join(process.resourcesPath, trayIconResourceFor(process.platform))
+    : path.join(__dirname, trayIconDevPathFor(process.platform));
+
 function createTray() {
-  const iconPath = app.isPackaged
-    ? path.join(process.resourcesPath, "tray.ico")
-    : path.join(__dirname, "build", "icon.ico");
+  const iconPath = trayIconPath();
   const icon = nativeImage.createFromPath(iconPath);
   if (icon.isEmpty()) {
     logDesktop("tray.icon_missing", { iconPath });
     return;
   }
-  tray = new Tray(icon);
+  try {
+    tray = new Tray(icon);
+  } catch (error) {
+    // 无托盘环境（如无 AppIndicator 的 Linux 桌面）不阻塞启动，窗口关闭走「关闭即退出」分支
+    tray = null;
+    logDesktop("tray.create_failed", { iconPath, error: String(error?.stack || error) });
+    return;
+  }
   tray.setToolTip("Sbot");
   tray.setContextMenu(
     Menu.buildFromTemplate([
@@ -523,11 +544,12 @@ function createTray() {
       },
     ]),
   );
-  tray.on("click", () => toggleMainWindow());
+  if (trayClickTogglesWindowFor(process.platform)) tray.on("click", () => toggleMainWindow());
   logDesktop("tray.created", { iconPath });
 }
 
 function createWindow({ show = true } = {}) {
+  const titleBarStyle = titleBarStyleFor(process.platform);
   mainWindow = new BrowserWindow({
     width: 1280,
     height: 840,
@@ -537,7 +559,7 @@ function createWindow({ show = true } = {}) {
     backgroundColor: "#111214",
     autoHideMenuBar: true,
     title: "Sbot",
-    titleBarStyle: "hidden",
+    ...(titleBarStyle ? { titleBarStyle } : {}),
     webPreferences: {
       preload: path.join(appDir, "preload.cjs"),
       contextIsolation: true,
@@ -545,7 +567,6 @@ function createWindow({ show = true } = {}) {
       sandbox: false,
     },
   });
-  Menu.setApplicationMenu(null);
   mainWindow.on("close", (event) => {
     if (isQuitting) return;
     if (windowPrefs.minimize && tray) {
@@ -782,10 +803,7 @@ function hasRecentLocalUserAction() {
 function showSystemNotice(title, body) {
   try {
     if (!Notification.isSupported()) return false;
-    const icon = app.isPackaged
-      ? path.join(process.resourcesPath, "tray.ico")
-      : path.join(__dirname, "build", "icon.ico");
-    const notice = new Notification({ title, body, icon, silent: false });
+    const notice = new Notification({ title, body, icon: trayIconPath(), silent: false });
     notice.on("click", () => showMainWindow());
     notice.on("failed", (_event, error) => logDesktop("notification.failed", { error: String(error) }));
     notice.show();
@@ -1066,6 +1084,10 @@ async function installReadyUpdate(source, existingRequestId) {
     logDesktop("update.install_ignored", { reason: "not_packaged", source });
     return false;
   }
+  if (updaterPolicyFor(process.platform, app.isPackaged).mode !== "auto") {
+    logDesktop("update.install_ignored", { reason: "unsupported_platform", source });
+    return false;
+  }
   const validation = validateReadyCandidate();
   if (!validation.ok) {
     markUpdateError(`ready validation failed: ${validation.reason}`);
@@ -1186,6 +1208,10 @@ function startIdleMonitor() {
 // ------------------------------------------------------------------
 
 function syncPowerMonitor() {
+  if (!powerSupportedFor(process.platform)) {
+    if (powerTickTimer || powerRound) stopPowerMonitor();
+    return;
+  }
   if (powerConfig.enabled) {
     startPowerMonitor();
   } else {
@@ -1808,8 +1834,9 @@ function noteUpdateFailure(message) {
 
 async function beginImmediateUpdate() {
   if (installInProgress) return { ok: false, code: "busy", message: "正在更新，请稍候" };
-  if (!app.isPackaged || !updaterConfigured) {
-    return { ok: false, code: "updater_unavailable", message: "当前环境不支持自动更新（仅安装版客户端）" };
+  const policy = updaterPolicyFor(process.platform, app.isPackaged);
+  if (policy.mode !== "auto" || !updaterConfigured) {
+    return { ok: false, code: "updater_unavailable", message: policy.message || "当前环境不支持自动更新（仅安装版客户端）" };
   }
   if (updateState.state === "ready") {
     const requestId = newUpdateRequestId();
@@ -1839,8 +1866,18 @@ async function beginImmediateUpdate() {
 }
 
 function setupUpdater() {
-  if (!app.isPackaged) {
-    logDesktop("update.disabled", { reason: "not_packaged" });
+  if (testMode) {
+    // 隔离自检/冒烟模式不发起真实更新检查与下载
+    logDesktop("update.disabled", { reason: "test_mode", platform: process.platform });
+    return;
+  }
+  const policy = updaterPolicyFor(process.platform, app.isPackaged);
+  if (policy.mode !== "auto") {
+    // 源码态与非 Windows 平台明确降级：不启动 electron-updater，更新入口只保留「下载最新版本」
+    if (policy.mode === "manual") {
+      updateState = { state: "manual", progress: 0, version: "", notes: "", reason: policy.reason };
+    }
+    logDesktop("update.disabled", { reason: policy.reason, platform: process.platform });
     return;
   }
   if (updaterConfigured) return;
@@ -1968,10 +2005,7 @@ ipcMain.on("notification:show", (event, payload) => {
   if (!Notification.isSupported()) return;
   const { title, body, botId } = payload ?? {};
   if (typeof title !== "string" || typeof body !== "string") return;
-  const icon = app.isPackaged
-    ? path.join(process.resourcesPath, "tray.ico")
-    : path.join(__dirname, "build", "icon.ico");
-  const notice = new Notification({ title, body, icon, silent: payload?.silent === true });
+  const notice = new Notification({ title, body, icon: trayIconPath(), silent: payload?.silent === true });
   notice.on("click", () => {
     showMainWindow();
     logDesktop("notification.click", { botId });
@@ -2133,7 +2167,11 @@ ipcMain.handle("window:is-maximized", (event) => {
   return BrowserWindow.fromWebContents(event.sender)?.isMaximized() ?? false;
 });
 ipcMain.on("window:set-prefs", (_event, payload) => {
-  windowPrefs = { launch: payload?.launch === true, minimize: payload?.minimize !== false };
+  // 不支持的平台（如 Linux）不持久化 launch=true，避免「看起来已开启但实际未生效」
+  windowPrefs = {
+    launch: loginItemSupported() && payload?.launch === true,
+    minimize: payload?.minimize !== false,
+  };
   logDesktop("window.prefs", windowPrefs);
   applyLoginItem({ fromUser: true });
 });
@@ -2168,9 +2206,20 @@ ipcMain.handle("update:action", async (event) => {
   }
   return { ok: false, code: "not_ready", message: "更新尚不可用" };
 });
+function updatePublicConfig() {
+  const policy = updaterPolicyFor(process.platform, app.isPackaged);
+  return {
+    autoInstallIdle: desktopUpdateConfig.autoInstallIdle,
+    canAutoInstall: policy.canAutoInstall,
+    updaterMode: policy.mode,
+    reason: policy.reason,
+    message: policy.message,
+  };
+}
+
 ipcMain.handle("update:get-config", (event) => {
   if (!isTrustedMainWindowSender(event)) return { ok: false, code: "untrusted_sender", message: "无法确认来源" };
-  return { ok: true, config: { autoInstallIdle: desktopUpdateConfig.autoInstallIdle, canAutoInstall: app.isPackaged } };
+  return { ok: true, config: updatePublicConfig() };
 });
 ipcMain.handle("update:set-config", async (event, payload) => {
   if (!isTrustedMainWindowSender(event)) {
@@ -2183,8 +2232,9 @@ ipcMain.handle("update:set-config", async (event, payload) => {
   if (!mainWindowFocused() || !hasRecentLocalUserAction()) {
     return { ok: false, code: "no_user_action", message: "未检测到本机窗口操作，未修改更新设置" };
   }
-  if (desired && !app.isPackaged) {
-    return { ok: false, code: "unsupported", message: "当前环境不支持空闲自动更新（仅安装版客户端）" };
+  const policy = updaterPolicyFor(process.platform, app.isPackaged);
+  if (desired && !policy.canAutoInstall) {
+    return { ok: false, code: "unsupported", message: policy.message || "当前环境不支持空闲自动更新（仅安装版客户端）" };
   }
   desktopUpdateConfig.autoInstallIdle = desired;
   idleSince = 0;
@@ -2194,7 +2244,7 @@ ipcMain.handle("update:set-config", async (event, payload) => {
     startIdleMonitor();
     if (updateState.state === "idle") requestUpdateCheck?.("auto-enabled");
   }
-  return { ok: true, config: { autoInstallIdle: desktopUpdateConfig.autoInstallIdle, canAutoInstall: app.isPackaged } };
+  return { ok: true, config: updatePublicConfig() };
 });
 ipcMain.handle("update:command", async (event, payload) => {
   if (!isTrustedMainWindowSender(event)) {
@@ -2258,7 +2308,7 @@ function powerPublicConfig() {
     idleMinutes: powerConfig.idleMinutes,
     skippedPeriod: powerConfig.skippedPeriod,
     attemptedPeriod: powerConfig.attemptedPeriod,
-    supported: process.platform === "win32",
+    supported: powerSupportedFor(process.platform),
     backendAvailable: !!backendDesktopToken,
   };
 }
@@ -2273,6 +2323,9 @@ function registerPowerIpc() {
   ipcMain.handle("power:set-config", (event, payload) => {
     if (!isTrustedMainWindowSender(event)) {
       return { ok: false, code: "untrusted_sender", message: "仅本机桌面窗口可修改空闲关机设置" };
+    }
+    if (!powerSupportedFor(process.platform)) {
+      return { ok: false, code: "unsupported", message: "仅 Windows 桌面客户端支持空闲关机" };
     }
     if (!mainWindowFocused() || !hasRecentLocalUserAction()) {
       return { ok: false, code: "no_user_action", message: "未检测到本机窗口操作，未修改空闲关机设置" };
@@ -2347,7 +2400,15 @@ if (!gotLock) {
 
   app.whenReady().then(async () => {
     mkdirSync(dataDir, { recursive: true });
-    logDesktop("app.ready", { version: appVersion, packaged: app.isPackaged, dataDir });
+    logDesktop("app.ready", { version: appVersion, packaged: app.isPackaged, dataDir, platform: process.platform });
+    if (applicationMenuModeFor(process.platform) === "mac") {
+      // macOS 必须有最小应用菜单，否则 Cmd+C/V/X/A/Z/Q/H 全部失效
+      Menu.setApplicationMenu(
+        Menu.buildFromTemplate([{ role: "appMenu" }, { role: "editMenu" }, { role: "windowMenu" }]),
+      );
+    } else {
+      Menu.setApplicationMenu(null);
+    }
     try {
       await startBackend();
       installDesktopAuthHeaders();
@@ -2402,6 +2463,12 @@ if (!gotLock) {
 
   // 托盘常驻：关闭主窗口只隐藏，退出统一走托盘菜单
   app.on("window-all-closed", () => {});
+  if (process.platform === "darwin") {
+    // macOS 点击 Dock 图标时恢复主窗口（窗口被关闭/隐藏后）
+    app.on("activate", () => {
+      showMainWindow();
+    });
+  }
 
   app.on("before-quit", () => {
     isQuitting = true;
