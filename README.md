@@ -61,7 +61,7 @@
 
 - **Windows x64**：`Sbot-Setup-<版本号>.exe`，按向导安装；支持应用内自动更新（后台下载，左下角更新入口，或「设置 → 常规 → 空闲时自动安装更新」，或聊天输入框发送 `/update-restart`）。
 - **macOS（Apple 芯片 / Intel）**：`Sbot-<版本号>-arm64.dmg` / `Sbot-<版本号>-x64.dmg`。首发版本**未签名/未公证**，首次打开需按 Release 说明到「系统设置 → 隐私与安全性 → 仍要打开」（或执行 `xattr -dr com.apple.quarantine /Applications/Sbot.app`）；不支持应用内自动更新，请手动下载新版本。
-- **Linux x64 / arm64**：`Sbot-<版本号>-x64.AppImage`、`Sbot-<版本号>-amd64.deb`、`Sbot-<版本号>-x86_64.rpm`（arm64 对应文件同理）。AppImage `chmod +x` 后直接运行；deb/rpm 用系统包管理器安装。不支持应用内自动更新，请手动下载新版本。
+- **Linux x64 / arm64**：`Sbot-<版本号>-x86_64.AppImage`、`Sbot-<版本号>-amd64.deb`、`Sbot-<版本号>-x86_64.rpm`（arm64 对应文件同理）。AppImage `chmod +x` 后直接运行；deb/rpm 用系统包管理器安装。不支持应用内自动更新，请手动下载新版本。
 
 数据目录：Windows `%APPDATA%\Sbot\sbot-data`，macOS `~/Library/Application Support/Sbot/sbot-data`，Linux `~/.config/Sbot/sbot-data`。
 

@@ -14,7 +14,7 @@
 
 ### Linux（AppImage / deb / rpm）
 
-- AppImage（免安装）：`chmod +x Sbot-<版本>-x64.AppImage && ./Sbot-<版本>-x64.AppImage`；若提示缺少 FUSE，安装 `libfuse2` 或改用 `./Sbot-<版本>-x64.AppImage --appimage-extract-and-run`。
+- AppImage（免安装）：`chmod +x Sbot-<版本>-x86_64.AppImage && ./Sbot-<版本>-x86_64.AppImage`；若提示缺少 FUSE，安装 `libfuse2` 或改用 `./Sbot-<版本>-x86_64.AppImage --appimage-extract-and-run`。
 - deb（Debian / Ubuntu）：`sudo apt install ./Sbot-<版本>-amd64.deb`（或 `sudo dpkg -i` 后 `sudo apt -f install`）。
 - rpm（Fedora / openSUSE 等）：`sudo dnf install ./Sbot-<版本>-x86_64.rpm`（或 `sudo zypper install`）。
 - arm64 包请按上述命令替换为对应架构文件名。

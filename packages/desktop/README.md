@@ -22,7 +22,7 @@ npm run desktop:build
 
 - Windows：`npm run desktop:build`，NSIS 向导式安装，默认安装到 `%LOCALAPPDATA%\Programs\Sbot`（per-user，免管理员）；加 `/S` 可静默安装；产物 `Sbot-Setup-<version>.exe`、`latest.yml`、`*.blockmap`。
 - macOS（x64 + arm64，不签名/不公证）：`npm run desktop:build:mac`，产物 `Sbot-<version>-<arch>.dmg`、`Sbot-<version>-<arch>.zip`、`latest-mac.yml`。
-- Linux（x64 + arm64，AppImage/deb/rpm）：`npm run desktop:build:linux`，产物 `Sbot-<version>-<arch>.AppImage` / `Sbot-<version>-amd64.deb` / `Sbot-<version>-x86_64.rpm`（arm64 同名对应）、`latest-linux*.yml`；构建需系统有 `rpmbuild`（rpm 包）与 `xz`。
+- Linux（x64 + arm64，AppImage/deb/rpm）：`npm run desktop:build:linux`，产物 `Sbot-<version>-x86_64.AppImage`（arm64 为 `Sbot-<version>-arm64.AppImage`）/ `Sbot-<version>-amd64.deb` / `Sbot-<version>-x86_64.rpm`（arm64 对应 `arm64` / `aarch64`）、`latest-linux*.yml`；构建需系统有 `rpmbuild`（rpm 包）与 `xz`。
 - 隔离启动冒烟：`node scripts/desktop-smoke.mjs --exe <产物可执行文件> --platform linux|darwin|win32`（临时数据目录与独立端口，校验 `desktop.log` 关键事件与端口释放）。
 - 先由 `packages/desktop/scripts/prepare.mjs` 用 esbuild 把 `main.js` 打成 `dist/main.mjs`、把 `packages/backend` 打成单文件 ESM `dist/backend.mjs`；`packages/web/dist` 一起作为 `extraResources` 随包分发。
 - 打包态以 Electron 自带 Node（`ELECTRON_RUN_AS_NODE=1`）启动 `resources/backend.mjs`，传入 `SBOT_STATIC_DIR=resources/web`、`SBOT_VERSION=app.getVersion()` 和数据目录 `userData/sbot-data`。

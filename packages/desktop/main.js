@@ -1866,11 +1866,6 @@ async function beginImmediateUpdate() {
 }
 
 function setupUpdater() {
-  if (testMode) {
-    // 隔离自检/冒烟模式不发起真实更新检查与下载
-    logDesktop("update.disabled", { reason: "test_mode", platform: process.platform });
-    return;
-  }
   const policy = updaterPolicyFor(process.platform, app.isPackaged);
   if (policy.mode !== "auto") {
     // 源码态与非 Windows 平台明确降级：不启动 electron-updater，更新入口只保留「下载最新版本」
@@ -1878,6 +1873,11 @@ function setupUpdater() {
       updateState = { state: "manual", progress: 0, version: "", notes: "", reason: policy.reason };
     }
     logDesktop("update.disabled", { reason: policy.reason, platform: process.platform });
+    return;
+  }
+  if (testMode) {
+    // 隔离自检/冒烟模式不发起真实更新检查与下载（先按平台策略判定，冒烟才能看到真实降级原因）
+    logDesktop("update.disabled", { reason: "test_mode", platform: process.platform });
     return;
   }
   if (updaterConfigured) return;

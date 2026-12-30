@@ -92,7 +92,7 @@ jobs:
       - name: Smoke test AppImage (x64)
         run: |
           set -euo pipefail
-          appimage="$(realpath "$(ls dist/desktop/Sbot-*-x64.AppImage | head -n 1)")"
+          appimage="$(realpath "$(ls dist/desktop/Sbot-*-x86_64.AppImage | head -n 1)")"
           rm -rf .tmp/appimage-smoke && mkdir -p .tmp/appimage-smoke
           (cd .tmp/appimage-smoke && "$appimage" --appimage-extract >/dev/null)
           ls -la .tmp/appimage-smoke/squashfs-root/resources
