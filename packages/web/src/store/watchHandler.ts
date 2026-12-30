@@ -9,6 +9,7 @@ import {
   refreshBotSummary,
   removeProviderFromBot,
   updateLastMessage,
+  upsertLiveMessage,
   upsertMessage,
   upsertOwnMessage,
 } from "./helpers";
@@ -74,7 +75,7 @@ const EVENT_APPLIERS: {
     // 拦下的实时消息记一笔，界面据此提示「有新消息」，回到最新时用最新快照补齐
     if (bot.messagesLoaded && !bot.hasNewer) {
       if (!message.streaming && message.role === "user") upsertOwnMessage(bot, message);
-      else upsertMessage(bot, message);
+      else upsertLiveMessage(bot, message);
     } else {
       bot.unseenMessages = true;
       bot.droppedLive = (bot.droppedLive ?? 0) + 1;
@@ -110,8 +111,10 @@ const EVENT_APPLIERS: {
     if (bot.messagesLoaded && !bot.hasNewer) {
       if (placeholderAt >= 0 && !bot.messages.some((m) => m.id === message.id)) {
         bot.messages.splice(Math.min(placeholderAt, bot.messages.length), 0, message);
-      } else {
+      } else if (bot.messages.some((m) => m.id === message.id)) {
         upsertMessage(bot, message);
+      } else {
+        upsertLiveMessage(bot, message);
       }
     }
     if (isPeerBotMessage(message)) return;

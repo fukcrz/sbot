@@ -124,6 +124,8 @@ export function openWatch(initialSince: number, initialHandlers: WatchHandlers):
           handlers.onServerStatus(frame.serverId, frame.online);
           return;
         case "resync":
+          // 服务端无法按 since 续传：游标清零，下次重连按首次连接处理（不重放旧事件段，由 onResync 拉快照补齐）
+          since = 0;
           handlers.onResync(frame.serverId);
           return;
         case "event":

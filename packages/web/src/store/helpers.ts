@@ -140,6 +140,20 @@ export function upsertMessage(bot: Bot, message: MessageView): void {
 }
 
 /**
+ * 写入实时事件带来的消息：已存在原地替换；不存在时若是比本地窗口起点更早的旧消息（重放的窗口外旧事件），
+ * 直接忽略，不能把它追加到对话末尾；其余才追加到末尾。
+ */
+export function upsertLiveMessage(bot: Bot, message: MessageView): void {
+  if (bot.messages.some((m) => m.id === message.id)) {
+    upsertMessage(bot, message);
+    return;
+  }
+  const windowStart = bot.messages[0];
+  if (windowStart && message.time < windowStart.time) return;
+  upsertMessage(bot, message);
+}
+
+/**
  * 写入本人新消息：排在进行中的流式占位之前，保持「本人消息在前、回复在后」的服务器顺序，
  * 避免快照合并时回复相对这条消息换位。
  */

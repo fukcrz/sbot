@@ -54,13 +54,18 @@ const endWindowSwitch = (key: string) => {
  */
 function localTail(bot: Bot, items: MessageView[]): MessageView[] {
   const known = new Set(items.map((m) => m.id));
-  const first = items[0];
-  return bot.messages.filter(
-    (m) =>
-      !known.has(m.id) &&
-      (!m.streaming || bot.status === "running") &&
-      (!first || m.time >= first.time),
-  );
+  let lastKnown = -1;
+  for (let i = bot.messages.length - 1; i >= 0; i -= 1) {
+    if (known.has(bot.messages[i].id)) {
+      lastKnown = i;
+      break;
+    }
+  }
+  const keepable = (m: MessageView) => !m.streaming || bot.status === "running";
+  // 本地与快照没有交集：快照为空时保留本地（首条乐观消息尚未落库），否则本地是别的窗口，不并入最新窗口
+  if (lastKnown < 0) return items.length === 0 ? bot.messages.filter(keepable) : [];
+  // 只保留本地已知消息之后的尾部项（乐观消息、流式占位）；夹在已知消息之前的是更早历史，不随快照保留
+  return bot.messages.slice(lastKnown + 1).filter(keepable);
 }
 
 export async function buildAttachments(
@@ -177,16 +182,29 @@ export function createChatActions(set: StoreSet, get: StoreGet) {
         if (!bot || !bot.messagesLoaded || bot.hasNewer) return;
         // 期间已切到别的窗口：快照属于旧窗口，不再合并
         if (windowGeneration(key) !== generation) return;
-        // 快照顺序即服务器顺序；快照外的本地消息：比快照更早的（已加载的更早历史）放前面，
-        // 更新的（乐观消息、流式占位）接末尾
+        // 快照顺序即服务器顺序；按本地相对位置区分快照外的本地消息：
+        // 位于本地首个快照内消息之前的是已加载的更早历史（放前面），位于最后一个快照内消息之后的是
+        // 乐观消息/流式占位（接末尾）；夹在中间的不属于最新窗口，不再保留。不能按 time 判断：
+        // 排队回复的 time 早于其后发送的本人消息，按 time 会把更早历史里的旧消息误搬到末尾。
         const known = new Set(latest.map((m) => m.id));
-        const first = latest[0];
-        const local = bot.messages.filter((m) => !known.has(m.id));
-        const older = local.filter((m) => !!first && m.time < first.time);
-        const newer = local.filter(
-          (m) => (!first || m.time >= first.time) && (!m.streaming || bot.status === "running"),
-        );
-        bot.messages = [...older, ...latest, ...newer];
+        const msgs = bot.messages;
+        let firstKnown = -1;
+        let lastKnown = -1;
+        for (let i = 0; i < msgs.length; i += 1) {
+          if (!known.has(msgs[i].id)) continue;
+          if (firstKnown < 0) firstKnown = i;
+          lastKnown = i;
+        }
+        if (firstKnown < 0) {
+          const keepable = (m: MessageView) => !m.streaming || bot.status === "running";
+          bot.messages = latest.length === 0 ? msgs.filter(keepable) : [...latest];
+        } else {
+          const older = msgs.slice(0, firstKnown).filter((m) => !known.has(m.id));
+          const newer = msgs
+            .slice(lastKnown + 1)
+            .filter((m) => !known.has(m.id) && (!m.streaming || bot.status === "running"));
+          bot.messages = [...older, ...latest, ...newer];
+        }
       });
     } catch {
       // 静默失败：watch 事件或下次加载会补齐
