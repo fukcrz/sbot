@@ -173,7 +173,7 @@ export const useDocNotes = create<DocNotesState>()(
       }),
     setComment: (key, id, comment) =>
       set((s) => {
-        const note = s.notes[key]?.find((item) => item.id === id);
+        const note = s.notes[key]?.find((item: DocNote) => item.id === id);
         if (!note || note.status === "sent" || note.status === "sending") return;
         const text = comment.trim();
         if (!note.excerpt && !text) return;
@@ -210,7 +210,7 @@ export const useDocNotes = create<DocNotesState>()(
       set((s) => {
         const note: DocNote = { id: uid(), ...draft, comment, status: "draft" };
         const list = s.notes[key] ?? [];
-        const at = list.findIndex((item) => item.offset > note.offset);
+        const at = list.findIndex((item: DocNote) => item.offset > note.offset);
         if (at < 0) list.push(note);
         else list.splice(at, 0, note);
         s.notes[key] = list;
@@ -229,7 +229,7 @@ export const useDocNotes = create<DocNotesState>()(
       }),
     startEditing: (key, id) =>
       set((s) => {
-        const note = s.notes[key]?.find((item) => item.id === id);
+        const note = s.notes[key]?.find((item: DocNote) => item.id === id);
         if (!note || note.status !== "draft") return;
         s.editing = { key, id, comment: note.comment };
       }),
@@ -244,7 +244,7 @@ export const useDocNotes = create<DocNotesState>()(
     saveEditing: (latest) =>
       set((s) => {
         const editing = s.editing;
-        const note = editing && s.notes[editing.key]?.find((item) => item.id === editing.id);
+        const note = editing && s.notes[editing.key]?.find((item: DocNote) => item.id === editing.id);
         if (!editing || !note) return;
         const text = (latest ?? editing.comment).trim();
         // 历史整篇意见没有原文，评论不能为空；带原文的允许只选不评
@@ -256,7 +256,7 @@ export const useDocNotes = create<DocNotesState>()(
       set((s) => {
         const list = s.notes[key];
         if (!list) return;
-        s.notes[key] = list.filter((item) => item.id !== id);
+        s.notes[key] = list.filter((item: DocNote) => item.id !== id);
         if (s.activeId === id) s.activeId = null;
         if (s.editing?.id === id) s.editing = null;
         if (s.peekId === id) s.peekId = null;
@@ -264,7 +264,7 @@ export const useDocNotes = create<DocNotesState>()(
     restoreNote: (key, note, index) =>
       set((s) => {
         const list = s.notes[key] ?? [];
-        if (list.some((item) => item.id === note.id)) return;
+        if (list.some((item: DocNote) => item.id === note.id)) return;
         const next = [...list];
         next.splice(Math.max(0, Math.min(index, next.length)), 0, { ...note });
         s.notes[key] = next;
