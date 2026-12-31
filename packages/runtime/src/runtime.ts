@@ -1407,7 +1407,8 @@ export class Runtime implements BotRuntime {
     const rootLive = await harness.snapshot(LiveDoc, root.id, ROOT);
     const rootBusy = this.busy || !!rootLive?.run || !!rootLive?.generation;
     const workers = await this.directory.list();
-    const runningWorkers = workers.filter((worker) => worker.status === "running").length;
+    // 停在 ask_bot 等 Bot 回复也算未结束的 Worker：空闲关机/休眠不能把它当已完成。
+    const runningWorkers = workers.filter((worker) => worker.status === "running" || worker.status === "waiting_reply").length;
     const compaction = await this.compaction.status();
     return { rootBusy, runningWorkers, compactionActive: Boolean(compaction.active) };
   }
@@ -1418,7 +1419,8 @@ export class Runtime implements BotRuntime {
     const rootLive = await harness.snapshot(LiveDoc, root.id, ROOT);
     const rootBusy = this.busy || !!rootLive?.run || !!rootLive?.generation;
     const workers = await this.directory.list();
-    const runningWorkers = workers.filter((worker) => worker.status === "running").length;
+    // 停在 ask_bot 等 Bot 回复也算未结束的 Worker：空闲关机/休眠不能把它当已完成。
+    const runningWorkers = workers.filter((worker) => worker.status === "running" || worker.status === "waiting_reply").length;
     const compaction = await this.compaction.status();
     const inspection = await harness.inspect(ROOT);
     // 已受理但尚未进入运行的输入是真实待执行工作；被动写入不算。

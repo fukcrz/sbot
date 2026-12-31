@@ -16,6 +16,7 @@ import { sharedBotPromptSections } from "./sharedPrompts.ts";
 import { fail, ok } from "./toolResult.ts";
 import { TOOL_NAME_PROBE, extensionToolNames } from "./toolNames.ts";
 import { formatOtherBot, formatWorkerInfo, timeText } from "./infoFormat.ts";
+import { questionTimeoutOf } from "./botData.ts";
 import { badRequest, isDirectory } from "./util.ts";
 
 export const WORKER_EXTENSION_NAME = "sbot-worker";
@@ -23,6 +24,19 @@ const REPLY_KEY = "bot_reply";
 
 /** Worker 命令默认超时（秒）：模型未显式传 timeout 时使用，避免卡死；模型可按需覆盖 */
 const WORKER_COMMAND_TIMEOUT_SEC = 180;
+
+/** ask_bot 等待上限兜底（分钟）：与 Bot 的提问超时设置共用同一口径，读不到配置时用 10 分钟 */
+const ASK_BOT_DEFAULT_TIMEOUT_MINUTES = 10;
+
+/** ask_bot 的等待上限（分钟）：复用 Bot 已配置的提问超时，非法值退回默认 */
+function askBotTimeoutMinutes(host: CoreHost, botId: string): number {
+  try {
+    const minutes = questionTimeoutOf(host.readBot(botId)).minutes;
+    return Number.isFinite(minutes) && minutes > 0 ? minutes : ASK_BOT_DEFAULT_TIMEOUT_MINUTES;
+  } catch {
+    return ASK_BOT_DEFAULT_TIMEOUT_MINUTES;
+  }
+}
 
 /** 给 bash/powershell 注入默认 timeout，不覆盖调用方显式给出的值；同步工具描述与 timeout 参数说明。 */
 function withDefaultTimeout(tool: ToolRegistration): ToolRegistration {
@@ -236,7 +250,7 @@ function askBot(host: CoreHost, botId: string): ToolRegistration {
   return defineTool({
     name: "ask_bot",
     description:
-      "向 Bot 提问或请求协助。wait 缺省为 true：等待 Bot 回复后继续；wait 为 false 时不等待，Bot 之后的回复会作为新消息到达。",
+      "向 Bot 提问或请求协助。wait 缺省为 true：等待 Bot 回复后继续，等待有上限（与 Bot 的提问超时设置同一口径，默认 10 分钟）；到期仍没回复会以结果返回「等待超时、可先按已授权继续或稍后重问」，不会无限卡住；wait 为 false 时不等待，Bot 之后的回复会作为新消息到达。",
     parameters: obj({ question: str(), wait: opt(bool()) }),
     execute: async (args, api, context) => {
       try {
@@ -253,7 +267,17 @@ function askBot(host: CoreHost, botId: string): ToolRegistration {
           return { output: [{ type: "text" as const, text: "没有收到 Bot 的回复。" }], isError: true };
         }
         if (api.wake?.reason === "expired") {
-          return { output: [{ type: "text" as const, text: "等待 Bot 回复超时，未收到回复。" }], isError: true };
+          const checkpoint = api.checkpoint as { timeoutMinutes?: number } | undefined;
+          const minutes = typeof checkpoint?.timeoutMinutes === "number" ? checkpoint.timeoutMinutes : undefined;
+          const limit = minutes === undefined ? "" : `（等待上限 ${minutes} 分钟）`;
+          return {
+            output: [
+              {
+                type: "text" as const,
+                text: `等待 Bot 回复超时${limit}，未收到 Bot 回复。可以先按已授权的部分继续，稍后再用 ask_bot 重问；只是告知、不需要当场答复的用 ask_bot({ wait: false })。`,
+              },
+            ],
+          };
         }
         const text =
           `来自 Worker ${workerId} 的请求：\n${question}\n\n` +
@@ -268,10 +292,14 @@ function askBot(host: CoreHost, botId: string): ToolRegistration {
         if (args.wait === false) {
           return { output: [{ type: "text" as const, text: "已把问题发给 Bot（不等待回复）。" }] };
         }
+        const timeoutMinutes = askBotTimeoutMinutes(host, botId);
+        const askedAt = Date.now();
         return {
           kind: "sleep" as const,
           signals: [WorkerBotReplySignal.key(REPLY_KEY)],
-          checkpoint: { kind: "ask_bot", workerId, question },
+          // 等待有上限：到点即使没人回复也会醒（api.wake.reason === "expired"），不无限等待。
+          until: askedAt + timeoutMinutes * 60_000,
+          checkpoint: { kind: "ask_bot", workerId, question, askedAt, timeoutMinutes },
         };
       } catch (error) {
         return fail(error);

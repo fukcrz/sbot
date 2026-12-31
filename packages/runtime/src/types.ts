@@ -138,7 +138,8 @@ export interface WorkerInfo {
   conversationId: string;
   taskId?: string;
   title: string;
-  status: "running" | "sleeping" | "idle" | "completed" | "failed" | "aborted";
+  /** waiting_reply：停在 ask_bot 等 Bot 回复；与 running（模型/工具真在推进）区分 */
+  status: "running" | "waiting_reply" | "sleeping" | "idle" | "completed" | "failed" | "aborted";
   createdAt?: string;
   lastActiveAt?: string;
   /** Worker 的工作目录（创建时指定；未指定则为 Bot 目录） */

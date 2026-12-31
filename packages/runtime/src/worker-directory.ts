@@ -29,6 +29,17 @@ const ROOT = BACKGROUND_CONTEXT;
 
 const iso = (ms?: number) => new Date(ms ?? Date.now()).toISOString();
 
+/** Worker 侧等 Bot 回复的工具名（与 bot-core 的 ask_bot 对应） */
+const ASK_BOT_TOOL_NAME = "ask_bot";
+
+/** 停在 ask_bot 等 Bot 回复的调用：进度展示用的提问内容、提问时刻与等待上限 */
+interface PendingWorkerAsk {
+  taskId: string;
+  question?: string;
+  askedAt?: number;
+  timeoutMinutes?: number;
+}
+
 function clip(text: string, max: number): string {
   const trimmed = text.trim();
   return trimmed.length > max ? `${trimmed.slice(0, max)}…` : trimmed;
@@ -183,6 +194,8 @@ export class WorkerDirectory {
     const convId = Number(meta.conversationId) as unknown as ConversationId;
     const workerLive = await harness.snapshot(LiveDoc, convId, ROOT).catch(() => undefined);
     const workerBusy = !!workerLive?.run || !!workerLive?.generation;
+    // 停在 ask_bot 等 Bot 回复：与「真在跑」区分，且最后活跃取真实活动时间而不是查询时刻。
+    const parkedAsk = await this.parkedAskOf(harness, workerLive);
     if (meta.anchorTaskId) {
       taskId = meta.anchorTaskId;
       const rec = await harness
@@ -199,7 +212,10 @@ export class WorkerDirectory {
           const node = this.host.graph().tasks[meta.anchorTaskId];
           const nodeStatus = node?.state.status;
           // anchor 任务在 Worker 提交消息后即 park，不能反映 Worker 是否在跑：以 Worker 会话自身的 run/generation 为准。
-          if (workerBusy) {
+          if (parkedAsk) {
+            status = "waiting_reply";
+            lastActiveAt = await this.lastActivityAt(harness, meta.conversationId, meta.updatedAt);
+          } else if (workerBusy) {
             status = "running";
             // 正在执行时最新活动就是现在，不能用最后几条 entry 的旧时间充当“最后活跃”。
             lastActiveAt = iso();
@@ -216,7 +232,9 @@ export class WorkerDirectory {
     } else if (meta.lastStatus === "failed") status = "failed";
     else if (meta.lastStatus === "completed") status = "completed";
     const progress =
-      status === "running" || status === "sleeping" ? await this.progressOf(meta.conversationId) : undefined;
+      status === "running" || status === "sleeping" || status === "waiting_reply"
+        ? await this.progressOf(meta.conversationId, parkedAsk)
+        : undefined;
     const agentDoc = await harness.snapshot(AgentDoc, convId, ROOT).catch(() => undefined);
     const model = this.host.describeModel(agentDoc?.model);
     return {
@@ -234,10 +252,40 @@ export class WorkerDirectory {
   }
 
   /**
+   * 停在 ask_bot 等 Bot 回复的工具调用：从 `pi.live` 的 parked 工具槽取任务，再读该任务 checkpoint 里的
+   * 提问内容、提问时刻与等待上限。缺字段时只用已能拿到的部分，不影响状态展示。
+   */
+  private async parkedAskOf(
+    harness: Harness,
+    live: { tools?: Array<{ name: string; status: string; taskId?: TaskId }> } | undefined,
+  ): Promise<PendingWorkerAsk | undefined> {
+    const slot = live?.tools?.find(
+      (item) => item.name === ASK_BOT_TOOL_NAME && (item.status === "sleeping" || item.status === "waiting") && item.taskId !== undefined,
+    );
+    if (!slot || slot.taskId === undefined) return undefined;
+    const taskId = slot.taskId;
+    let question: string | undefined;
+    let askedAt: number | undefined;
+    let timeoutMinutes: number | undefined;
+    const rec = await harness
+      .getTask(taskId, ROOT)
+      .catch(() => undefined as TaskRecord<JsonValue, JsonValue, unknown> | undefined);
+    if (rec && rec.state.status === "sleeping") {
+      const checkpoint = (rec.state as { checkpoint?: { checkpoint?: Record<string, JsonValue> } }).checkpoint;
+      const inner = checkpoint?.checkpoint;
+      if (typeof inner?.question === "string" && inner.question.trim() !== "") question = inner.question;
+      if (typeof inner?.askedAt === "number" && Number.isFinite(inner.askedAt)) askedAt = inner.askedAt;
+      if (typeof inner?.timeoutMinutes === "number" && Number.isFinite(inner.timeoutMinutes)) timeoutMinutes = inner.timeoutMinutes;
+    }
+    if (askedAt === undefined && typeof rec?.startedAt === "number") askedAt = rec.startedAt;
+    return { taskId: String(taskId), ...(question ? { question } : {}), ...(askedAt ? { askedAt } : {}), ...(timeoutMinutes ? { timeoutMinutes } : {}) };
+  }
+
+  /**
    * 一句话进度：当前轮次、正在执行的工具、最近一段输出。全部来自 `pi.live` 与近期 entry，只读。
    * 内容硬截断，供 Bot 直接读，不需要再做加工。
    */
-  private async progressOf(conversationId: string): Promise<string | undefined> {
+  private async progressOf(conversationId: string, parkedAsk?: PendingWorkerAsk): Promise<string | undefined> {
     const harness = this.host.requireHarness();
     const parts: string[] = [];
     try {
@@ -250,6 +298,7 @@ export class WorkerDirectory {
       );
       if (active.length > 0) {
         const labels = active.map((slot) => {
+          if (slot.name === ASK_BOT_TOOL_NAME && (slot.status === "sleeping" || slot.status === "waiting")) return ASK_BOT_TOOL_NAME;
           const state =
             slot.status === "sleeping" || slot.status === "waiting"
               ? "等待中"
@@ -261,6 +310,13 @@ export class WorkerDirectory {
         parts.push(`正在执行 ${labels.join("、")}`);
         const output = active.map((slot) => slot.output ?? "").find((text) => text.trim() !== "");
         if (output) parts.push(`输出：${clip(output, 200)}`);
+      }
+      if (parkedAsk) {
+        const waited = parkedAsk.askedAt ? Math.max(0, Math.round((Date.now() - parkedAsk.askedAt) / 60_000)) : undefined;
+        const limit = parkedAsk.timeoutMinutes !== undefined ? `（上限 ${parkedAsk.timeoutMinutes} 分钟）` : "";
+        const since = waited === undefined ? "" : waited === 0 ? `已等不足 1 分钟${limit} · ` : `已等 ${waited} 分钟${limit} · `;
+        const question = parkedAsk.question ? `问题：${clip(parkedAsk.question, 80)}` : "问题见该 Worker 会话";
+        parts.push(`等 Bot 回复 · ${since}${question}`);
       }
       if (slots.length > 0 && active.length === 0) parts.push(`本轮 ${slots.length} 个工具调用已完成`);
       if (live?.runFailure) parts.push(`上次运行失败：${redact(live.runFailure.reason)}`);

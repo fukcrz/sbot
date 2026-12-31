@@ -12,6 +12,7 @@ export function timeText(iso?: string): string {
 
 const WORKER_STATUS_LABEL: Record<string, string> = {
   running: "运行中",
+  waiting_reply: "等 Bot 回复",
   sleeping: "等待中",
   idle: "空闲",
   completed: "已完成",

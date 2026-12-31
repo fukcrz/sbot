@@ -34,7 +34,7 @@ async function busyReason(core: Core, botId: string): Promise<BusyReason | null>
   }
   try {
     const workers = await handle.runtime.listWorkers();
-    if (workers.some((worker) => worker.status === "running")) {
+    if (workers.some((worker) => worker.status === "running" || worker.status === "waiting_reply")) {
       return { code: "workers_active", message: "仍有运行中的 Worker，暂不能归档" };
     }
   } catch {

@@ -124,7 +124,9 @@ export function createRoutines(core: Core) {
       try {
         const workers = await handle.runtime.listWorkers();
         // 只有 Worker 会话自身有活跃 run/generation（或 anchor 正在执行）才算未结束；等待中的 anchor 不计入。
-        activeWorkers = workers.filter((worker) => worker.status === "running").map((worker) => ({ conversationId: worker.conversationId, title: worker.title }));
+        activeWorkers = workers
+          .filter((worker) => worker.status === "running" || worker.status === "waiting_reply")
+          .map((worker) => ({ conversationId: worker.conversationId, title: worker.title }));
       } catch (error) {
         logJson("warn", "core.list_workers_failed", { botId, error: errMessage(error) });
       }

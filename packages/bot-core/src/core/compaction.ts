@@ -135,10 +135,10 @@ export function createCompaction(core: Core) {
         sections.push(`未答问题：${questions.map((item) => `${item.id}「${truncate(item.question, 40)}」`).join("；")}`);
       }
       try {
-        const workers = (await core.runtimeOf(botId).listWorkers()).filter((item) => item.status === "running" || item.status === "sleeping");
+        const workers = (await core.runtimeOf(botId).listWorkers()).filter((item) => item.status === "running" || item.status === "sleeping" || item.status === "waiting_reply");
         if (workers.length > 0) {
           const text = workers
-            .map((item) => `${item.conversationId}「${truncate(item.title, 24)}」${item.status === "sleeping" ? "等你答复" : "运行中"}`)
+            .map((item) => `${item.conversationId}「${truncate(item.title, 24)}」${item.status === "sleeping" || item.status === "waiting_reply" ? "等你答复" : "运行中"}`)
             .join("；");
           sections.push(`活跃 Worker：${text}`);
         }
