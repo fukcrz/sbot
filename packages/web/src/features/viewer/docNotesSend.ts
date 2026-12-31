@@ -2,7 +2,8 @@
  * 文档批注的发送动作（列表面板与底部「发送」共用）：
  * sendDocNotes 把待发（草稿 + 上次失败）+ 整体回复合成一条 docQuote 消息；
  * list 为空时整体回复单独针对整份文档发送（docQuote.items = []）。
- * 发送前同步置「发送中」（条目 sending / 整体回复 replySending），连点不会重复提交。
+ * 发送前同步置「发送中」（条目 sending / 整体回复 replySending），连点不会重复提交；
+ * 发送成功后关闭文档查看器回到聊天（失败保留查看器、草稿与错误可重试）。
  */
 import { useAppStore } from "../../store/appStore";
 import type { PreviewItem } from "../../types";
@@ -18,7 +19,6 @@ export async function sendDocNotes(
   docKey: string,
   item: PreviewItem,
   list: DocNoteView[],
-  touch: boolean,
 ): Promise<DocNotesSendResult> {
   const store = useDocNotes.getState();
   const all = store.notes[docKey] ?? [];
@@ -49,8 +49,9 @@ export async function sendDocNotes(
       useDocNotes.getState().setReplyOpen(docKey, false);
     }
     toast("已发送");
-    // 手机弹层占掉大半屏，发送成功后收起回到原文继续读（桌面固定面板保持打开）
-    if (touch) useDocNotes.getState().closePanel();
+    // 任一发送入口成功后都直接关闭文档查看器回到聊天（桌面/手机一致）；失败保留查看器与草稿
+    useDocNotes.getState().closePanel();
+    useAppStore.getState().closeViewer();
     return "sent";
   } catch {
     if (ids.length) useDocNotes.getState().setStatus(docKey, ids, "failed");
@@ -66,7 +67,6 @@ export async function sendDocReplyOnly(
   botId: string,
   docKey: string,
   item: PreviewItem,
-  touch: boolean,
 ): Promise<DocNotesSendResult> {
   const store = useDocNotes.getState();
   const all = store.notes[docKey] ?? [];
@@ -90,7 +90,8 @@ export async function sendDocReplyOnly(
       useDocNotes.getState().setReplyOpen(docKey, false);
     }
     toast("已发送");
-    if (touch) useDocNotes.getState().closePanel();
+    useDocNotes.getState().closePanel();
+    useAppStore.getState().closeViewer();
     return "sent";
   } catch {
     toast("发送失败");

@@ -580,16 +580,16 @@ export function DocNotesPanel({
 
   const send = useCallback(
     async (list: DocNoteView[]) => {
-      const res = await sendDocNotes(botId, docKey, item, list, touch);
+      const res = await sendDocNotes(botId, docKey, item, list);
       if (res === "failed") setFailTick((n) => n + 1);
     },
-    [botId, docKey, item, touch],
+    [botId, docKey, item],
   );
 
   /** 只发整体回复：不选文、不带批注条目，单独针对整份文档发一条（草稿保留） */
   const sendReplyOnly = useCallback(async () => {
-    await sendDocReplyOnly(botId, docKey, item, touch);
-  }, [botId, docKey, item, touch]);
+    await sendDocReplyOnly(botId, docKey, item);
+  }, [botId, docKey, item]);
 
   const quickOverlay = quickHere ? (
     <QuickNoteEditor
