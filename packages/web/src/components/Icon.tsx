@@ -31,6 +31,7 @@ import {
   Globe,
   HardDrive,
   History,
+  ImageOff,
   Info,
   Keyboard,
   Layers,
@@ -75,7 +76,7 @@ export type IconName =
   | "chevron-down" | "chevron-left" | "chevron-right" | "circle-check"
   | "circle-x" | "contact" | "copy" | "cpu" | "download" | "eye" | "file"
   | "external-link" | "file-json" | "file-text" | "folder" | "folder-open" | "git-branch" | "globe" | "hard-drive" | "history"
-  | "info" | "keyboard" | "layers" | "link" | "list-checks" | "loader" | "lock" | "maximize"
+  | "image-off" | "info" | "keyboard" | "layers" | "link" | "list-checks" | "loader" | "lock" | "maximize"
   | "messages-square" | "minus" | "monitor" | "music" | "palette" | "panel-left"
   | "panel-right" | "pencil" | "play" | "plug" | "plus" | "puzzle"
   | "refresh-cw" | "reply" | "rotate-ccw" | "rotate-cw" | "scroll-text" | "search"
@@ -114,6 +115,7 @@ const map = {
   globe: Globe,
   "hard-drive": HardDrive,
   history: History,
+  "image-off": ImageOff,
   info: Info,
   keyboard: Keyboard,
   layers: Layers,

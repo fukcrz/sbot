@@ -38,6 +38,22 @@ import type {
   PreviewItem,
 } from "../../types";
 
+/** 把 article 的 max-width（百分比、像素或 calc(百分比 - 像素)）换算成相对 #messages 内容宽的可用宽 */
+function mediaLimitWidth(inner: number, maxWidth: string) {
+  const mw = maxWidth.trim();
+  if (mw.endsWith("%")) {
+    const pct = parseFloat(mw);
+    return Number.isFinite(pct) ? (inner * pct) / 100 : inner;
+  }
+  if (mw.endsWith("px")) {
+    const px = parseFloat(mw);
+    return Number.isFinite(px) ? px : inner;
+  }
+  const calc = /^calc\(\s*([\d.]+)%\s*-\s*([\d.]+)px\s*\)$/.exec(mw);
+  if (calc) return (inner * parseFloat(calc[1])) / 100 - parseFloat(calc[2]);
+  return inner;
+}
+
 /** 单行图集按可用宽度算出一行能放下的缩略图格数（末尾「+N」覆盖在最后一格上），宽度或图片尺寸偏好变化时重算 */
 function useGallerySlots(imageCount: number) {
   const ref = useRef<HTMLDivElement>(null);
@@ -50,7 +66,7 @@ function useGallerySlots(imageCount: number) {
       const thumb = parseFloat(style.getPropertyValue("--thumb")) || 92;
       const gap = parseFloat(style.columnGap) || 0;
       // 消息 article 是 fit-content 宽度，不能直接读行宽（会随已渲染缩略图数收敛变小）；
-      // 由 #messages 内容宽与 article 的 max-width（百分比相对内容宽）算出可用上限
+      // 由 #messages 内容宽与 article 的 max-width（百分比 / calc 相对内容宽）算出可用上限
       const box = el.closest<HTMLElement>("#messages");
       const art = el.closest<HTMLElement>("article");
       let width = el.clientWidth;
@@ -60,12 +76,7 @@ function useGallerySlots(imageCount: number) {
           box.clientWidth -
           (parseFloat(bs.paddingLeft) || 0) -
           (parseFloat(bs.paddingRight) || 0);
-        const mw = getComputedStyle(art).maxWidth;
-        const limit = mw.endsWith("%")
-          ? (inner * parseFloat(mw)) / 100
-          : mw.endsWith("px")
-            ? parseFloat(mw)
-            : inner;
+        const limit = mediaLimitWidth(inner, getComputedStyle(art).maxWidth);
         width = Math.min(inner, limit);
       }
       if (width <= 0) return;
@@ -482,6 +493,12 @@ function MessageAttachments({
     attachmentTodoSource(serverId, botId, role, messageId, att);
   const imageSrc = (image: AlbumImage) =>
     attachmentTodoSource(serverId, botId, role, image.messageId, image.att);
+  // 加载失败的图片统一显示占位（用户与 Bot 共用同一套占位与尺寸，不因文件名长短变形）
+  const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
+  const failKey = (image: AlbumImage) =>
+    `${image.messageId}:${image.att.id || image.att.url}`;
+  const markFailed = (key: string) =>
+    setFailedImages((prev) => (prev[key] ? prev : { ...prev, [key]: true }));
   const files = attachments
     .map((att, index) => ({ att, index }))
     .filter(({ att }) => att.kind !== "image" || !att.url);
@@ -510,42 +527,83 @@ function MessageAttachments({
   return (
     <>
       {images.length === 1 ? (
-        <div className="gallery single">
-          <button
-            type="button"
-            data-image-index={0}
-            title={images[0].att.name || undefined}
-            onClick={() => open(0)}
-          >
-            <img src={images[0].att.url} alt={images[0].att.name || "图片 1"} />
-            <TodoMark source={imageSrc(images[0])} />
-          </button>
-        </div>
+        (() => {
+          const key = failKey(images[0]);
+          const failed = !!failedImages[key];
+          return (
+            <div className="gallery single">
+              <button
+                type="button"
+                data-image-index={0}
+                title={images[0].att.name || undefined}
+                onClick={() => open(0)}
+              >
+                {failed ? (
+                  <span
+                    className="galleryFail"
+                    role="img"
+                    aria-label="图片加载失败"
+                  >
+                    <Icon name="image-off" />
+                    <span>图片加载失败</span>
+                  </span>
+                ) : (
+                  <img
+                    src={images[0].att.url}
+                    alt={images[0].att.name || "图片 1"}
+                    onError={() => markFailed(key)}
+                  />
+                )}
+                <TodoMark source={imageSrc(images[0])} />
+              </button>
+            </div>
+          );
+        })()
       ) : images.length > 1 ? (
         <div ref={rowRef} className="gallery galleryRow">
-          {images.slice(0, visible).map((image, index) => (
-            <button
-              key={image.att.id || index}
-              type="button"
-              className="galleryThumb"
-              data-image-index={index}
-              aria-label={
-                index === visible - 1 && hidden > 1
-                  ? `打开完整画廊，共 ${images.length} 张图片`
-                  : undefined
-              }
-              title={image.att.name || undefined}
-              onClick={() =>
-                open(index === visible - 1 && hidden > 1 ? 0 : index)
-              }
-            >
-              <img src={image.att.url} alt={image.att.name || `图片 ${index + 1}`} />
-              {index === visible - 1 && hidden > 1 && (
-                <span className="galleryMore">{`+${hidden}`}</span>
-              )}
-              <TodoMark source={imageSrc(image)} />
-            </button>
-          ))}
+          {images.slice(0, visible).map((image, index) => {
+            const key = failKey(image);
+            const failed = !!failedImages[key];
+            return (
+              <button
+                key={image.att.id || index}
+                type="button"
+                className="galleryThumb"
+                data-image-index={index}
+                aria-label={
+                  index === visible - 1 && hidden > 1
+                    ? `打开完整画廊，共 ${images.length} 张图片`
+                    : failed
+                      ? "图片加载失败"
+                      : undefined
+                }
+                title={image.att.name || undefined}
+                onClick={() =>
+                  open(index === visible - 1 && hidden > 1 ? 0 : index)
+                }
+              >
+                {failed ? (
+                  <span
+                    className="galleryFail"
+                    role="img"
+                    aria-label="图片加载失败"
+                  >
+                    <Icon name="image-off" />
+                  </span>
+                ) : (
+                  <img
+                    src={image.att.url}
+                    alt={image.att.name || `图片 ${index + 1}`}
+                    onError={() => markFailed(key)}
+                  />
+                )}
+                {index === visible - 1 && hidden > 1 && (
+                  <span className="galleryMore">{`+${hidden}`}</span>
+                )}
+                <TodoMark source={imageSrc(image)} />
+              </button>
+            );
+          })}
         </div>
       ) : null}
       {files.map(({ att, index }) =>

@@ -495,6 +495,10 @@ article.out {
   margin-left: auto;
   max-width: 78%;
 }
+/* 带图片的消息与 Bot 消息同宽上限：图片区按同样的可用宽展示同一套单图/图集规则 */
+article.out:has(> .attachBlock > .gallery) {
+  max-width: 84%;
+}
 /* Bot 与用户的消息行，不带内嵌头像；Bot 消息左边缘与输入框对齐 */
 .msgRow {
   display: flex;
@@ -991,6 +995,27 @@ article.pressing .attachBlock {
   max-width: min(100%, 260px);
   max-height: min(220px, 32vh);
   object-fit: contain;
+}
+/* 图片加载失败：用户与 Bot 共用同一占位；单图为固定盒，多图图集保持方格 */
+.galleryFail {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  height: 100%;
+  color: var(--muted);
+  background: var(--bubble);
+  font-size: 12px;
+}
+.galleryFail svg {
+  width: 22px;
+  height: 22px;
+}
+.gallery.single .galleryFail {
+  width: 180px;
+  height: 120px;
 }
 /* 并入前一条图集的消息：留一个零高度节点，消息索引与跳转定位仍可用 */
 #messages article.albumMember {
@@ -2745,6 +2770,9 @@ footer {
     overflow-x: hidden;
   }
   article {
+    max-width: calc(100% - 40px);
+  }
+  article.out:has(> .attachBlock > .gallery) {
     max-width: calc(100% - 40px);
   }
   .msgAvatar {
