@@ -917,6 +917,10 @@ export class Runtime implements BotRuntime {
     const messageId = messageIdFor(input.requestId);
     // 入队预投影、并发重试和队列回放可能同时到达；查重和写入须在同一事务内。
     await root.commit(async (tx) => {
+      // 运行进行中入队：记下当时运行的任务 id，显示排序时这条消息排在那一轮输出之后
+      const live = await tx.doc(LiveDoc, root.id);
+      const runTaskId = (live as { run?: { taskId?: unknown } } | undefined)?.run?.taskId;
+      const queuedAfter = runTaskId !== undefined ? String(runTaskId) : undefined;
       let cursor: Cursor | undefined;
       do {
         const page = await tx.scanEntries({ conversationId: root.id, order: "descending" }, 500, cursor);
@@ -934,6 +938,7 @@ export class Runtime implements BotRuntime {
         ...(input.docQuote ? { docQuote: input.docQuote as unknown as JsonValue } : {}),
         ...(input.messageNotes ? { messageNotes: input.messageNotes as unknown as JsonValue } : {}),
         ...((input.attachments ?? []).length ? { attachments: input.attachments as unknown as JsonValue } : {}),
+        ...(queuedAfter ? { queuedAfter } : {}),
       } });
     }, ROOT);
     return { messageId };
@@ -1239,6 +1244,8 @@ export class Runtime implements BotRuntime {
       });
     }
     const answerRequestId = requestId ?? `answer:${messageId}`;
+    const liveNow = await this.harness?.snapshot(LiveDoc, root.id, ROOT).catch(() => undefined);
+    const answerQueuedAfter = (liveNow as { run?: { taskId?: unknown } } | undefined)?.run?.taskId;
     await root.submit(
       {
         type: "input",
@@ -1254,6 +1261,7 @@ export class Runtime implements BotRuntime {
             messageId: messageIdFor(answerRequestId),
             // 选项回复按引用回复展示：引用块放原提问，正文即被选中的选项（仅展示用，模型输入仍是回答本身）
             ...(questionText ? { quote: { id, role: "bot", text: questionText } } : {}),
+            ...(answerQueuedAfter !== undefined ? { queuedAfter: String(answerQueuedAfter) } : {}),
           },
         },
       },

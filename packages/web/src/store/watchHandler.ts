@@ -8,6 +8,7 @@ import {
   normalizeMessage,
   refreshBotSummary,
   removeProviderFromBot,
+  normalizeTurnOrder,
   updateLastMessage,
   upsertLiveMessage,
   upsertMessage,
@@ -111,6 +112,7 @@ const EVENT_APPLIERS: {
     if (bot.messagesLoaded && !bot.hasNewer) {
       if (placeholderAt >= 0 && !bot.messages.some((m) => m.id === message.id)) {
         bot.messages.splice(Math.min(placeholderAt, bot.messages.length), 0, message);
+        normalizeTurnOrder(bot);
       } else if (bot.messages.some((m) => m.id === message.id)) {
         upsertMessage(bot, message);
       } else {

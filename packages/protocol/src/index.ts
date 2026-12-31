@@ -504,6 +504,10 @@ export interface MessageView {
   role: MessageRole;
   kind: MessageKind;
   text: string;
+  /** 运行归属（内部任务 id）：由某次运行产出的消息；显示排序时排队用户消息排到该运行输出之后 */
+  turn?: string;
+  /** 排队归属（内部任务 id）：该用户消息在某次运行进行中入队，显示上排在那一轮输出之后 */
+  queuedAfter?: string;
   /** 文档消息：text 仅存短显示标题，正文与图片映射在此 */
   document?: DocumentMessage;
   wake?: string;

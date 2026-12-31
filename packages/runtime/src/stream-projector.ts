@@ -64,6 +64,8 @@ export class StreamProjector {
   private sources = new RunSourceTracker();
   private livePeerOnly = false;
   private streaming: { pendingId: string; text: string; published: boolean } | null = null;
+  /** 当前 live 快照里运行的任务 id：流式占位带上它，客户端据此把排队用户消息排到该轮输出之后 */
+  private currentTurnId: string | undefined;
   private lastRunFailureKey: string | null = null;
   private initialSyncDone = false;
   private serial: Promise<void> = Promise.resolve();
@@ -98,6 +100,7 @@ export class StreamProjector {
 
     const live = view.docs[LIVE_DOC_KEY] as LiveState | undefined;
     const busy = !!live?.run;
+    this.currentTurnId = live?.run?.taskId !== undefined ? String(live.run.taskId) : undefined;
     this.livePeerOnly =
       busy && live?.run ? this.host.runInputsPeerOnly(live.run.inputs.map((id) => String(id))) : false;
     this.host.onLiveState(busy);
@@ -144,7 +147,15 @@ export class StreamProjector {
       this.host.emit({
         type: "message.append",
         botId: this.host.botId,
-        message: { id: stream.pendingId, time: iso(), role: "bot", kind: "message", text: "", streaming: true },
+        message: {
+          id: stream.pendingId,
+          time: iso(),
+          role: "bot",
+          kind: "message",
+          text: "",
+          streaming: true,
+          ...(this.currentTurnId ? { turn: this.currentTurnId } : {}),
+        },
       });
       delta = stream.text;
     }

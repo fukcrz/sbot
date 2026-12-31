@@ -8,6 +8,7 @@ import {
   locateBot,
   mergeSummary,
   normalizeAttachment,
+  normalizeTurnOrder,
   normalizeMessage,
   serverRef,
   toastError,
@@ -62,10 +63,15 @@ function localTail(bot: Bot, items: MessageView[]): MessageView[] {
     }
   }
   const keepable = (m: MessageView) => !m.streaming || bot.status === "running";
+  const runningStream = (m: MessageView) => m.streaming && bot.status === "running" && !known.has(m.id);
   // 本地与快照没有交集：快照为空时保留本地（首条乐观消息尚未落库），否则本地是别的窗口，不并入最新窗口
   if (lastKnown < 0) return items.length === 0 ? bot.messages.filter(keepable) : [];
-  // 只保留本地已知消息之后的尾部项（乐观消息、流式占位）；夹在已知消息之前的是更早历史，不随快照保留
-  return bot.messages.slice(lastKnown + 1).filter(keepable);
+  // 保留：本地已知消息之后的尾部项（乐观消息、流式占位）+ 夹在已知消息之间仍在运行的流式占位
+  // （入队用户消息排到回合输出之后，占位可能落在快照内消息之前）；夹在中间的其它本地项是更早历史。
+  // 顺序交给 normalizeTurnOrder 归组。
+  const tail = bot.messages.slice(lastKnown + 1).filter(keepable);
+  const streamBetween = bot.messages.slice(0, lastKnown).filter(runningStream);
+  return [...streamBetween, ...tail];
 }
 
 export async function buildAttachments(
@@ -200,11 +206,16 @@ export function createChatActions(set: StoreSet, get: StoreGet) {
           bot.messages = latest.length === 0 ? msgs.filter(keepable) : [...latest];
         } else {
           const older = msgs.slice(0, firstKnown).filter((m) => !known.has(m.id));
+          // 夹在快照已知消息之间仍在运行的流式占位（回合输出排在排队用户消息之前）不能丢；其它夹心本地项是更早历史
+          const runningStream = (m: MessageView) =>
+            m.streaming && bot.status === "running" && !known.has(m.id);
+          const streamBetween = msgs.slice(firstKnown, lastKnown + 1).filter(runningStream);
           const newer = msgs
             .slice(lastKnown + 1)
             .filter((m) => !known.has(m.id) && (!m.streaming || bot.status === "running"));
-          bot.messages = [...older, ...latest, ...newer];
+          bot.messages = [...older, ...latest, ...streamBetween, ...newer];
         }
+        normalizeTurnOrder(bot);
       });
     } catch {
       // 静默失败：watch 事件或下次加载会补齐
@@ -230,6 +241,7 @@ export function createChatActions(set: StoreSet, get: StoreGet) {
         const b = findBot(s, serverId, botId);
         if (!b || windowGeneration(key) !== generation) return;
         b.messages = [...items, ...localTail(b, items)];
+        normalizeTurnOrder(b);
         b.hasMore = page.hasMore;
         b.hasNewer = false;
         b.messagesLoaded = true;
@@ -580,6 +592,7 @@ export function createChatActions(set: StoreSet, get: StoreGet) {
             const bot = findBot(s, serverId, botId);
             if (!bot || windowGeneration(key) !== generation) return;
             bot.messages = [...items, ...localTail(bot, items)];
+            normalizeTurnOrder(bot);
             bot.hasMore = page.hasMore;
             bot.hasNewer = false;
             bot.messagesLoaded = true;

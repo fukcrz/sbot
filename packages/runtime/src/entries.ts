@@ -31,6 +31,8 @@ export type UserMessageData = {
   messageNotes?: JsonValue;
   /** 发送时预分配的消息 id（与 POST /messages 返回值一致，requestId 去重时稳定） */
   messageId?: string;
+  /** 该消息入队时正在运行的任务 id：显示排序时排在那一轮输出之后 */
+  queuedAfter?: string;
 };
 export const UserMessageEntry = defineEntry<JsonValue>("sbot.user_message");
 
@@ -295,7 +297,7 @@ export class RunSourceTracker {
  * answers 用于把提问条目的 answered 标志与回答 entry 合并起来。
  * suppressAssistant 为 true 时该轮 assistant 文本不投影（仅由 Bot 间消息触发的轮次）。
  */
-export function projectEntry(
+function projectEntryRaw(
   entry: EntryRecord,
   answers: Map<string, string>,
   options?: { suppressAssistant?: boolean; expired?: ReadonlySet<string> },
@@ -323,6 +325,7 @@ export function projectEntry(
         ...(Array.isArray(data?.quotes) && data.quotes.length > 0 ? { quotes: data.quotes as unknown as MessageQuote[] } : {}),
         ...(data?.docQuote && !Array.isArray(data.docQuote) ? { docQuote: data.docQuote as unknown as DocQuote } : {}),
         ...(Array.isArray(data?.messageNotes) ? { messageNotes: data.messageNotes as unknown as MessageNoteItem[] } : {}),
+        ...(typeof data?.queuedAfter === "string" && data.queuedAfter !== "" ? { queuedAfter: data.queuedAfter } : {}),
       };
     }
     case ENTRY_KIND.user: {
@@ -436,7 +439,42 @@ export function expiredSetOf(entries: readonly EntryRecord[]): Set<string> {
   return expired;
 }
 
-/** 从完整 transcript 投影全部用户可见消息（升序）。 */
+/** 投影一条 entry，并附上它所属的运行（产出它的任务）；客户端按这个把排队用户消息排到该轮输出之后 */
+export function projectEntry(
+  entry: EntryRecord,
+  answers: Map<string, string>,
+  options?: { suppressAssistant?: boolean; expired?: ReadonlySet<string> },
+): MessageView | null {
+  const view = projectEntryRaw(entry, answers, options);
+  if (view && entry.byTaskId !== undefined) return { ...view, turn: String(entry.byTaskId) };
+  return view;
+}
+
+/**
+ * 显示顺序：运行进行中入队的用户消息（queuedAfter=T）排在任务 T 产出的消息之后。
+ * 其余保持原有顺序；输入已按 transcript 顺序排列，结果稳定可重复。
+ */
+export function orderByTurn(messages: readonly MessageView[]): MessageView[] {
+  const out: MessageView[] = [];
+  const used = new Set<number>();
+  for (let i = 0; i < messages.length; i += 1) {
+    if (used.has(i)) continue;
+    const queued = messages[i].queuedAfter;
+    if (queued) {
+      for (let j = 0; j < messages.length; j += 1) {
+        if (used.has(j) || messages[j].turn !== queued) continue;
+        used.add(j);
+        out.push(messages[j]);
+      }
+    }
+    if (used.has(i)) continue;
+    used.add(i);
+    out.push(messages[i]);
+  }
+  return out;
+}
+
+/** 从完整 transcript 投影全部用户可见消息（升序，已按回合归组排队消息）。 */
 export function projectAll(entries: readonly EntryRecord[]): MessageView[] {
   const answers = answerMapOf(entries);
   const expired = expiredSetOf(entries);
@@ -447,5 +485,5 @@ export function projectAll(entries: readonly EntryRecord[]): MessageView[] {
     const view = projectEntry(entry, answers, { suppressAssistant: peerOnly, expired });
     if (view) out.push(view);
   }
-  return out;
+  return orderByTurn(out);
 }

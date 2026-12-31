@@ -137,6 +137,33 @@ export function upsertMessage(bot: Bot, message: MessageView): void {
   const index = bot.messages.findIndex((m) => m.id === message.id);
   if (index >= 0) bot.messages[index] = message;
   else bot.messages.push(message);
+  normalizeTurnOrder(bot);
+}
+
+/**
+ * 显示顺序：运行进行中入队的用户消息（queuedAfter=T）排在任务 T 产出的消息之后，其余保持到达/快照顺序。
+ * 只动带排队归属的消息，没有这类消息时不做任何事；结果稳定，快照与实时事件同一口径。
+ */
+export function normalizeTurnOrder(bot: Bot): void {
+  const msgs = bot.messages;
+  if (!msgs.some((m) => m.queuedAfter)) return;
+  const out: MessageView[] = [];
+  const used = new Set<number>();
+  for (let i = 0; i < msgs.length; i += 1) {
+    if (used.has(i)) continue;
+    const queued = msgs[i].queuedAfter;
+    if (queued) {
+      for (let j = 0; j < msgs.length; j += 1) {
+        if (used.has(j) || msgs[j].turn !== queued) continue;
+        used.add(j);
+        out.push(msgs[j]);
+      }
+    }
+    if (used.has(i)) continue;
+    used.add(i);
+    out.push(msgs[i]);
+  }
+  if (out.some((m, i) => m !== msgs[i])) bot.messages = out;
 }
 
 /**
@@ -154,17 +181,14 @@ export function upsertLiveMessage(bot: Bot, message: MessageView): void {
 }
 
 /**
- * 写入本人新消息：排在进行中的流式占位之前，保持「本人消息在前、回复在后」的服务器顺序，
- * 避免快照合并时回复相对这条消息换位。
+ * 写入本人新消息：先追加到末尾（新消息只追加末尾，不插进正在进行的回复中间）；
+ * 若它在运行中入队（queuedAfter），normalizeTurnOrder 会把该轮输出排到它前面。
  */
 export function upsertOwnMessage(bot: Bot, message: MessageView): void {
-  if (bot.messages.some((m) => m.id === message.id)) {
-    upsertMessage(bot, message);
-    return;
-  }
-  const streamAt = bot.messages.findIndex((m) => m.streaming);
-  if (streamAt >= 0) bot.messages.splice(streamAt, 0, message);
+  const index = bot.messages.findIndex((m) => m.id === message.id);
+  if (index >= 0) bot.messages[index] = message;
   else bot.messages.push(message);
+  normalizeTurnOrder(bot);
 }
 
 export function updateLastMessage(bot: Bot, message: MessageView): void {
