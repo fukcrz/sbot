@@ -1,4 +1,5 @@
 import type { FastifyInstance } from "fastify";
+import { MATTER_STATUSES } from "@sbot/protocol";
 import type {
   CreateBotRequest,
   MoveBotRequest,
@@ -33,12 +34,11 @@ const CREATE_BOT_BODY = objectBody({
 });
 
 const MATTER_PRIORITIES: MatterPriority[] = ["user", "urgent", "acceptance", "worker", "routine"];
-const MATTER_STATUSES = ["active", "waiting_user", "delivered", "cancelled"] as const;
 const MATTER_HANDLED = ["pending", "processing", "handled"] as const;
 
 const stringArray = { type: "array", items: { type: "string" } };
 const MATTER_CREATE_BODY = objectBody({ title: { type: "string" }, goal: { type: "string" }, messageRefs: stringArray, workerRefs: stringArray });
-const MATTER_PATCH_BODY = objectBody({ title: { type: "string" }, goal: { type: "string" }, status: { type: "string", enum: [...MATTER_STATUSES] }, messageRefs: stringArray, workerRefs: stringArray, pendingDecision: { type: ["string", "null"] } });
+const MATTER_PATCH_BODY = objectBody({ title: { type: "string" }, goal: { type: "string" }, status: { type: "string" }, messageRefs: stringArray, workerRefs: stringArray, pendingDecision: { type: ["string", "null"] } });
 const MATTER_EVENT_BODY = objectBody({ id: { type: "string" }, type: { type: "string" }, source: { type: "string" }, priority: { type: "string", enum: [...MATTER_PRIORITIES] } });
 
 function optionalString(body: Record<string, unknown>, key: string): void {
@@ -164,7 +164,7 @@ export function registerBotRoutes(app: FastifyInstance, service: SbotService): v
   app.delete<{ Params: BotParams & { matterId: string } }>("/api/bots/:botId/matters/:matterId", async (req) => { await service.deleteMatter(req.params.botId, req.params.matterId); return { ok: true }; });
   app.patch<{ Params: BotParams & { matterId: string }; Body: import("@sbot/protocol").MatterPatch }>("/api/bots/:botId/matters/:matterId", { schema: { body: MATTER_PATCH_BODY } }, async (req) => {
     const body = requireObject(req.body, "请求体"); optionalString(body, "title"); optionalString(body, "goal"); optionalString(body, "pendingDecision"); optionalStringArray(body, "messageRefs"); optionalStringArray(body, "workerRefs");
-    if (body.status !== undefined && !MATTER_STATUSES.includes(body.status as typeof MATTER_STATUSES[number])) throw badRequest("status 无效");
+    if (body.status !== undefined && !MATTER_STATUSES.includes(body.status as typeof MATTER_STATUSES[number])) throw badRequest(`事项状态无效：${String(body.status)}；可选值：${MATTER_STATUSES.join(" / ")}`, "invalid_matter_state");
     return service.updateMatter(req.params.botId, req.params.matterId, body as import("@sbot/protocol").MatterPatch);
   });
   app.get<{ Params: BotParams & { matterId: string } }>("/api/bots/:botId/matters/:matterId/events", async (req) => service.listMatterEvents(req.params.botId, req.params.matterId));

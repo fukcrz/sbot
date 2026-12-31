@@ -1,11 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
-import type { Matter, MatterCreateInput, MatterEvent, MatterEventInput, MatterPatch, MatterState, MatterStatus } from "@sbot/protocol";
+import { MATTER_STATUSES, type Matter, type MatterCreateInput, type MatterEvent, type MatterEventInput, type MatterPatch, type MatterState, type MatterStatus } from "@sbot/protocol";
 import { badRequest, errMessage, logJson, newId, notFound } from "../util.ts";
 import type { Core } from "./types.ts";
 import { writeJsonFile, readJsonFile } from "../util.ts";
-
-const MATTER_STATUSES = ["active", "waiting_user", "delivered", "cancelled"] as const;
 const MATTER_PRIORITIES = ["user", "urgent", "acceptance", "worker", "routine"] as const;
 const MATTER_HANDLED_STATUSES = ["pending", "processing", "handled"] as const;
 const MATTER_FIELDS = new Set(["id", "title", "goal", "goalRevision", "status", "createdAt", "updatedAt", "messageRefs", "workerRefs", "pendingDecision"]);

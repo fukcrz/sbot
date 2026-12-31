@@ -4,7 +4,7 @@ import path from "node:path";
 import { defineExtension, defineTool, section, type Extension, type ToolRegistration } from "@earendil-works/pi-durable";
 import { arr, bool, num, obj, oneOf, opt, str } from "@earendil-works/pi-schema";
 import { THINKING_LEVELS, type StoredBot } from "./botData.ts";
-import type { CompactionOperationView } from "@sbot/protocol";
+import { MATTER_STATUSES, type CompactionOperationView, type MatterStatus } from "@sbot/protocol";
 import type { CoreHost } from "./host.ts";
 import { BOT_BASE_PROMPT, platformText } from "./prompts.ts";
 import type { HistorySearchInput, HistorySearchResult } from "@sbot/runtime";
@@ -204,7 +204,14 @@ function workerCreate(host: CoreHost, botId: string): ToolRegistration {
   });
 }
 
-const MATTER_STATUSES = ["active", "waiting_user", "delivered", "cancelled"] as const;
+const MATTER_STATUS_LABELS: Record<MatterStatus, string> = {
+  active: "进行中",
+  waiting_user: "等你决定",
+  delivered: "已完成",
+  cancelled: "已取消",
+};
+const MATTER_STATUS_HELP = `${MATTER_STATUSES.join("|")}（${MATTER_STATUSES.map((status) => MATTER_STATUS_LABELS[status]).join("/")}）`;
+const MATTER_STATUS_INTRO = MATTER_STATUSES.map((status) => `${status} ${MATTER_STATUS_LABELS[status]}`).join(" / ");
 const MATTER_PRIORITIES = ["user", "urgent", "acceptance", "worker", "routine"] as const;
 const MATTER_HANDLED_STATUSES = ["pending", "processing", "handled"] as const;
 const MATTER_REMOVED_ACTIONS: Record<string, string> = {
@@ -420,7 +427,7 @@ function matterTool(host: CoreHost, botId: string): ToolRegistration {
       help: {
         summary: "更新事项标题、目标、状态或待决定项；修改 goal 会产生新的目标版本。",
         params:
-          "matterId: string（必填）；title?: string；goal?: string；status?: active|waiting_user|delivered|cancelled（进行中/等你决定/已完成/已取消）；pendingDecision?: string（传空串清空）",
+          `matterId: string（必填）；title?: string；goal?: string；status?: ${MATTER_STATUS_HELP}；pendingDecision?: string（传空串清空）`,
         returns:
           "JSON 更新后的事项。交付给用户或确认取消/被取代时才改为 delivered/cancelled；等用户决定的事项保持 waiting_user，不要误改为关闭态",
       },
@@ -462,7 +469,7 @@ function matterTool(host: CoreHost, botId: string): ToolRegistration {
       run: (args) => host.updateMatterEvent(botId, args.eventId, args.status),
     },
   };
-  const intro = "交付物登记已移除（deliverable_add / deliverable_update 不再可用），旧交付物仅保留在数据文件中，不再展示。只建用户明确交办的事项；修改 goal 会产生新的目标版本；status 枚举见 update（active 进行中 / waiting_user 等你决定 / delivered 已完成 / cancelled 已取消）。";
+  const intro = `交付物登记已移除（deliverable_add / deliverable_update 不再可用），旧交付物仅保留在数据文件中，不再展示。只建用户明确交办的事项；修改 goal 会产生新的目标版本；status 枚举见 update（${MATTER_STATUS_INTRO}）。`;
   return defineTool({
     name: "matter",
     description:

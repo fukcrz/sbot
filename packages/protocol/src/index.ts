@@ -160,7 +160,8 @@ export interface QuestionTimeout {
   minutes: number;
 }
 
-export type MatterStatus = "active" | "waiting_user" | "delivered" | "cancelled";
+export const MATTER_STATUSES = ["active", "waiting_user", "delivered", "cancelled"] as const;
+export type MatterStatus = (typeof MATTER_STATUSES)[number];
 export type MatterPriority = "user" | "urgent" | "acceptance" | "worker" | "routine";
 export type MatterHandledStatus = "pending" | "processing" | "handled";
 

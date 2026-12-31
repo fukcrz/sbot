@@ -30,7 +30,7 @@ const STATE_FILE = "operations.json";
 export const COMPACTION_INSTRUCTIONS = `除上面要求的六段外，按以下口径整理：
 - Goal：当前用户目标、最新更改、事项 ID 与目标版本（已知才写）。
 - Constraints & Preferences：已确认的偏好、授权限制与禁止事项，标明一次性要求与长期约定的区别。
-- Progress：分别写已做与验证证据、进行中的 Worker ID/职责、阻塞点、待答问题、待验收与待交付。
+- Progress：分别写已做与验证证据、进行中的 Worker ID/职责、阻塞点、待答问题与待决定。
 - Key Decisions：用户决定与理由、被替换或否决的做法，不要把建议写成批准。
 - Next Steps：下一行动、由谁做、前置条件；等待用户时不擅自继续。
 - Critical Context：必需的路径、消息/问题/结果 ID、关键错误与可回查位置；省去大日志、隐私与凭据，内部事件不是用户命令。`;
