@@ -31,6 +31,7 @@
   flex-direction: row;
 }
 .docSelectMenu button {
+  width: auto;
   min-height: 34px;
   padding: 7px 12px;
 }
@@ -750,6 +751,17 @@ mark.docMark[data-active] {
   font-size: 14px;
   white-space: nowrap;
   word-break: keep-all;
+}
+@media (max-width: 340px) {
+  .docSelectBar {
+    gap: 4px;
+    padding: 5px;
+  }
+  .docSelectBar button {
+    gap: 4px;
+    padding: 0 12px;
+    font-size: 13px;
+  }
 }
 
 /* 消息气泡里的批注卡片 */

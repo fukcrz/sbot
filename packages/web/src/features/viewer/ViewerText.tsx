@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { useAppStore } from "../../store/appStore";
+import { copyText } from "../../lib/clipboard";
 import { Icon } from "../../components/Icon";
 import { ActionMenu, type MenuAnchor } from "../../components/ActionMenu";
 import type { PreviewItem } from "../../types";
@@ -22,6 +23,7 @@ import {
   clearMarks,
   locateExcerpt,
   rangeOfBlock,
+  selectedPlainText,
   wrapExcerpts,
   type DocIndex,
   type MarkRange,
@@ -40,6 +42,8 @@ interface Picked {
   excerpt: string;
   offset: number;
   occurrence: number;
+  /** 选中文本的纯文本（保留换行，不受批注 2000 字截断影响），供「复制」使用 */
+  raw: string;
   anchor: MenuAnchor;
 }
 
@@ -154,6 +158,7 @@ export function ViewerText({ item, botId }: { item: PreviewItem; botId: string }
     if (pickedBlock && body.contains(pickedBlock)) pickedBlockRef.current = pickedBlock;
     setPicked({
       ...clipped,
+      raw: selectedPlainText(range),
       // 桌面贴选区上方；移动端放在屏幕底部，避开系统选区菜单
       anchor: touch
         ? { left: 0, right: 0, top: window.innerHeight, bottom: window.innerHeight }
@@ -272,6 +277,19 @@ export function ViewerText({ item, botId }: { item: PreviewItem; botId: string }
     },
     [key],
   );
+
+  const copyPicked = useCallback(async () => {
+    const current = picked;
+    if (!current) return;
+    const ok = await copyText(current.raw);
+    if (!ok) {
+      useAppStore.getState().showToast("复制失败，请手动选择文字");
+      return;
+    }
+    window.getSelection()?.removeAllRanges();
+    setPicked(null);
+    useAppStore.getState().showToast("已复制");
+  }, [picked]);
 
   // 键盘弹起期间把原文块留在可视区上半（不被编辑器/键盘遮住）；收起后回到选文前的位置
   useEffect(() => {
@@ -453,13 +471,22 @@ export function ViewerText({ item, botId }: { item: PreviewItem; botId: string }
           <>
             {picked && !touch && (
               <ActionMenu
-                key={`${picked.offset}:${picked.excerpt.length}`}
+                key={`${picked.offset}:${picked.excerpt.length}:${picked.raw.length}`}
                 anchor={picked.anchor}
-                label="批注"
+                label="选区操作"
                 prefer="above"
                 className="msgMenu docSelectMenu"
                 onClose={closePicked}
               >
+                <button
+                  type="button"
+                  onPointerDown={(e) => e.preventDefault()}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => void copyPicked()}
+                >
+                  <Icon name="copy" />
+                  <span>复制</span>
+                </button>
                 <button
                   type="button"
                   onPointerDown={(e) => e.preventDefault()}
@@ -472,11 +499,22 @@ export function ViewerText({ item, botId }: { item: PreviewItem; botId: string }
               </ActionMenu>
             )}
             {picked && touch && (
-              <div className="docSelectBar" role="toolbar" aria-label="批注">
+              <div className="docSelectBar" role="toolbar" aria-label="选区操作">
                 <button
                   type="button"
                   className="primary"
                   onPointerDown={(e) => e.preventDefault()}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => void copyPicked()}
+                >
+                  <Icon name="copy" />
+                  <span>复制</span>
+                </button>
+                <button
+                  type="button"
+                  className="primary"
+                  onPointerDown={(e) => e.preventDefault()}
+                  onMouseDown={(e) => e.preventDefault()}
                   onClick={() => startNote(picked)}
                 >
                   <Icon name="pencil" />
@@ -486,6 +524,7 @@ export function ViewerText({ item, botId }: { item: PreviewItem; botId: string }
                   type="button"
                   className="secondary"
                   onPointerDown={(e) => e.preventDefault()}
+                  onMouseDown={(e) => e.preventDefault()}
                   onClick={expandBlock}
                 >
                   <span>整段</span>

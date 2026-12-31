@@ -199,6 +199,142 @@ export function clearMarks(root: HTMLElement): void {
   root.normalize();
 }
 
+/** 复制选区时要单独成行的块级元素（表格单元格不单独成行，单元格之间补空格） */
+const COPY_BLOCK_TAGS = new Set([
+  "P", "LI", "H1", "H2", "H3", "H4", "H5", "H6", "BLOCKQUOTE", "PRE", "TR",
+  "DIV", "UL", "OL", "TABLE", "SECTION", "DL", "DT", "DD", "FIGURE", "HR",
+]);
+
+/** 选区落在单个文本节点里的部分（保留原始空白与换行） */
+function sliceTextNode(node: Text, range: Range): string {
+  if (!range.intersectsNode(node)) return "";
+  const clipped = range.cloneRange();
+  const bounds = document.createRange();
+  bounds.selectNodeContents(node);
+  if (clipped.compareBoundaryPoints(Range.START_TO_START, bounds) < 0) clipped.setStart(node, 0);
+  if (clipped.compareBoundaryPoints(Range.END_TO_END, bounds) > 0) clipped.setEnd(node, node.length);
+  if (clipped.collapsed) return "";
+  return clipped.toString();
+}
+
+interface CopyToken {
+  kind: "text" | "break";
+  value?: string;
+  pre?: boolean;
+  hard?: boolean;
+}
+
+/**
+ * 把浏览器选区转成可复制的纯文本：跳过图表等 data-no-index 卡片，
+ * 块级元素之间保留换行，<br> 与代码块/纯文本预览里的原始换行和缩进原样保留；
+ * 普通行内文本的连续空白折叠成一个空格（与页面渲染观感一致）。
+ */
+export function selectedPlainText(range: Range): string {
+  if (range.collapsed) return "";
+  const tokens: CopyToken[] = [];
+
+  const walk = (node: Node, pre: boolean): boolean => {
+    if (node.nodeType === Node.TEXT_NODE) {
+      const value = sliceTextNode(node as Text, range);
+      if (!value) return false;
+      tokens.push({ kind: "text", value, pre, hard: false });
+      return true;
+    }
+    if (node.nodeType === Node.ELEMENT_NODE) {
+      const el = node as HTMLElement;
+      const tag = el.tagName.toUpperCase();
+      if (
+        el.hasAttribute("data-no-index") ||
+        tag === "SCRIPT" ||
+        tag === "STYLE" ||
+        tag === "NOSCRIPT" ||
+        tag === "SVG" ||
+        el.getAttribute("aria-hidden") === "true"
+      ) {
+        return false;
+      }
+      if (!range.intersectsNode(el)) return false;
+      if (tag === "BR") {
+        tokens.push({ kind: "break", hard: true });
+        return true;
+      }
+      const before = tokens.length;
+      if (tag === "TD" || tag === "TH") {
+        const inner: CopyToken[] = [];
+        const saved = tokens.length;
+        let any = false;
+        for (const child of Array.from(el.childNodes)) any = walk(child, pre) || any;
+        inner.push(...tokens.splice(saved));
+        if (!any) return false;
+        tokens.push({ kind: "text", value: " ", pre: false, hard: false }, ...inner);
+        return true;
+      }
+      const isBlock = COPY_BLOCK_TAGS.has(tag);
+      if (isBlock) tokens.push({ kind: "break", hard: false });
+      let any = false;
+      for (const child of Array.from(el.childNodes)) {
+        any = walk(child, pre || tag === "PRE") || any;
+      }
+      if (!any) {
+        tokens.length = before;
+        return false;
+      }
+      if (isBlock) tokens.push({ kind: "break", hard: false });
+      return true;
+    }
+    if (node.nodeType === Node.DOCUMENT_FRAGMENT_NODE) {
+      let any = false;
+      for (const child of Array.from(node.childNodes)) any = walk(child, pre) || any;
+      return any;
+    }
+    return false;
+  };
+  const common = range.commonAncestorContainer;
+  const commonEl = common.nodeType === Node.TEXT_NODE ? common.parentElement : (common as Element | null);
+  if (commonEl?.closest?.("[data-no-index]")) return "";
+  walk(common, !!commonEl?.closest?.("pre"));
+
+  let out = "";
+  let pendingBreak = false;
+  const flushBreak = () => {
+    if (!pendingBreak) return;
+    if (out) {
+      out = out.replace(/[ \t]+$/, "");
+      if (out && !out.endsWith("\n")) out += "\n";
+    }
+    pendingBreak = false;
+  };
+  for (const token of tokens) {
+    if (token.kind === "break") {
+      if (token.hard) {
+        flushBreak();
+        if (out) out = `${out.replace(/[ \t]+$/, "")}\n`;
+      } else if (out) {
+        pendingBreak = true;
+      }
+      continue;
+    }
+    const value = token.value ?? "";
+    if (!value) continue;
+    if (token.pre) {
+      flushBreak();
+      out += value;
+      continue;
+    }
+    let text = value.replace(/[ \t\r\n\f\v\u00a0]+/g, " ");
+    if (!text) continue;
+    flushBreak();
+    if (!out || out.endsWith("\n")) text = text.replace(/^ +/, "");
+    if (!text) continue;
+    if (out.endsWith(" ") && text.startsWith(" ")) text = text.slice(1);
+    out += text;
+  }
+  return out
+    .replace(/[ \t]+$/gm, "")
+    .replace(/^\n+/, "")
+    .replace(/\n+$/, "");
+}
+
 export interface MarkRange {
   id: string;
   status: string;
