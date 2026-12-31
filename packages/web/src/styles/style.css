@@ -798,6 +798,7 @@ article[data-flash] .msgMedia {
   left: 100%;
   width: 72px;
 }
+.out .msgRow,
 .out .bubbleRow {
   margin-left: auto;
 }
@@ -981,7 +982,9 @@ article.pressing .attachBlock {
 .gallery.single {
   display: block;
   width: fit-content;
-  max-width: min(100%, 260px);
+  /* 用绝对上限 260px：min(100%,260px) 会让 article 按 img 的 max-height 推算出的
+     440px 固有宽撑开，用户单图/图文消息右侧留空、无法贴右对齐 */
+  max-width: 260px;
   overflow: visible;
 }
 .gallery.single button {
